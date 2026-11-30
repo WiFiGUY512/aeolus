@@ -126,6 +126,14 @@ func TestEnsureCert(t *testing.T) {
 	if err := cert.VerifyHostname("192.168.20.60"); err != nil {
 		t.Fatal(err)
 	}
+	// It is made as the one that renews it is (managercert.Make): for
+	// localhost too, and for two years.
+	if err := cert.VerifyHostname("localhost"); err != nil {
+		t.Fatal(err)
+	}
+	if !cert.NotAfter.Equal(now.AddDate(2, 0, 0)) || !cert.NotBefore.Equal(now.Add(-time.Hour)) {
+		t.Fatalf("good from %v to %v", cert.NotBefore, cert.NotAfter)
+	}
 	must(t, ensureCert(p.cert, p.tlsKey, nil, now))
 	again, _ := os.ReadFile(p.cert)
 	if !bytes.Equal(again, pemBytes) {

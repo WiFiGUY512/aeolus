@@ -1,6 +1,6 @@
 # 0294. Charts in Plotly, and the last few hours
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-11-03
 - Proposed by: Griff, on the Clients and Usage charts: "I love the graphs and what they do, though I think we need a pull down for 'hours' since fails happen, alternatively instead of these style graphs we can use plotly, and use its graph tools right there to modify it to the users needs on the fly", then "also I really like plotly" (2026-11-03, about 14:15 CST). Written up by Claude
 - Refines: 0108, 0140, 0166

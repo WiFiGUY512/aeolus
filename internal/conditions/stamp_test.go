@@ -293,6 +293,18 @@ func TestMigrateTimesKept(t *testing.T) {
 	exec(`ALTER TABLE ap_events DROP COLUMN detail`)
 	exec(`DROP TABLE beacons`)
 	exec(`DROP TABLE uplink_minutes`)
+	exec(`DROP TABLE switch_minutes`)
+	// Nor who acknowledged an alert (0369).
+	for _, col := range []string{"acked_by", "acked_at", "ack_note"} {
+		exec(`ALTER TABLE alert_log DROP COLUMN ` + col)
+	}
+	// Nor who a portal let on (0371).
+	exec(`DROP TABLE portal_sessions`)
+	exec(`DROP TABLE portal_vouchers`)
+	// Nor the hosts on the APs' ports (0378).
+	exec(`DROP TABLE wired_hosts`)
+	exec(`DROP TABLE maintenance_spells`)
+	exec(`DROP TABLE heard_clients`)
 	for _, table := range []string{"usage", "usage_hours"} {
 		for _, col := range []string{"c2g", "c5g", "c6g"} {
 			exec(`ALTER TABLE ` + table + ` DROP COLUMN ` + col)

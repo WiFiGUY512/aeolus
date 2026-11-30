@@ -51,7 +51,8 @@ import * as socket from 'socket';
 import * as uloop from 'uloop';
 import { cursor } from 'uci';
 import { connect } from 'ubus';
-import { openlog, syslog, LOG_PID, LOG_DAEMON, LOG_INFO, LOG_WARNING } from 'log';
+import { openlog, LOG_PID, LOG_DAEMON } from 'log';
+import { log, note, store, now, test_window } from 'aeolus.base';   // what every daemon needs, written once
 import * as steer from 'aeolus.steer';
 import * as sentoff from 'aeolus.sentoff';   // what Aeolus sent a client off for (0255)
 import * as wifinames from 'aeolus.wifinames';   // netifd's Wi-Fi status through a radio being set up again (0301)
@@ -92,27 +93,6 @@ const DISASSOC_AP_BUSY = 5;  // the reason a client is given: this AP cannot tak
 let bus = connect();
 let wifi_names = wifinames.keeper();   // what netifd's Wi-Fi status last said of each radio it is not setting up (0301)
 openlog('aeolus-steer', LOG_PID, LOG_DAEMON);
-
-function log(fmt, ...args) {
-	syslog(LOG_INFO, fmt, ...args);
-}
-
-function note(fmt, ...args) {
-	syslog(LOG_WARNING, fmt, ...args);
-}
-
-function store(path, data) {
-	let tmp = path + '.new';
-	if (fs.writefile(tmp, data) == null)
-		return false;
-	return fs.rename(tmp, path);
-}
-
-// now is monotonic time in seconds: the clock's own steps move nothing here.
-function now() {
-	let c = clock(true);
-	return c[0] + c[1] / 1000000000;
-}
 
 let st = steer.fresh(), cfg = { networks: {} }, view = { bss: {}, clients: {} };
 let subs = {};        // each steered network's listener, by its interface
@@ -166,9 +146,16 @@ function settings() {
 	// said they can use, and suggest reaches another AP's higher band.
 	for (let id in listed(s.community))
 		net(id).community = true;
-	// Keep on 6 GHz (0300).
+	// Keep on 6 GHz (0300), and its lines where the network has its own
+	// (0421): "lab from=-65 under=-72", keep_from and keep_under here.
 	for (let id in listed(s.keep_6g))
 		net(id).keep = true;
+	for (let e in listed(s.keep_6g_with)) {
+		let w = steer.keep_with(e);
+		if (w && nets[w[0]]?.keep)
+			for (let k, v in w[1])
+				nets[w[0]]['keep_' + k] = v;
+	}
 	for (let e in listed(s.sticky)) {
 		let m = match(e, /^([^=]+)(=(-[0-9]+))?$/);
 		if (!m)
@@ -182,6 +169,12 @@ function settings() {
 		if (w && nets[w[0]]?.sticky)
 			for (let k, v in w[1])
 				nets[w[0]][k] = v;
+	}
+	// Balance (0381): "lab clients=30 by=5".
+	for (let e in listed(s.balance)) {
+		let w = steer.balance_with(e);
+		if (w)
+			net(w[0]).balance = w[1];
 	}
 	// Sticky on the scan radios' readings too (0324), where sticky is on.
 	for (let id in listed(s.sticky_scan))
@@ -202,11 +195,7 @@ function settings() {
 // client is asked anything, kept off or put off. It is read at every look,
 // so a window that begins or ends takes hold within one.
 function holds_still() {
-	let c = cursor(confdir);
-	if (c.get('aeolus', 'aeolus_hold') != 'hold')
-		return false;
-	let until = int(c.get('aeolus', 'aeolus_hold', 'until') ?? 0);
-	return until > 0 && time() < until;
+	return test_window(cursor(confdir));
 }
 
 // sharing says a network steered here has community sharing on (0299).
@@ -217,6 +206,7 @@ function sharing() {
 	return false;
 }
 
+// name is a band as people say it, or the word as it was given.
 function name(a) {
 	return BAND[a] ?? a;
 }
@@ -359,9 +349,11 @@ function act(a) {
 	switch (a.do) {
 	case 'btm':
 		log('%s %s on %s to %s', dry ? 'would ask' : 'asking', a.mac, b?.network,
-			a.imminent ? `leave ${name(b?.band)}, ${WHY[why] ?? WHY.weak}, for one of ${length(a.neighbors)}` : `move up from ${name(b?.band)}`);
+			a.imminent ? `leave ${name(b?.band)}, ${WHY[why] ?? WHY.weak}, for one of ${length(a.neighbors)}`
+			: why == 'balance' ? `go from ${name(b?.band)} here to an AP with fewer clients${where_to(a.mac)}` : `move up from ${name(b?.band)}`);
 		trace_say(a.mac, b, a.imminent
 			? `Steering initiated (${TRACE_WHY[why] ?? TRACE_WHY.weak}): asked to leave ${name(b?.band)}${where_to(a.mac)}`
+			: why == 'balance' ? `Steering initiated (balance): asked to go to an AP with fewer clients${where_to(a.mac)}`
 			: `Steering initiated (band steering): asked to move up from ${name(b?.band)}${where_to(a.mac)}`);
 		if (dry)
 			return;
@@ -486,6 +478,8 @@ function on_notify(ifname, msg) {
 	return 0;
 }
 
+// listen takes what hostapd says of a network's interface. Where hostapd
+// takes the network away, it is listened to again once hostapd has it back.
 function listen(ifname) {
 	let s = bus.subscriber((msg) => on_notify(ifname, msg), () => {
 		// hostapd took the network away, as when the Wi-Fi is started
@@ -551,14 +545,20 @@ function loads() {
 			return null;
 		}
 	};
-	let t = time(), l = read_json(LOAD), mine = {};
+	let t = time(), l = read_json(LOAD), mine = {}, count = {};
 	if (type(l?.at) == 'int' && t - (l.at + 60) <= LOAD_FRESH)
-		for (let band, r in l.radios ?? {})
+		for (let band, r in l.radios ?? {}) {
 			if (type(r?.busy) in ['int', 'double'])
 				mine[band] = r.busy;
+			if (steer.count_of(r?.clients) != null)
+				count[band] = steer.count_of(r.clients);
+		}
 	view.busy = mine;
+	// How many clients each radio has, here and at the neighbours (0381).
+	view.count = count;
 	let r = read_json(RRM);
 	busy_near = steer.loads_near(r);
+	view.count_near = steer.counts_near(r);
 	// Which AP each of their radios is, for one a client says it hears
 	// (0289).
 	view.ap_of = steer.aps_near(r);
@@ -572,10 +572,13 @@ function loads() {
 const SCANNED = '/tmp/airscan/clients.json';
 function scan_near() {
 	// Of every client heard, where a network here weighs the scan radios
-	// (0324); else of those with a rule of the nearest alone.
+	// (0324), or shares with the other APs (0299), whose band steering may
+	// send a client up to this AP by how it is heard here (0354); else of
+	// those with a rule of the nearest alone. Sticky takes them only where
+	// its network weighs them.
 	let all = false, any = false;
 	for (let id, n in cfg.networks ?? {})
-		all = all || !!n.scan;
+		all = all || !!n.scan || !!n.community || !!n.balance;
 	for (let mac, h in cfg.homes ?? {})
 		any = any || h.nearest;
 	if (!any && !all)
@@ -683,8 +686,11 @@ function shares_near() {
 	steer.told(st, out, now());
 }
 
+// write keeps what steering knows: its summary for the agent's report, the
+// clients it hears by probe for RRM, and what clients said they can use,
+// where that is shared (0299).
 function write() {
-	store(out, sprintf('%J\n', steer.summary(st, cfg, view, time(), started)));
+	store(out, sprintf('%J\n', steer.summary(st, cfg, view, time(), started, now())));
 	// The clients it hears by probe, for RRM to tell the neighbours.
 	store(PROBES, sprintf('%J\n', { at: time(), clients: steer.probes(st, now()) }));
 	// What its clients said they can use, for RRM to tell the others (0299).
@@ -701,6 +707,7 @@ function save_known() {
 	store(KNOWN, sprintf('%J\n', steer.kept(st, time() - now(), now())));
 }
 
+// load_known brings back what steering knew of clients before it was started again.
 function load_known() {
 	let k = null;
 	try {
@@ -789,8 +796,9 @@ function taken(status) {
 			if (!id || !cfg.networks[id])
 				continue;
 			let was = view.bss[i.ifname];
+			// The radio's width, for Keep on 6 GHz's lines (0421).
 			bss[i.ifname] = {
-				network: id, band: v.config.band, ssid: was?.ssid ?? null, bssid: was?.bssid ?? null,
+				network: id, band: v.config.band, width: steer.width_of(v.config.htmode), ssid: was?.ssid ?? null, bssid: was?.bssid ?? null,
 				own: was?.own ?? null, up: was?.up ?? false, mute: was?.mute ?? 0, nr: null, listed: was?.listed ?? [], elsewhere: [],
 			};
 		}
@@ -876,6 +884,7 @@ function look() {
 	}
 }
 
+// main runs steering until it is asked to stop.
 function main() {
 	fs.mkdir('/var/run/aeolus');
 	uloop.init();

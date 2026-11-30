@@ -59,7 +59,7 @@ Aeolus does not put OpenWrt on an AP.
 
 - **An AP already on OpenWrt 24.10 or later** is ready.
 - **One on its maker's firmware:** OpenWrt's Firmware Selector, `https://firmware-selector.openwrt.org/`, finds the image for its model. The OpenWrt wiki page for the model says how to flash it.
-- **Arista units** run an OpenWrt port with images and an installer of their own, at `https://github.com/WiFiGUY512/openwrt-arista-images`.
+- **Arista units** run an OpenWrt port with images and an installer of their own, at `https://github.com/WiFiGUY512/openwrt-arista-installer`.
 
 Set each AP up as a plain access point on your network, not as a router. Its own DHCP server is off, and its LAN takes an address from your router. OpenWrt's guide to a "dumb AP", `https://openwrt.org/docs/guide-user/network/wifi/dumbap`, does exactly this. A reservation in your DHCP server keeps each AP at one address.
 
@@ -156,4 +156,5 @@ Then **Review**. It shows one change in three steps: the new services folder, Ho
   aeolus password -account <you>
   systemctl start aeolus
   ```
+- **Backups:** the manager makes one of itself a day, on its own disk, and the Org's Settings list them. Set a passphrase there, under More settings…, Backups, and download one now and then: a disk that is lost takes the backups on it too. `aeolus restore -from <the backup>`, on the manager host with the service stopped, puts one back.
 - **More:** [install](install.md) has the installer's options, the uplink and VLANs, and updates. [How Aeolus holds a network](concepts.md) explains folders, inheritance and the change log.

@@ -1,6 +1,6 @@
 # 0157. What an AP's Bluetooth radio hears
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-13
 - Proposed by: Griff: "Can you also do a ble clients tab?"; to a tab of what each AP hears nearby, the fixed devices listed, the rotating ones folded, the trackers called out, and a folder's view of which AP hears each device best: "Perfect. Lets do all that". Written up by Claude
 - Refines: 0081, 0156

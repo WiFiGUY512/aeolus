@@ -195,3 +195,7 @@ widen: the best of two 100
 widen: none null null
 switch to 36/160 CHAN_SWITCH 5 5180 sec_channel_offset=1 center_freq1=5250 bandwidth=160 ht vht he
 switch back to 36/80 CHAN_SWITCH 5 5180 sec_channel_offset=1 center_freq1=5210 bandwidth=80 ht vht he
+keeps: { "2g": 1 } { "2g": 11 } { } { "2g": 6 }
+keeps_for: { "02:00:00:00:00:0d": { "band": "2g", "channel": 1 }, "02:00:00:00:00:0e": { "band": "2g", "channel": 6 } }
+kept: move here { "to": 1 }, stay { "hold": true, "why": "here" }, another band null
+kept: a client on its channel { "hold": true, "why": "client", "mac": "02:00:00:00:00:0d" }, on another null, none on null

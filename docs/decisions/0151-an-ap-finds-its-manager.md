@@ -1,6 +1,6 @@
 # 0151. An AP finds its manager by name
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-13
 - Proposed by: Griff, after a second C-360 was joined with the installer typed at it: "we have this situation where we are groping a wget, to get all the bits they need to use an aeolus manager, can we have them look for aeolus.local, or .fqdn and go directly to the manager and say HI". Written up by Claude
 - Refines: 0033, 0040, 0069, 0083

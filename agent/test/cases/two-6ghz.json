@@ -1,0 +1,96 @@
+{
+	"about": "An AP with two 6 GHz radios that serve, as an Arista C-460 has (2026-11-15): the C-360's fixture with its scan radio, radio2, not reserved. Both are on an automatic channel at 160 MHz, on preferred scanning channels, and both are kept 250 MHz clear of the AP's own 5 GHz (0327): neither list has channel 5, whose block is the nearest to 5 GHz. The first alone was kept so, and the check refused the second.",
+	"current": "c360-current.json",
+	"facts": {
+		"uplink": "eth0",
+		"radios": {
+			"radio0": {
+				"htmodes": [
+					"HE20",
+					"HE40",
+					"HE80",
+					"HE160"
+				]
+			},
+			"radio1": {
+				"htmodes": [
+					"HE20",
+					"HE40"
+				]
+			},
+			"radio3": {
+				"htmodes": [
+					"HE20",
+					"HE40",
+					"HE80",
+					"HE160"
+				]
+			},
+			"radio2": {
+				"htmodes": [
+					"HE20",
+					"HE40",
+					"HE80",
+					"HE160"
+				]
+			}
+		}
+	},
+	"intent": {
+		"system": {
+			"country": "US",
+			"poll": 60
+		},
+		"rrm": {
+			"enabled": true
+		},
+		"radio": {
+			"2g": {
+				"enabled": true,
+				"channel": 6,
+				"width": 20
+			},
+			"5g": {
+				"enabled": true,
+				"channel": "auto",
+				"width": 40
+			},
+			"6g": {
+				"enabled": true,
+				"channel": "auto",
+				"width": 160,
+				"psc": true,
+				"non_overlapping": true
+			}
+		},
+		"network": {
+			"lab": {
+				"ssid": "Aeolus Lab",
+				"security": "wpa3-sae",
+				"passphrase": "fixture-passphrase-1",
+				"transport": {
+					"primary": {
+						"type": "vlan",
+						"vlan": 20
+					}
+				}
+			}
+		}
+	},
+	"extra": {
+		"wireless": {
+			"radio2": {
+				".anonymous": false,
+				".type": "wifi-device",
+				".name": "radio2",
+				".index": 4,
+				"type": "mac80211",
+				"path": "soc@0/10000000.pcie/pci0001:00/0001:00:00.0/0001:01:00.0",
+				"band": "6g",
+				"channel": "1",
+				"htmode": "HE80",
+				"country": "00"
+			}
+		}
+	}
+}

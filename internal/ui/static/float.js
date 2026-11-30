@@ -15,6 +15,7 @@ const EDGE = 8;                 // px kept between a window and the edge of what
 const open = new Map();         // a window that is there, by its name -> { el, body }
 let top = 50;                   // the uppermost of them
 
+// kept is where a floating window of a name was left, and its size, or null.
 function kept(name) {
 	try {
 		const v = JSON.parse(localStorage.getItem(KEPT + name) || 'null');
@@ -24,6 +25,7 @@ function kept(name) {
 	}
 }
 
+// keep remembers where a floating window is, and its size.
 function keep(name, el) {
 	const r = el.getBoundingClientRect();
 	if (!r.width) return;

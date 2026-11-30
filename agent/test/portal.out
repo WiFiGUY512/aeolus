@@ -1,0 +1,55 @@
+== Requests, as far as they have come
+  half a head, more may come: null
+  a phone's own check for a portal: { "method": "GET", "path": "/generate_204", "host": "connectivitycheck.gstatic.com", "body": "" }
+  a host with its port, a path with a question: { "method": "GET", "path": "/a/b", "host": "example.com", "body": "" }
+  a form whose body has not all come: null
+  and has: { "method": "POST", "path": "/accept", "host": "192.0.2.1", "body": "agree=yes" }
+  no request: false; a body longer than a portal reads: false; a length that is none: false
+  a head that never ends: false
+  a form's fields: { "code": "AB 12/x", "empty": "", "agree": "" }
+
+== What the portal says back
+  to a phone's check, or any page of any site: HTTP/1.1 302 Found | Connection: close | Cache-Control: no-store | Content-Length: 0 | Location: http://192.0.2.1/
+  at its own address, to one not let on: HTTP/1.1 200 OK | Connection: close | Cache-Control: no-store | Content-Length: 770 | Content-Type: text/html; charset=utf-8
+    the page: <body><h1>The &lt;Farmhouse&gt;</h1><p>Be kind.</p><p>No &quot;torrents&quot; &amp; such.</p><form method="post" action="/accept"><button type="submit">Accept and connect</button></form><p class="sub">You are connected for 12 hours once you accept.</p></body></html>
+  to one that agrees: accept true, HTTP/1.1 303 See Other | Connection: close | Cache-Control: no-store | Content-Length: 0 | Location: http://192.0.2.1/
+  to one that agrees whose MAC the AP does not know: accept false, HTTP/1.1 503 Service Unavailable | Connection: close | Cache-Control: no-store | Content-Length: 60 | Content-Type: text/plain
+  to one let on: HTTP/1.1 200 OK | Connection: close | Cache-Control: no-store | Content-Length: 615 | Content-Type: text/html; charset=utf-8
+    the page: <body><h1>The &lt;Farmhouse&gt;</h1><p>You are connected.</p><p class="sub">For 2 hours more.</p></body></html>
+  to a HEAD: HTTP/1.1 200 OK | Connection: close | Cache-Control: no-store | Content-Length: 770 | Content-Type: text/html; charset=utf-8, and 0 bytes after
+  to another page of its own: HTTP/1.1 302 Found | Connection: close | Cache-Control: no-store | Content-Length: 0 | Location: http://192.0.2.1/
+  to a DELETE: HTTP/1.1 405 Method Not Allowed | Connection: close | Cache-Control: no-store | Content-Length: 0 | Allow: GET, HEAD, POST
+  to what is no request: HTTP/1.1 400 Bad Request | Connection: close | Cache-Control: no-store | Content-Length: 0
+  with no title and nothing to say: head><body><h1>Welcome</h1><form method="post" action="/accept"><button type="submit">Accept and connect</button></form><p class="sub">You are connected for 24 hours once you accept.</p></body></html>
+  spans: 1 minute, 90 minutes, 2 hours, 3 days
+
+== Who is let on
+  live now, the latest end of each: [ { "mac": "02:00:00:00:00:0a", "until": 1794673600, "at": 1794669940, "here": true, "told": false }, { "mac": "02:00:00:00:00:0b", "until": 1794670600, "told": true } ]
+  what this AP has yet to tell the manager: [ { "mac": "02:00:00:00:00:0a", "until": 1794673600, "at": 1794669940, "here": true, "told": false } ]
+  once the manager said its own: [ { "mac": "02:00:00:00:00:0a", "until": 1794673600, "at": 1794669940, "here": true, "told": true }, { "mac": "02:00:00:00:00:0c", "until": 1794670900, "told": true } ]
+    A is told now; B, which the manager has no longer, went; C, let on at another AP, came
+  and nothing left to tell: [ ]
+  the manager saying no one, what this AP let on and has not told stays: [ { "mac": "02:00:00:00:00:0a", "until": 1794673600, "at": 1794669940, "here": true, "told": false } ]
+  as nftables takes it:
+flush set bridge aeolus_portal ok_be5cd
+add element bridge aeolus_portal ok_be5cd { 00:00:5e:00:53:ff, 02:00:00:00:00:0a timeout 3600s, 02:00:00:00:00:0c timeout 900s }
+  and with no one:
+flush set bridge aeolus_portal ok_be5cd
+add element bridge aeolus_portal ok_be5cd { 00:00:5e:00:53:ff }
+
+== Vouchers (0372)
+  a code as it is compared: "ABCD2345", "ABCD2345", ""
+  its hash, as the manager makes it: 5d217f75ab5f80570424b7c534d18bc5703b914a59270f6ed7693e87d4897f0c
+  a code never used, typed with a dash and small: { "ok": true, "voucher": "v000000000a", "until": 1794673600 }
+  one begun half an hour ago, by the device that began it: { "ok": true, "voucher": "v000000000b", "until": 1794671800 }
+  the same, by another device, of the one it allows: { "why": "devices" }
+  one never used in its time: { "why": "expired" }; one whose minutes ran out: { "why": "over" }
+  no such code: { "why": "unknown" }; nothing typed: { "why": "unknown" }; another network's code: { "why": "unknown" }
+  a code for two devices, which two this AP let on and the manager has not counted yet, by a third: { "why": "devices" }; by one of the two: { "ok": true, "voucher": "v000000000a", "until": 1794673600 }
+  the page of a portal that takes them: <form method="post" action="/accept"><p><input name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Your code" style="font:inherit;padding:12px;width:100%;box-sizing:border-box;border-radius:8px;border:1px solid #888"></p><button type="submit">Connect</button></form></body></html>
+  a good code: accept true, voucher "v000000000a", for 60 minutes, HTTP/1.1 303 See Other | Connection: close | Cache-Control: no-store | Content-Length: 0 | Location: http://192.0.2.1/
+  a code that is none: accept false, wrong true, HTTP/1.1 200 OK | Connection: close | Cache-Control: no-store | Content-Length: 993 | Content-Type: text/html; charset=utf-8
+    it is told: That code is not known here. Check it, and try again.
+  a good code after too many tries: accept false, wrong false; it is told: Too many tries. Wait a minute, and try again.
+  four tries in four seconds: 4 counted; a minute on: 1; six are too many: 6
+  the manager's word of a voucher's clients, its end of time taken: [ { "mac": "02:00:00:00:00:0a", "until": 1794673000, "at": 1794670000, "here": true, "told": true, "voucher": "v000000000a" }, { "mac": "02:00:00:00:00:0c", "until": 1794670900, "told": true, "voucher": "v000000000d" } ]

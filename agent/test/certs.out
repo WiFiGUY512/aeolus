@@ -1,0 +1,36 @@
+-- a certificate by its SHA-256, as openssl has it
+A true, B true, C true
+with Windows line ends: true
+two at once: null, none: null, not one: null
+-- what a file holds
+one: A
+two, with words around them: B A
+one twice: A
+cut short: none, 0 blocks
+-- the manager's word
+serves A
+serves A, next B
+serves B, before A
+no header: not read; empty: not read; no current: not read
+a role unknown: not read; a sum cut short: not read; in capitals: not read
+one role twice: not read
+-- through a renewal
+nothing new: lacks none; file unchanged
+the next is made: lacks B; file now A B
+and held: lacks none; file unchanged
+the next is served: lacks none; file now B A
+the one before has ended: lacks none; file now B
+the file is B alone, as the manager made it: true
+-- a next one dropped, and another made
+a next: lacks C; file now B C
+dropped: lacks none; file now B
+another: lacks A; file now B A
+-- a manager put back from a backup made before the switch
+after the switch: lacks none; file unchanged
+the old one serves again, and renews: lacks C; file now A C
+-- what is not as it should be changes nothing
+a word not read: lacks none; file left as it is
+the AP does not hold the one served: lacks none; file left as it is
+the next cannot be fetched: lacks B; file unchanged
+what is fetched is another: lacks B; file unchanged
+wanted of no word: 0

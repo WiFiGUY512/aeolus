@@ -12,6 +12,7 @@ const FOR = [[30, '30 minutes'], [60, '1 hour'], [120, '2 hours'], [240, '4 hour
 
 const hhmm = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
+// left says how long it is until a time, in seconds since 1970: hours and minutes.
 function left(until) {
 	const m = Math.max(0, Math.round((until * 1000 - Date.now()) / 60000));
 	return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min left` : `${m} min left`;

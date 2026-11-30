@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/WiFiGUY512/aeolus/internal/eapi"
+	"github.com/WiFiGUY512/aeolus/internal/radio"
 )
 
 // MaxHops is how many hops a way is followed for at most: a loop in what
@@ -191,7 +192,7 @@ func Walk(c Client, ap AP, switches []*eapi.Switch) Trace {
 			return t
 		}
 		by(h, "arp")
-		next, nb, heard := across(sw, port, switches)
+		next, nb, _ := across(sw, port, switches)
 		if next == nil {
 			for _, s := range switches {
 				if s.Owns(via.Address) {
@@ -219,6 +220,7 @@ func Walk(c Client, ap AP, switches []*eapi.Switch) Trace {
 			x.Out = withChannel(next, l.Port)
 			by(x, "mac")
 			from := next
+			var heard bool
 			next, nb, heard = across(from, l.Port, switches)
 			if !heard {
 				nb = eapi.Neighbor{}
@@ -289,6 +291,9 @@ func across(sw *eapi.Switch, port string, switches []*eapi.Switch) (*eapi.Switch
 	return find(switches, nb.Device, ""), nb, true
 }
 
+// switchHop is a switch as a hop of the way: by its name, or its address
+// where it has none, with the port the way came in by and the VLAN, found
+// by LLDP.
 func switchHop(sw *eapi.Switch, in string, vlan int) Hop {
 	return Hop{Kind: "switch", Name: orDash(sw.Hostname, sw.Address), Address: sw.Address, MAC: sw.MAC, Model: sw.Model,
 		In: withChannel(sw, in), VLAN: vlan, By: []string{"lldp"}}
@@ -333,6 +338,8 @@ func withChannel(sw *eapi.Switch, port string) string {
 	return port
 }
 
+// vlanIf names a VLAN's interface on a switch, as Vlan20; vlanOf reads the
+// VLAN back from such a name, and 0 from any other.
 func vlanIf(v int) string { return fmt.Sprintf("Vlan%d", v) }
 
 func vlanOf(name string) int {
@@ -343,6 +350,8 @@ func vlanOf(name string) int {
 	return 0
 }
 
+// notRead says a switch is not one the manager reads, by its name where the
+// way names it, and how to have it read.
 func notRead(name string) string {
 	if name == "" {
 		return "the switch the way goes to is not one the manager reads"
@@ -350,18 +359,10 @@ func notRead(name string) string {
 	return fmt.Sprintf("%s is not one the manager reads: add its address in System, Switches the manager reads", name)
 }
 
-func bandName(b string) string {
-	switch b {
-	case "2g":
-		return "2.4 GHz"
-	case "5g":
-		return "5 GHz"
-	case "6g":
-		return "6 GHz"
-	}
-	return b
-}
+// bandName is a band as a hop's note says it.
+var bandName = radio.BandSaid
 
+// signal writes a signal in dBm, or nothing where there is none.
 func signal(s *int) string {
 	if s == nil {
 		return ""
@@ -369,6 +370,7 @@ func signal(s *int) string {
 	return fmt.Sprintf("%d dBm", *s)
 }
 
+// nonEmpty is the strings given that are not empty, in their order.
 func nonEmpty(xs ...string) []string {
 	var out []string
 	for _, x := range xs {
@@ -379,6 +381,7 @@ func nonEmpty(xs ...string) []string {
 	return out
 }
 
+// ifThen is s where ok, and nothing otherwise.
 func ifThen(ok bool, s string) string {
 	if ok {
 		return s
@@ -386,6 +389,7 @@ func ifThen(ok bool, s string) string {
 	return ""
 }
 
+// orDash is a, or b where a is empty, or a dash where both are.
 func orDash(a, b string) string {
 	if a != "" {
 		return a

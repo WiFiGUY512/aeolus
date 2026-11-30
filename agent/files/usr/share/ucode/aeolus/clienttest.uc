@@ -5,6 +5,8 @@
 
 'use strict';
 
+import { hexstr as frames_hexstr } from 'aeolus.frames';
+
 const STAGES = ['find', 'auth', 'assoc', 'signin', 'key', 'dhcp', 'gateway', 'dns', 'speed', 'path', 'roam'];
 const ROAMS = 8;       // APs a test roams to, at most (0225)
 const STEPS = 40;      // steps a test's result keeps
@@ -16,6 +18,8 @@ const HEARD = 8;       // and of the networks the scan radio heard before it
 // it be late.
 const SOON = 3;
 
+// between says the scan radio is between its own jobs: listening for
+// clients or idle, with no look and no sweep due within SOON seconds.
 function between(status, wall) {
 	if (!(status?.state in ['clients', 'idle']))
 		return false;
@@ -27,12 +31,10 @@ function between(status, wall) {
 	return true;
 }
 
-function hexstr(s) {
-	let o = '';
-	for (let i = 0; i < length(s); i++)
-		o += sprintf('%02x', ord(s, i));
-	return o;
-}
+// hexstr is a string's bytes in hex: aeolus.frames's own. It is given out
+// from here too, as this module's test calls it by this module's name;
+// ucode lets a module export only what it declares, so it is declared here.
+const hexstr = frames_hexstr;
 
 // The bytes one POST carries to a speed server, unless the server takes
 // fewer; and where an OpenSpeedTest server, as the local one is, gives
@@ -214,6 +216,7 @@ function band_of(f) {
 	return f >= 2400 && f <= 2500 ? '2g' : f >= 5150 && f <= 5900 ? '5g' : f >= 5925 && f <= 7125 ? '6g' : null;
 }
 
+// channel_of is the channel of a frequency in MHz, on 2.4, 5 or 6 GHz.
 function channel_of(f) {
 	if (f == 2484)
 		return 14;
@@ -493,6 +496,22 @@ function prefix_net(ip, bits) {
 	return arrtoip(out);
 }
 
+// nameservers is the IPv4 DNS servers a resolv.conf names, in its order,
+// each once and four at most: the AP's own, as netifd writes those of its
+// uplink (0403). Not the AP itself (127.x), and nothing that is no address.
+// Read a line at a time, each trimmed, so no line's end is part of what is
+// matched.
+function nameservers(text) {
+	let out = [];
+	for (let line in split(text ?? '', '\n')) {
+		let m = match(trim(line), /^nameserver[ \t]+([0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3})$/);
+		if (!m || length(iptoarr(m[1]) ?? []) != 4 || index(m[1], '127.') == 0 || m[1] == '0.0.0.0' || index(out, m[1]) >= 0)
+			continue;
+		push(out, m[1]);
+	}
+	return slice(out, 0, 4);
+}
+
 // dns_query is a question for a name's IPv4 address.
 function dns_query(id, name) {
 	let q = chr(id >> 8, id & 255, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0);
@@ -581,6 +600,7 @@ function way_out(target, largest, tcp) {
 	return out;
 }
 
+// verdict is a result with its outcome said: failed, at which stage and why, or passed.
 function verdict(res) {
 	let fail = (stage, why) => {
 		res.outcome = 'failed';
@@ -666,5 +686,5 @@ function summary(res) {
 // that follows an exported function declaration.
 export {
 	STAGES, STEPS, HEARD, ROAMS, SPEED_BODY, OPENSPEEDTEST, between, hexstr, wanted, credentials, dfs, band_freqs, freq_of, band_of, channel_of, target, roam_targets, roam_kind, supplicant, event, link_of, ping_of, lease_of, neigh_of,
-	dhcp_said, dhcp_failure, prefix_net, dns_query, dns_answer, rate, plain, way_out, verdict, summary
+	dhcp_said, dhcp_failure, prefix_net, nameservers, dns_query, dns_answer, rate, plain, way_out, verdict, summary
 };

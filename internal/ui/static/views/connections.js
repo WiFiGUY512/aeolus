@@ -8,7 +8,8 @@
 
 import { h, link } from '../dom.js';
 import { download, get } from '../api.js';
-import { bandName, ago } from '../format.js';
+import { bandName, ago, byteSize, clockTime, dateTime, dateTimeSecs, took } from '../format.js';
+import { called } from '../names.js';
 import { wayPath } from './way.js';
 import { KIND, kindWords, took as roamTook } from './roaming.js';
 import { packetsWindow } from './packetview.js';
@@ -19,9 +20,6 @@ const STAGES = [
 	['dhcp', 'DHCP'], ['gateway', 'Gateway'], ['dns', 'DNS'], ['internet', 'First connection'],
 ];
 const NAME = { ...Object.fromEntries(STAGES), end: 'Left', note: 'hostapd says' };
-
-const when = (t) => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' });
-const took = (ms) => (ms < 1000 ? `${ms} ms` : ms < 60000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms / 60000)} min`);
 
 // outcomeChip says what an attempt came to: online, and how fast; failed,
 // and at which stage; left; or connected, with nothing more seen of it.
@@ -66,8 +64,6 @@ function heard(c) {
 	return 'Heard asking for networks ' + p.map((x) => `${x.ap ? `by the AP at ${x.ap}` : `by this AP${x.band ? ` on ${bandName(x.band)}` : ''}`} at ${x.signal} dBm`).join('; ') + '.';
 }
 
-const size = (n) => (n < 1000 ? `${n} bytes` : n < 1e6 ? `${(n / 1000).toFixed(n < 10000 ? 1 : 0)} kB` : `${(n / 1e6).toFixed(1)} MB`);
-
 // packetsLink opens the capture kept of an attempt (0135) in the packet
 // viewer (0341), a window that floats over the page: its packets in a
 // list, each taken apart, and its bytes; the file is downloaded from there.
@@ -75,7 +71,7 @@ function packetsLink(c, label = 'Capture') {
 	const k = c.capture;
 	if (!k?.may) return null;
 	const a = h('a', { class: 'capture', href: '#', role: 'button',
-		title: `The client’s frames in this attempt, as the AP heard and sent them and as they crossed its wire side: ${k.frames} frame${k.frames === 1 ? '' : 's'}, ${size(k.bytes)}. Opens them in the packet viewer, where the file can be downloaded for Wireshark.` }, label);
+		title: `The client’s frames in this attempt, as the AP heard and sent them and as they crossed its wire side: ${k.frames} frame${k.frames === 1 ? '' : 's'}, ${byteSize(k.bytes)}. Opens them in the packet viewer, where the file can be downloaded for Wireshark.` }, label);
 	a.addEventListener('click', (e) => {
 		// In a summary, a click would open or close the attempt too.
 		e.preventDefault();
@@ -92,7 +88,7 @@ function packetsLink(c, label = 'Capture') {
 function captureLink(c, label = 'Capture') {
 	const k = c.capture;
 	if (!k?.may) return null;
-	const holds = `${k.frames} frame${k.frames === 1 ? '' : 's'}, ${size(k.bytes)}`;
+	const holds = `${k.frames} frame${k.frames === 1 ? '' : 's'}, ${byteSize(k.bytes)}`;
 	const a = h('a', { class: 'capture', href: '#', role: 'button',
 		title: `The client’s frames in this attempt, as the AP heard and sent them and as they crossed its wire side: ${holds}. A pcapng file, which Wireshark opens.` }, label);
 	a.addEventListener('click', async (e) => {
@@ -114,75 +110,17 @@ function captureLink(c, label = 'Capture') {
 	return a;
 }
 
-// The captures opened, by their attempts' IDs, as the attempts are.
-const framesOpened = new Set();
-
-// station is who a frame was from or for, as the attempt has them: the
-// client, every station, the AP by its network's address (ap), or another
-// by its address: one of the AP's other networks answering a probe, or on
-// the wire side whoever answered.
-function station(c, mac, ap) {
-	if (!mac) return '';
-	if (mac === c.mac) return 'Client';
-	if (mac === 'ff:ff:ff:ff:ff:ff') return 'Everyone';
-	if (mac === ap) return h('span', { title: `The network’s own address on this AP, ${mac}` }, 'AP');
-	return h('span', { class: 'mono' }, mac);
-}
-
-// networkAddress is the AP's address for the network the client came to,
-// from a capture's frames: the one the client's own frames on the Wi-Fi
-// side were for, most often, those to every station left out.
-function networkAddress(c, frames) {
-	const n = new Map();
-	for (const f of frames)
-		if (f.side === 'radio' && f.from === c.mac && f.to && f.to !== 'ff:ff:ff:ff:ff:ff') n.set(f.to, (n.get(f.to) || 0) + 1);
-	return [...n.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || null;
-}
-
-// captureFrames is the capture of an attempt that failed, nested in it
-// (0147): a line that opens to every frame of it in words, the AP's and the
-// wire side's together by when they came, each timed from the attempt's
-// start as its steps are. They are read when it is first opened.
-function captureFrames(c) {
+// captureLine is the capture kept of an attempt that failed, in the attempt
+// (0147, 0359): how many frames it holds and how big it is, a link that
+// opens them in the packet viewer, timed from the attempt's start, and one
+// that downloads the file. Nothing where none is kept, or for one who may
+// not have it.
+function captureLine(c) {
 	const k = c.capture;
 	if (!k?.may) return null;
-	const body = h('div', { class: 'capframes' });
-	const d = h('details', { class: 'fold nested', open: framesOpened.has(c.id) },
-		h('summary', null,
-			h('span', { class: 'who' }, 'Capture'),
-			h('span', { class: 'grow sub' }, `${k.frames} frame${k.frames === 1 ? '' : 's'}, ${size(k.bytes)}`),
-			packetsLink(c, 'Packets'), ' ', captureLink(c, 'Download')),
-		body);
-	let read = false;
-	const load = async () => {
-		if (read) return;
-		read = true;
-		body.replaceChildren(h('p', { class: 'sub' }, 'Reading its frames…'));
-		try {
-			const j = await get(`/v1/connections/${c.id}/capture/frames`);
-			const after = (ms) => (Math.round(ms) < 0 ? `−${took(Math.round(-ms))}` : `+${took(Math.max(0, Math.round(ms)))}`);
-			const ap = networkAddress(c, j.frames || []);
-			body.replaceChildren(
-				h('table', { class: 'list steps' },
-					h('tr', null, ['After', 'Side', 'From', 'To', 'What', 'Signal'].map((t) => h('th', null, t))),
-					(j.frames || []).map((f) => h('tr', { class: f.failed ? 'failed' : '' },
-						h('td', { class: 'mono' }, after(f.after_ms)),
-						h('td', null, f.side === 'radio' ? 'Wi-Fi' : 'Wire'),
-						h('td', null, station(c, f.from, ap)),
-						h('td', null, station(c, f.to, ap)),
-						h('td', null, f.what, f.note && h('div', { class: 'sub' }, f.note)),
-						h('td', { class: 'nowrap' }, f.signal != null ? `${f.signal} dBm` : '')))),
-				h('p', { class: 'sub' }, `${j.radio} as the AP heard and sent them, ${j.wire} from its wire side. Times are from the attempt’s start; those before it are the client asking for networks.`));
-		} catch (err) {
-			read = false;
-			body.replaceChildren(h('div', { class: 'error' }, err.message));
-		}
-	};
-	d.addEventListener('toggle', () => {
-		if (d.open) { framesOpened.add(c.id); load(); } else framesOpened.delete(c.id);
-	});
-	if (d.open) load();
-	return d;
+	return h('p', { class: 'sub capline' },
+		h('span', { class: 'who' }, 'Capture'), ` ${k.frames} frame${k.frames === 1 ? '' : 's'}, ${byteSize(k.bytes)} · `,
+		packetsLink(c, 'Packets'), ' · ', captureLink(c, 'Download'));
 }
 
 // where is an AP as a place (0222): the folders it is in, the outermost
@@ -230,7 +168,7 @@ function steps(c) {
 			r.host && `calls itself ${r.host}`,
 			r.bss && `on ${r.bss}`,
 		].filter(Boolean).join(' · ')),
-		captureFrames(c));
+		captureLine(c));
 }
 
 // The attempts opened, by their IDs, so a page drawn again keeps them open.
@@ -241,7 +179,7 @@ const opened = new Set();
 const older = new Map();
 
 // A page of attempts, as the client's page reads them.
-export const ATTEMPTS = 100;
+const ATTEMPTS = 100;
 // PAGE is how many attempts a client's Activity shows at first, and reads
 // further back each time its box is scrolled near its end (0337).
 export const PAGE = 20;
@@ -253,7 +191,7 @@ const scrolled = new Map();
 
 // The cells of an attempt's line, by key: its column's head, and the cell.
 const CELLS = {
-	when: ['When', (ctx, c) => h('td', { class: 'mono' }, when(c.started))],
+	when: ['When', (ctx, c) => h('td', { class: 'mono' }, dateTimeSecs(c.started))],
 	where: ['Where', (ctx, c) => h('td', null, link(`/aps/${encodeURIComponent(c.ap)}/clients`, where(ctx, c.ap, c.ap_name)))],
 	band: ['Band', (ctx, c) => h('td', null, bandName(c.band) || '—')],
 	network: ['Network', (ctx, c) => h('td', null, c.ssid || c.network || '—')],
@@ -261,12 +199,19 @@ const CELLS = {
 	signal: ['Signal', (ctx, c) => h('td', null, c.record?.signal != null ? `${c.record.signal} dBm` : '—')],
 	how: ['How it went', (ctx, c) => h('td', null, outcomeChip(c))],
 	why: ['', (ctx, c) => h('td', { class: 'why' }, (c.outcome === 'failed' || c.outcome === 'left') && c.reason, packetsLink(c))],
+	// Whose it was, where the list is of more clients than one (0409): the
+	// way to its page, opened at this attempt.
+	who: ['Client', (ctx, c) => h('td', null,
+		h('a', { href: `#/clients/${c.mac}/activity/${c.id}`, class: 'clientlink', title: 'Its page, at this attempt' }, called(c.mac, c.record?.host) || h('span', { class: 'mono' }, c.mac)),
+		called(c.mac, c.record?.host) && h('div', { class: 'sub mono' }, c.mac))],
 };
 
 // The columns of a list of attempts; of failures alone (0330), where each
 // stopped and why first, so that they show however narrow the list.
 const COLS = ['when', 'where', 'band', 'network', 'what', 'signal', 'how', 'why'];
 const FAILED_COLS = ['when', 'how', 'why', 'where', 'band', 'network', 'signal', 'what'];
+// Of the failures of every client in a span of time (0409): whose first.
+const FAILED_IN_COLS = ['when', 'who', 'how', 'why', 'where', 'band', 'network', 'signal'];
 
 // attemptRows makes an attempt's line, of the columns cols, and the row
 // under it that its steps open into: a click on the line opens or closes
@@ -343,6 +288,53 @@ export async function failedJoins(ctx, mac, name, { under, hours } = {}) {
 				list.length >= 200 && h('p', { class: 'sub' }, 'The latest 200: its page has the rest.'),
 				h('p', { class: 'sub' }, 'Each line opens to its steps. ', link(`/clients/${mac}/activity`, 'Every attempt, on its page'))]
 			: [h('p', { class: 'sub' }, `No failed join of it over ${over} on the APs you may see.`)]).filter(Boolean));
+	} catch (err) {
+		box.replaceChildren(h('div', { class: 'error' }, err.message));
+	}
+}
+
+// failedIn shows the attempts to come online that failed in a span of time
+// (0409), over the page: every client's, on the APs below under, as the bar
+// of the Clients chart it was opened from counts them. A line each, the
+// latest first, saying whose it was, where it stopped and why; a line opens
+// to its steps, and the client's name goes to its page at that attempt.
+export async function failedIn(ctx, { under, from, to, count }) {
+	const box = h('div', { class: 'failbody' }, h('p', { class: 'sub' }, 'Reading them…'));
+	const title = `Failed to get on${count ? `: ${count}` : ''}`;
+	const d = h('dialog', { class: 'failures', 'aria-label': title },
+		h('div', { class: 'failhead' },
+			h('h2', null, title, h('span', { class: 'note' }, `${dateTime(from)} to ${clockTime(to)}`)),
+			h('button', { type: 'button', class: 'button small', onclick: () => d.close() }, 'Close')),
+		box);
+	d.addEventListener('close', () => d.remove());
+	// A click on the backdrop, or a link away, closes it.
+	d.addEventListener('click', (e) => {
+		if (e.target === d || e.target.closest('a[href^="#/"]')) d.close();
+	});
+	document.body.append(d);
+	d.showModal();
+	const q = new URLSearchParams({ outcome: 'failed', limit: '200', since: new Date(from).toISOString(), before: new Date(to).toISOString() });
+	if (under) q.set('under', under);
+	try {
+		const r = await get(`/v1/connections?${q}`);
+		const list = r.connections || [];
+		const whose = new Set(list.map((c) => c.mac)).size;
+		// How many stopped at each stage, for each reason, the most first.
+		const by = new Map();
+		for (const c of list) {
+			const k = `${NAME[c.stage] || c.stage}|${c.reason || ''}`;
+			by.set(k, (by.get(k) || 0) + 1);
+		}
+		const kinds = [...by.entries()].sort((a, b) => b[1] - a[1]).map(([k, n]) => {
+			const [at, why] = k.split('|');
+			return h('li', null, h('span', { class: 'chip bad' }, `${n} at ${at}`), why && ` ${why}`);
+		});
+		box.replaceChildren(...(list.length
+			? [h('ul', { class: 'failkinds' }, kinds),
+				attemptsTable(h('tbody', null, list.flatMap(attemptRows(ctx, null, FAILED_IN_COLS))), FAILED_IN_COLS, { how: 'Stopped at', why: 'Why' }),
+				list.length >= 200 && h('p', { class: 'sub' }, 'The latest 200 of them.'),
+				h('p', { class: 'sub' }, `${list.length === 1 ? 'One attempt' : `${list.length} attempts`} of ${whose === 1 ? 'one client' : `${whose} clients`}. Each line opens to its steps; a client's name goes to its page.`)]
+			: [h('p', { class: 'sub' }, 'No failed attempt in that time on the APs you may see: they are kept for a while, not for good.')]).filter(Boolean));
 	} catch (err) {
 		box.replaceChildren(h('div', { class: 'error' }, err.message));
 	}

@@ -112,4 +112,19 @@ func TestRedact(t *testing.T) {
 	if _, err := Parse(strings.Replace(out, "# <secret>\n", "", 1)); err != nil {
 		t.Fatalf("redacted copy does not parse: %v", err)
 	}
+	// A secret inside a line of hostapd's own kept as a value (0376): by
+	// its value, and by its name where the value is not known for one.
+	raw := "config wifi-iface 'b'\n\tlist hostapd_bss_options 'auth_server_addr=192.0.2.2'\n\tlist hostapd_bss_options 'auth_server_shared_secret=hunter2-pass'\n" +
+		"\tlist hostapd_bss_options 'acct_server_shared_secret=another-one'\n\tlist hostapd_bss_options 'radius_retry_primary_interval=600'\n\toption note 'x=hunter2-pass'\n"
+	out = Redact(raw, map[string]bool{"key": true}, []string{"hunter2-pass"})
+	for _, gone := range []string{"hunter2", "another-one"} {
+		if strings.Contains(out, gone) {
+			t.Fatalf("secret %q left in:\n%s", gone, out)
+		}
+	}
+	for _, kept := range []string{"'auth_server_addr=192.0.2.2'", "'auth_server_shared_secret=<secret>'", "'acct_server_shared_secret=<secret>'", "'radius_retry_primary_interval=600'", "option note 'x=<secret>'"} {
+		if !strings.Contains(out, kept) {
+			t.Fatalf("missing %q in:\n%s", kept, out)
+		}
+	}
 }

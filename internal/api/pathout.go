@@ -63,10 +63,13 @@ func shortWord(s string, most int) bool {
 	return len(s) <= most && printable(s)
 }
 
+// pathTimes says whether a round trip is from 0 to 60000 ms and a time ago
+// is not negative, where each is said.
 func pathTimes(ms *float64, ago *int64) bool {
 	return (ms == nil || (*ms >= 0 && *ms <= 60000)) && (ago == nil || *ago >= 0)
 }
 
+// ok says whether a hop is as the prober writes one.
 func (h *pathHop) ok() bool {
 	return h == nil || (shortWord(h.Target, 253) && shortWord(h.Address, 45) && pathStates[h.State] && pathTimes(h.MS, h.Ago))
 }

@@ -85,7 +85,7 @@ func (s *Server) fleetTrust(state *change.State, now time.Time) (ssids, bssids [
 func (s *Server) trustOf(state *change.State, ap hierarchy.NodeID, now time.Time) (trustDoc, string) {
 	ssids, fleet := s.fleetTrust(state, now)
 	bssids := append([]string{}, fleet...)
-	for b := range knownRogues(state, ap) {
+	for b := range knownRogues(state, ap, now) {
 		if macRE.MatchString(b) {
 			bssids = append(bssids, b)
 		}

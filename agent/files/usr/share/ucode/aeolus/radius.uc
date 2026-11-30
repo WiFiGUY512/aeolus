@@ -5,6 +5,8 @@
 
 'use strict';
 
+import { unhex } from 'aeolus.frames';
+
 // MD5 is from ucode's digest module, which the agent needs too. Loaded this
 // way, a prober on an AP without it still starts: able() says there is
 // none, and the prober asks no server.
@@ -14,19 +16,14 @@ try {
 } catch (e) {
 }
 
+// able says the MD5 this needs is at hand.
 function able() {
 	return md5 != null;
 }
 
-function bin(h) {
-	let out = '';
-	for (let i = 0; i + 1 < length(h); i += 2)
-		out += chr(hex(substr(h, i, 2)));
-	return out;
-}
-
+// md5bin is a string's MD5 as its 16 bytes.
 function md5bin(s) {
-	return bin(md5(s));
+	return unhex(md5(s));
 }
 
 // hmac_md5 is HMAC-MD5 (RFC 2104), which a RADIUS Message-Authenticator is.
@@ -122,4 +119,29 @@ function verdict(at, s, c) {
 	return s.ever ? 'up' : missed ? 'unverified' : 'unknown';
 }
 
-export { able, hmac_md5, status_request, status_answer, mib, verdict };
+// seconds is the servers a BSS's own hostapd options name for sign-ins,
+// after the one OpenWrt's options write (0376): each auth_server_addr line
+// begins one, and the port and secret that follow are its. One with no
+// secret is left out; an accounting server's lines are not a sign-in
+// server's.
+function seconds(options) {
+	let out = [], cur = null;
+	for (let line in (type(options) == 'array' ? options : [])) {
+		let m = match(line ?? '', /^(auth_server_addr|auth_server_port|auth_server_shared_secret|acct_server_addr)=(.*)$/);
+		if (!m)
+			continue;
+		if (m[1] == 'auth_server_addr') {
+			cur = { server: m[2], port: 1812, secret: null };
+			push(out, cur);
+		}
+		else if (m[1] == 'acct_server_addr')
+			cur = null;
+		else if (cur && m[1] == 'auth_server_port')
+			cur.port = int(m[2]) || 1812;
+		else if (cur && m[1] == 'auth_server_shared_secret')
+			cur.secret = m[2];
+	}
+	return filter(out, s => length(s.server) && length(s.secret ?? ''));
+}
+
+export { able, hmac_md5, status_request, status_answer, mib, verdict, seconds };

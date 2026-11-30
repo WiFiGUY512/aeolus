@@ -1045,6 +1045,60 @@ pass(10);
 print('  (nothing kept)\n');
 records();
 
+// Keep on 6 GHz's own lines (0421): a network may begin to keep a client only
+// at a stronger signal than it lets it go under, so one heard about the line,
+// as a phone on the far side of a room, is not kept again at each strong
+// reading and left without the network's 5 GHz there (a phone,
+// 2026-11-29). The renderer's entry, as the daemon reads it: a line out of
+// its bounds, or not known, is as unset.
+const LINES = { networks: { test: { ...KEEP.networks.test, keep_from: -65, keep_under: -72 } } };
+printf('keep lines: %J %J %J %J\n', steer.keep_with('lab from=-65 under=-72'), steer.keep_with('lab under=-70'),
+	steer.keep_with('lab from=-40 under=-50 near=3'), steer.keep_with('from=-65'));
+printf('kept from and under: %J %J %J\n', steer.keep_lines(LINES.networks.test), steer.keep_lines(KEEP.networks.test),
+	steer.keep_lines({ keep_from: -80, keep_under: -72 }));
+
+begin('Keep on 6 GHz from -65, let go under -72 (0421): a client on 6 GHz here at -70 is not kept, at -64 it is, at -70 it stays kept; under -72 twice running it is let go, and at -68 it is not kept again', LINES);
+put(A, 'phy3-ap0', -70, { bands: ['2g', '5g', '6g'] });
+look();
+pass(10);
+print('  (at -70: not kept)\n');
+put(A, 'phy3-ap0', -64, { bands: ['2g', '5g', '6g'] });
+pass(5);
+print('  (at -64: kept)\n');
+put(A, 'phy3-ap0', -70, { bands: ['2g', '5g', '6g'] });
+pass(10);
+print('  (at -70: still kept)\n');
+put(A, 'phy3-ap0', -74, { bands: ['2g', '5g', '6g'] });
+pass(20);
+print('  (at -74 twice running: let go)\n');
+records();
+put(A, 'phy3-ap0', -68, { bands: ['2g', '5g', '6g'] });
+pass(20);
+print('  (at -68: not kept again)\n');
+
+// The lines are as at 80 MHz, and rise 3 dB for each doubling of the 6 GHz
+// radio's width (0421): twice the width takes in twice the noise, and the
+// client sends no louder. The width is netifd's mode of the radio.
+printf('widths: %J\n', map(['EHT320', 'EHT160', 'HE80', 'HE40', 'HE20', 'VHT80+80', 'auto', '', null, 'EHT160\nX'], steer.width_of));
+printf('lines by width: %J\n', map([320, 160, 80, 40, 20, 60, null], w => steer.keep_lines(LINES.networks.test, w)));
+
+begin('Keep on 6 GHz on a 160 MHz radio, from -65 and under -72 as at 80 MHz (0421): from -62 and under -69 there; a client at -64 is not kept, at -61 it is, at -68 it stays kept, and at -70 twice running it is let go', LINES);
+view.bss['phy3-ap0'].width = 160;
+put(A, 'phy3-ap0', -64, { bands: ['2g', '5g', '6g'] });
+look();
+pass(10);
+print('  (at -64: not kept)\n');
+put(A, 'phy3-ap0', -61, { bands: ['2g', '5g', '6g'] });
+pass(5);
+print('  (at -61: kept)\n');
+put(A, 'phy3-ap0', -68, { bands: ['2g', '5g', '6g'] });
+pass(10);
+print('  (at -68: still kept)\n');
+put(A, 'phy3-ap0', -70, { bands: ['2g', '5g', '6g'] });
+pass(20);
+print('  (at -70 twice running: let go)\n');
+records();
+
 // Where a client belongs (0319): a person's rule, as the renderer writes it
 // and the daemon reads it. SELF is this AP; OTHER is the AP whose lab is
 // NR.far, by RRM's word on that radio.
@@ -1278,3 +1332,323 @@ printf('  lab not weighing them: asked %d, heard elsewhere %J\n', length(keys(st
 cfg = { networks: { lab: { ...WITH.networks.lab, scan: true } } };
 pass(10);
 records();
+
+// A rule of the nearest takes a scan radio's word wherever the client is,
+// and however well it is heard here (0321): it has no floor, and does not
+// wait on the network weighing the scan radios, as sticky does (0324).
+begin('Nearest, on a scan radio\'s word alone (0321): a client on lab 5 GHz at -60 with a rule of the nearest, which only the other AP\'s scan radio hears, 8 dB better, is told to go there at the second look, once settled, though it is heard well here and lab does not weigh the scan radios; one with no rule, heard the same, is left');
+homed([`${TV} nearest`], WITH.networks);
+put(TV, 'phy0-ap1', -60);
+view.clients['phy0-ap1'][A] = { signal: -60, btm: true };
+look();
+near_scan(TV, '5g', -52, 2);
+near_scan(A, '5g', -52, 2);
+pass(15);
+printf('  asked %d: %s\n', length(keys(st.tries)), join(' ', keys(st.tries)));
+
+// One judgement, one move (0356): a client is judged by its rule of the
+// nearest, or by its network's sticky, never both; the rule takes the
+// network's margin and what the client says it hears, as sticky does.
+const SET8 = { lab: { suggest: false, hold: false, sticky: false, margin: 8 } };
+begin('One margin (0356): a rule of the nearest takes its network\'s. On lab, whose margin is 8 dB, a client the other AP hears 7 dB better stays; heard 8 dB better, it is told to go');
+homed([`${TV} nearest`], SET8);
+put(TV, 'phy0-ap1', -70);
+look();
+near(TV, '5g', -63, 2);
+pass(30);
+printf('  7 dB better: asked %d\n', length(keys(st.tries)));
+view.near = {};
+near(TV, '5g', -62, 2);
+pass(15);
+
+begin('What it says counts for its rule (0356): a client with a rule of the nearest that no AP has a reading of, which says it hears the network\'s place on the other AP 10 dB more strongly than it hears this one, is told to go there, as by sticky; one that says 4 dB more is left');
+homed([`${TV} nearest`, `${LAMP} nearest`]);
+reports();
+put(TV, 'phy0-ap1', -60);
+view.clients['phy0-ap1'][LAMP] = { signal: -60, btm: true };
+look();
+pass(5);
+said('phy0-ap1', TV, OWN, -60);
+said('phy0-ap1', TV, FAR_BSSID, -50);
+said('phy0-ap1', LAMP, OWN, -60);
+said('phy0-ap1', LAMP, FAR_BSSID, -56);
+pass(15);
+printf('  asked %d: %s\n', length(keys(st.tries)), join(' ', keys(st.tries)));
+
+begin('One rule a client (0356): on lab, which has sticky, a client with a rule of the nearest, heard here at -70 and 8 dB better by the other AP, is moved by its rule, once settled, for its rule\'s hold, and put off though it is heard well again; one with no rule, by sticky, for the network\'s hold, and left where it is heard well again', WITH);
+homed([`${TV} nearest`], WITH.networks);
+put(TV, 'phy0-ap1', -70);
+view.clients['phy0-ap1'][A] = { signal: -70, btm: true };
+look();
+near(TV, '5g', -62, 2);
+near(A, '5g', -62, 2);
+pass(10);
+view.clients['phy0-ap1'][TV].signal = -55;
+view.clients['phy0-ap1'][A].signal = -55;
+pass(5);
+off(TV);
+hear('phy0-ap1', 'deauth', { address: TV });
+pass(70);
+records();
+
+// By the average of its looks (0380): hostapd's signal is of the last frame
+// it took, and one frame may be far under the rest. The TV, heard at -67 on
+// the Living Room's 5 GHz, read -76 at one look on 2026-11-13, no other AP
+// with a reading of it, and was put off for that look; it landed on an AP
+// that heard it at -80.
+begin('The average of its looks (0380): two clients with a rule of the nearest, heard here at -67, read -76 at two looks running. One no other AP has a reading of is left: -70 over its half minute, not under -75. One the other AP hears at -70, 6 dB over those looks, is left too: that is no 5 dB over -70');
+homed([`${TV} nearest`, `${LAMP} nearest`]);
+view.clients['phy0-ap1'][TV] = { signal: -67, btm: false };
+view.clients['phy0-ap1'][LAMP] = { signal: -67, btm: true };
+look();
+near(LAMP, '5g', -70, 2);
+pass(115);
+for (let level in [-76, -76, -67, -67]) {
+	view.clients['phy0-ap1'][TV].signal = level;
+	view.clients['phy0-ap1'][LAMP].signal = level;
+	pass(5);
+	printf('%4d  read %d: on average %d and %d, asked %d\n', t, level, st.on[TV].steady, st.on[LAMP].steady, length(keys(st.tries)));
+}
+pass(60);
+printf('  a minute on: asked %d, records %d\n', length(keys(st.tries)), length(st.events));
+
+begin('The average, where it is weak (0380): one read at -80 and -74 by turns, which no other AP has a reading of for two minutes, is put off to choose again, and its record says -77, what it was judged by; one read at -75 but for one look at -66, which the other AP then hears at -67, is told to go there at the second look: 5 dB over its -73, though not over that one look');
+homed([`${TV} nearest`, `${LAMP} nearest`]);
+view.clients['phy0-ap1'][TV] = { signal: -80, btm: false };
+view.clients['phy0-ap1'][LAMP] = { signal: -75, btm: true };
+near(LAMP, '5g', -67, 40);
+look();
+for (let i = 1; t < 125; i++) {
+	let on = view.clients['phy0-ap1'];
+	if (on[TV])
+		on[TV].signal = i % 2 ? -74 : -80;
+	if (on[LAMP])
+		on[LAMP].signal = t == 25 ? -66 : -75;
+	if (t == 25) {
+		view.near = {};
+		near(LAMP, '5g', -67, 2);
+	}
+	pass(5);
+	if (t == 30 || t == 35)
+		printf('%4d  the other read %d: on average %d\n', t, on[LAMP].signal, st.on[LAMP].steady);
+	// Put off, each goes.
+	for (let mac in [TV, LAMP])
+		if (st.tries[mac]?.asked == 'kick' && on[mac]) {
+			off(mac);
+			hear('phy0-ap1', 'deauth', { address: mac });
+		}
+}
+pass(70);
+records();
+
+// The average itself: of the looks of the last half minute, to the nearest
+// dB; a look that says nothing is left out, and with none there is none.
+{
+	let o = {};
+	let at = (level, when) => steer.steady(o, level, when);
+	printf('\n== steady (0380): %J %J %J %J; a look that says nothing: %J; half a minute on, of that look alone: %J; and with none: %J %J\n',
+		at(-67, 0), at(-76, 5), at(-70, 10), at(-70, 15), at(null, 20), at(-60, 45), at(null, 80), length(o.looks));
+}
+
+// Left alone (0353): a person said no steering asks anything of a client.
+const LEFT = '02:00:00:00:00:4a', LEFT2 = '02:00:00:00:00:4b', LEFT3 = '02:00:00:00:00:4c', OTHERS = '02:00:00:00:00:4d', OTHERS2 = '02:00:00:00:00:4e';
+const ALONE = { networks: { test: { suggest: true, hold: true, sticky: false, keep: true, weak: -75 }, lab: { suggest: false, hold: false, sticky: true, weak: -75 } } };
+
+print('\n== Left alone, as the renderer writes it (0353)\n');
+printf('%J\n', steer.home_of(`${LEFT} alone`));
+
+begin('Left alone (0353): a client left alone, near on 2.4 GHz, is not asked up, nor held off 2.4 GHz by its probe, nor kept on 6 GHz, nor put off weak; another client the same is', ALONE);
+cfg = { ...ALONE, homes: homes([`${LEFT} alone`, `${LEFT2} alone`, `${LEFT3} alone`]) };
+put(LEFT, 'phy1-ap2', -45, { bands: ['2g', '5g', '6g'] });
+view.clients['phy1-ap2'][OTHERS] = { signal: -45, btm: true, bands: ['2g', '5g', '6g'] };
+look();
+pass(15);
+print('  (asked up: the other alone)\n');
+st.known[LEFT2] = { bands: { '2g': t, '5g': t }, at: t };
+st.known[OTHERS2] = { bands: { '2g': t, '5g': t }, at: t };
+hear('phy1-ap2', 'probe', { address: LEFT2, signal: -50 });
+hear('phy1-ap2', 'probe', { address: OTHERS2, signal: -50 });
+print('  (held off 2.4 GHz: the other alone)\n');
+view.clients['phy3-ap0'][LEFT2] = { signal: -55, btm: true, bands: ['2g', '5g', '6g'] };
+view.clients['phy3-ap0'][OTHERS2] = { signal: -55, btm: true, bands: ['2g', '5g', '6g'] };
+look();
+print('  (kept on 6 GHz: the other alone)\n');
+put(LEFT3, 'phy0-ap1', -85);
+pass(60);
+print('  (nothing asked of the one left alone on lab, weak at -85)\n');
+printf('  steering tried with it: %J\n', st.tries[LEFT3] != null);
+
+// By ear (0354): band steering's reach to another AP's higher band, by how
+// that AP hears the client on its own band, where the client says nothing
+// of that band when asked, or cannot be asked.
+begin('Community sharing, by ear (0354): a client asked what it hears of the other AP\'s 6 GHz that says nothing of it is sent there ten seconds on, the other AP hearing it at -55 on 5 GHz', SHARING);
+across_ap();
+put(A, 'phy0-ap1', -67, { bands: ['2g', '5g', '6g'], rrm: PASSIVE });
+near(A, '5g', -55, 3);
+look();
+pass(25);
+records();
+
+begin('Community sharing, by ear: heard there at -62 it is not, and is asked again two minutes on', SHARING);
+across_ap();
+put(A, 'phy0-ap1', -67, { bands: ['2g', '5g', '6g'], rrm: PASSIVE });
+near(A, '5g', -62, 3);
+look();
+pass(130);
+
+begin('Community sharing, by ear: one that gives no beacon reports is sent by ear at once, as suggest asks a settled client, heard at -55; not one heard only on another band, nor one never seen to use 6 GHz', SHARING);
+across_ap();
+put(B, 'phy0-ap1', -67, { bands: ['2g', '5g', '6g'] });
+near(B, '5g', -55, 3);
+view.clients['phy0-ap1'][C] = { signal: -67, btm: true, bands: ['2g', '5g', '6g'] };
+near(C, '2g', -45, 3);
+view.clients['phy0-ap1'][D] = { signal: -67, btm: true, bands: ['2g', '5g'] };
+near(D, '5g', -50, 3);
+look();
+pass(15);
+
+begin('Community sharing, by ear: one that says it hears the other AP\'s 6 GHz at -70 is taken at its word, though that AP hears it at -50 on 5 GHz', SHARING);
+across_ap();
+put(A, 'phy0-ap1', -67, { bands: ['2g', '5g', '6g'], rrm: PASSIVE });
+near(A, '5g', -50, 3);
+look();
+for (let end = t + 30; t < end;) {
+	t += 5;
+	let acts = steer.tick(st, cfg, view, t, WALL + t);
+	show(acts);
+	for (let a in acts)
+		if (a.do == 'beacon')
+			said('phy0-ap1', A, FAR6_BSSID, -70, { 'op-class': 131, channel: 37 });
+}
+print('  (no transition request)\n');
+
+begin('Sticky\'s weak asking (0289) is not put off by a scan radio\'s reading where the network does not weigh them: told for community sharing, it is no reading for sticky', WITH);
+put(A, 'phy0-ap1', -80, { rrm: PASSIVE });
+near_scan(A, '5g', -70, 3);
+pass(10);
+
+// What steering does to each client now (0355), for the client list.
+begin('What steering does to each client now (0355): one kept on 6 GHz, one asked up a moment ago, one left alone after it came back, one with nothing to say; and the network\'s other ways', { networks: { test: { suggest: true, hold: true, sticky: false, keep: true, community: true, weak: -75 } } });
+put(A, 'phy3-ap0', -60, { bands: ['2g', '5g', '6g'] });
+look();
+pass(20);
+view.clients['phy1-ap2'][B] = { signal: -45, btm: true, bands: ['2g', '5g', '6g'] };
+look();
+pass(10);
+view.clients['phy0-ap2'][C] = { signal: -50, btm: true, bands: ['2g', '5g'] };
+st.rest[C] = t + 600;
+view.clients['phy0-ap2'][D] = { signal: -50, btm: true, bands: ['2g', '5g'] };
+look();
+let sum = steer.summary(st, cfg, view, WALL + t, WALL, t);
+printf('  clients: %.J\n', sum.clients);
+printf('  the network: %.J\n', map(sum.networks, n => [n.network, n.suggest, n.hold, n.sticky, n.keep, n.community, n.scan]));
+printf('  without a clock, none said: %J\n', steer.summary(st, cfg, view, WALL + t, WALL).clients);
+
+// Balance (0381): a radio with many more clients than another AP's radio of
+// its band asks some of its own to go there. This AP's lab is on 5 GHz
+// (phy0-ap1) and 2.4 GHz (phy1-ap1); the other AP's lab, which NR.far
+// names, is on 5 GHz.
+print('\n== Balance, as the renderer writes it (0381)\n');
+printf('%J\n', steer.balance_with('lab clients=20 by=4'));
+printf('unset, out of bounds, and not known: %J\n', steer.balance_with('lab clients=1 by=1 colour=3'));
+printf('none: %J %J\n', steer.balance_with(''), steer.balance_with(null));
+const HELLOS = (clients) => ({ neighbours: [{ ap: OTHER, bands: [{ band: '5g', bssid: '20:05:b6:df:64:e8', load: { busy: 10, clients: clients } }, { band: '2g', bssid: '20:05:b6:df:64:d8', load: { busy: 10 } }] }] });
+printf('the neighbours\' radios, by their clients: %J\n', steer.counts_near(HELLOS(20)));
+// A radio says its clients as its minute's average (0207): 5.1, or 14.0.
+printf('as a radio says them, a minute\'s average: %J; a count of %J\n', steer.counts_near(HELLOS(19.6)),
+	map([0.0, 5.1, 14.0, 31.5, 30, -1, '3', null], steer.count_of));
+
+const B5 = '02:00:00:00:00:b5', B6 = '02:00:00:00:00:b6', B7 = '02:00:00:00:00:b7', B8 = '02:00:00:00:00:b8', B9 = '02:00:00:00:00:b9', BA = '02:00:00:00:00:ba';
+const SHARED = { networks: { lab: { suggest: false, hold: false, sticky: false, balance: { clients: 30, by: 5 } }, test: { suggest: false, hold: false, sticky: false } } };
+// crowd says how many clients this AP's radios have, and the other AP's
+// 5 GHz radio.
+function crowd(here, there) {
+	view.count = { '5g': here, '2g': here };
+	view.count_near = steer.counts_near(HELLOS(there));
+}
+// asked_so is how many clients balance has asked since the case began.
+function asked_so() {
+	return length(filter(values(st.tries), a => a.method == 'balance')) + length(filter(st.events, e => e.method == 'balance'));
+}
+
+begin('Balance (0381): this AP\'s 5 GHz radio has 32 clients and the other AP\'s 20. Of lab\'s clients here, one the other AP hears at -60 is asked to go there, and one it hears at -72, no weaker than here; not one it hears at -70 and this AP at -55, one it has no reading of, one that takes no request, one with a rule of its own, one left alone, or one on 2.4 GHz, whose place there is on 5 GHz. None is put off', SHARED);
+cfg = { networks: SHARED.networks, homes: homes([`${B9} aps=${SELF}`, `${BA} alone`]) };
+view.ap_of = steer.aps_near(HELLOS(20));
+crowd(32, 20);
+put(A, 'phy0-ap1', -58);
+put(B, 'phy0-ap1', -74);
+put(C, 'phy0-ap1', -55);
+put(D, 'phy0-ap1', -58);
+view.clients['phy0-ap1'][B5] = { signal: -58, btm: false };
+view.clients['phy0-ap1'][B9] = { signal: -58, btm: true };
+view.clients['phy0-ap1'][BA] = { signal: -58, btm: true };
+view.clients['phy1-ap1'][B6] = { signal: -58, btm: true };
+near(A, '5g', -60, 2);
+near(B, '5g', -72, 2);
+near(C, '5g', -70, 2);
+near(B5, '5g', -50, 2);
+near(B9, '5g', -50, 2);
+near(BA, '5g', -50, 2);
+near(B6, '2g', -50, 2);
+look();
+pass(25);
+printf('  on 25 s: asked %d\n', asked_so());
+pass(5);
+print('  The first goes; the second says no, and stays:\n');
+hear('phy0-ap1', 'bss-transition-response', { address: A, 'status-code': 0 });
+off(A);
+hear('phy0-ap1', 'bss-transition-response', { address: B, 'status-code': 1 });
+pass(30);
+records();
+put(A, 'phy0-ap1', -58);
+hear('phy0-ap1', 'sta-authorized', { address: A });
+pass(1730);
+printf('  back, and still 32 and 20, neither is asked again in the half hour after: asked %d\n', asked_so());
+pass(60);
+printf('  and after it, both: asked %d\n', asked_so());
+
+begin('Balance, counted (0381): with 36 clients here and 30 there, and 5 between them asked for, one client is asked: it is counted as gone, here and there, which leaves 4 between them, and no other is asked. The counts caught up, 35 and 31, none is', SHARED);
+view.ap_of = steer.aps_near(HELLOS(30));
+crowd(36, 30);
+for (let mac in [A, B, C, D, B5, B7, B8]) {
+	view.clients['phy0-ap1'][mac] = { signal: -58, btm: true };
+	near(mac, '5g', -60, 2);
+}
+look();
+pass(30);
+printf('  asked %d\n', asked_so());
+pass(70);
+crowd(35, 31);
+pass(400);
+printf('  eight minutes on: asked %d in all\n', asked_so());
+
+begin('Balance, four in three minutes (0381): with 60 here and 20 there, and seven clients the other AP hears, four are asked at once, and the other three when three minutes are up', SHARED);
+view.ap_of = steer.aps_near(HELLOS(20));
+crowd(60, 20);
+for (let mac in [A, B, C, D, B5, B7, B8]) {
+	view.clients['phy0-ap1'][mac] = { signal: -58, btm: true };
+	near(mac, '5g', -60, 2);
+}
+look();
+pass(205);
+printf('  at %d s: asked %d\n', t, asked_so());
+pass(5);
+printf('  at %d s: asked %d\n', t, asked_so());
+
+begin('Balance, where it does nothing (0381): 29 clients here is under the 30 it starts at; with 32 here, 28 there is not 5 fewer; a radio that says no count is no place; and a network without it asks no one', SHARED);
+view.ap_of = steer.aps_near(HELLOS(20));
+put(A, 'phy0-ap1', -58);
+view.clients['phy0-ap2'][B] = { signal: -58, btm: true };
+near(A, '5g', -60, 2);
+near(B, '5g', -60, 2);
+look();
+for (let c in [[29, 20], [32, 28], [32, null]]) {
+	crowd(c[0], c[1]);
+	pass(60);
+	printf('  %d here, %J there: asked %d\n', c[0], c[1], asked_so());
+}
+crowd(32, 20);
+off(A);
+pass(60);
+printf('  32 and 20, and only the client of the network without it: asked %d\n', asked_so());
+printf('  what the AP says of the network: %J\n', filter(steer.summary(st, cfg, view, WALL + t, WALL).networks, n => n.network == 'lab')[0]);

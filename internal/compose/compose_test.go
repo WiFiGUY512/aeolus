@@ -654,6 +654,35 @@ func TestPortVLANsMustFitTheMode(t *testing.T) {
 	if got := problems(); !strings.Contains(got, "ports.lan3: LACP is not applied yet") {
 		t.Fatalf("problems = %s", got)
 	}
+	// Sign-in (0383): only on a port in the AP's network, with a server
+	// for the ports to ask.
+	set("gate-ap", "ports.lan2.sign_in", "802.1x")
+	set("gate-ap", "ports.lan4.sign_in", "802.1x")
+	got = problems()
+	for _, want := range []string{"ports.lan2.sign_in: no RADIUS server is set for the ports", "ports.lan4.sign_in: sign-in needs the port in the AP's network"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("problems = %s, want %q", got, want)
+		}
+	}
+	set("gate", "wired.radius.auth_server", "192.0.2.10")
+	set("gate", "wired.radius.auth_secret", "made-up-secret")
+	set("gate-ap", "ports.lan4.mode", "native")
+	if got := problems(); strings.Contains(got, "sign_in") {
+		t.Fatalf("a trunk and a native port with sign-in, and a server: %s", got)
+	}
+	// An AP that said it cannot hold a port.
+	res, err := AP(s, sch, "gate-ap", nil)
+	must(t, err)
+	no, yes := false, true
+	if got := strings.Join(ReportedProblems(res.Doc, Reported{PortAuth: &no}), "\n"); !strings.Contains(got, "ports.lan2.sign_in: this AP cannot hold a port for sign-in") || !strings.Contains(got, "ports.lan4.sign_in") {
+		t.Fatalf("an AP that cannot: %s", got)
+	}
+	if got := ReportedProblems(res.Doc, Reported{PortAuth: &yes}); len(got) != 0 {
+		t.Fatalf("an AP that can: %v", got)
+	}
+	if got := ReportedProblems(res.Doc, Reported{}); len(got) != 0 {
+		t.Fatalf("an AP that has not said: %v", got)
+	}
 }
 
 func TestTunnelsAnAPCannotRun(t *testing.T) {

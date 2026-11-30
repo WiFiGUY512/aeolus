@@ -10,7 +10,7 @@
 
 import { h } from '../dom.js';
 import { get, post } from '../api.js';
-import { ago, bandName } from '../format.js';
+import { ago, bandName, dateTimeSecs, took } from '../format.js';
 import { flash, hurry, redrawNow } from '../refresh.js';
 import { clientLink } from './journey.js';
 import { wayPath } from './way.js';
@@ -29,9 +29,6 @@ const TESTABLE = new Set(['open', 'owe', 'wpa2-psk', 'wpa3-sae', 'wpa2-wpa3']);
 const ENTERPRISE = new Set(['wpa2-enterprise', 'wpa3-enterprise', 'wpa2-wpa3-enterprise']);
 const BANDS = [['', 'Any band'], ['2g', '2.4 GHz'], ['5g', '5 GHz'], ['6g', '6 GHz']];
 const WIRE = 'wire';
-
-const took = (ms) => (ms < 1000 ? `${ms} ms` : ms < 60000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms / 60000)} min`);
-const when = (t) => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
 // hasScanRadio says whether the AP said it has a radio another service
 // owns (0081): the one a test borrows.
@@ -211,7 +208,7 @@ export function testLine(a, name, from, brief) {
 	const on = !p.on ? 'the strongest other AP' : p.on === a.ap && from ? `${name(p.on)} itself` : name(p.on);
 	const d = h('details', { class: 'fold', open: open.has(a.id) },
 		h('summary', null,
-			h('span', { class: 'when short', title: when(a.at) }, ago(a.at)),
+			h('span', { class: 'when short', title: dateTimeSecs(a.at) }, ago(a.at)),
 			h('span', { class: 'who' }, p.ssid || p.network || 'a network'),
 			h('span', { class: 'grow sub', title: [from && p.on !== a.ap && `from ${name(a.ap)}`,
 				a.actor === 'aeolus' ? (p.round ? 'in a round asked by hand' : 'on the schedule') : `asked by ${a.actor}`,

@@ -22,6 +22,9 @@ type grantView struct {
 	Role string           `json:"role"`
 }
 
+// whoami is the caller as the manager knows it: the account, its grants,
+// whether it is an owner and must change its password, what each role may
+// do and what the caller may do somewhere: GET /v1/whoami.
 func (s *Server) whoami(w http.ResponseWriter, _ *http.Request, c call) error {
 	acc, _ := c.state.Access.Account(c.actor)
 	grants := []grantView{}
@@ -52,6 +55,7 @@ type nodeView struct {
 
 var kindNames = map[hierarchy.Kind]string{hierarchy.KindOrg: "org", hierarchy.KindFolder: "folder", hierarchy.KindAP: "ap"}
 
+// viewNode is a node as the API gives it, its kind by name.
 func viewNode(n hierarchy.Node) nodeView {
 	return nodeView{ID: n.ID, Name: n.Name, Kind: kindNames[n.Kind], Parent: n.Parent, Broken: n.Broken, Isolated: n.Isolated}
 }
@@ -105,10 +109,13 @@ func templateView(state *change.State, ap hierarchy.NodeID, use *hierarchy.Templ
 	return out
 }
 
+// viewResolved is a resolved value as the API gives it: a secret masked,
+// and where it comes from by name.
 func viewResolved(r hierarchy.Resolved) resolvedView {
 	return resolvedView{Value: mask(r.Value), From: r.From, Origin: originNames[r.Origin]}
 }
 
+// viewOverrides is overrides with each secret masked.
 func viewOverrides(ovs []hierarchy.Override) []hierarchy.Override {
 	out := make([]hierarchy.Override, 0, len(ovs))
 	for _, o := range ovs {
@@ -229,6 +236,7 @@ func (s *Server) compose(state *change.State, ap hierarchy.NodeID, reveal compos
 		Steering *struct {
 			BSSTransition *bool `json:"bss_transition"`
 		} `json:"steering"`
+		PortAuth *bool `json:"port_auth"`
 	}
 	if json.Unmarshal(st.Report, &report) != nil {
 		return res, nil
@@ -240,15 +248,20 @@ func (s *Server) compose(state *change.State, ap hierarchy.NodeID, reveal compos
 	if g := report.Steering; g != nil {
 		r.BSSTransition = g.BSSTransition
 	}
+	r.PortAuth = report.PortAuth
 	res.Problems = append(res.Problems, compose.ReportedProblems(res.Doc, r)...)
 	return res, nil
 }
 
+// apConfig is what an AP is set to run, and where each value comes from:
+// GET /v1/aps/{ap}/config. Its location settings and its networks' fields
+// as they resolve, secrets masked; the problems its composed config has;
+// and what the manager knows of its agent, its keys and its own account of
+// itself.
 func (s *Server) apConfig(w http.ResponseWriter, r *http.Request, c call) error {
 	id := hierarchy.NodeID(r.PathValue("ap"))
-	t := c.state.Org.Locations
-	if n, ok := t.Node(id); !ok || n.Kind != hierarchy.KindAP || !may(c, change.Locations, t, id, access.View) {
-		return errNotFound
+	if err := apNode(c, id); err != nil {
+		return err
 	}
 	cfg, err := c.state.ResolveAP(id)
 	if err != nil {
@@ -280,7 +293,7 @@ func (s *Server) apConfig(w http.ResponseWriter, r *http.Request, c call) error 
 	if services == nil {
 		services = []hierarchy.NodeID{}
 	}
-	cond, err := s.condition(id, version)
+	cond, err := s.condition(c.state, id, version, time.Now())
 	if err != nil {
 		return err
 	}
@@ -292,11 +305,17 @@ func (s *Server) apConfig(w http.ResponseWriter, r *http.Request, c call) error 
 		keyCount += len(n.Keys)
 	}
 	var report json.RawMessage
+	var reported time.Time
 	if l, err := s.conds.Latest(id); err == nil && l.State != nil {
-		report = l.State.Report
+		report, reported = l.State.Report, l.State.At
 	}
+	// How it stands in its folders' firmware rollout (0367).
+	roll, _ := s.rollout(c.state, time.Now())
 	writeJSON(w, http.StatusOK, map[string]any{
-		"agent":      s.agentView(c.state, id, report),
+		"agent": s.agentView(c.state, id, report),
+		// The image it runs, the releases the manager has one of for
+		// its board, and the last flash asked of it (0361).
+		"firmware":   s.firmwareView(id, report, reported, s.images(), true, roll[id]),
 		"keys":       map[string]any{"version": keyVersion, "count": keyCount},
 		"ap":         id,
 		"version":    version,

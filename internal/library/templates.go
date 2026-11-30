@@ -50,6 +50,7 @@ func (t Template) ForBoard(b string) bool {
 	return slices.ContainsFunc(t.Boards, func(x string) bool { return Board(x) == b })
 }
 
+// copyTemplate is a copy of a template with a list of boards and a map of values of its own.
 func copyTemplate(t *Template) *Template {
 	cp := *t
 	cp.Boards = append([]string(nil), t.Boards...)
@@ -60,6 +61,8 @@ func copyTemplate(t *Template) *Template {
 	return &cp
 }
 
+// checkBoards says whether a template's boards are well formed: one at
+// least, each a board's name.
 func checkBoards(boards []string) error {
 	if len(boards) == 0 {
 		return ErrNoBoards

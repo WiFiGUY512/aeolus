@@ -1,6 +1,6 @@
 # 0119. An AP's own health, and what happened to it
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-11
 - Proposed by: Griff: "we also need an AP health page with mem and proc, also the same kind of history for the AP as the client." Written up by Claude
 - Refines: 0039, 0099, 0109

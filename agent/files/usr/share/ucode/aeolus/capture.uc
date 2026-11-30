@@ -15,6 +15,8 @@
 
 'use strict';
 
+import { mac_text, get32, get32le, u16le, u32le } from 'aeolus.frames';
+
 const SNAP = 2048;           // bytes of a frame a file says it may hold: a management frame whole
 const RING_SECONDS = 180;    // how far back a radio's frames are kept
 const RING_BYTES = 2097152;  // and how much of them, at most
@@ -42,26 +44,6 @@ const ATTR_IFINDEX = 3, ATTR_MAC = 6, ATTR_FREQ = 38, ATTR_FRAME = 51, ATTR_ACK 
 const NOT_ACKED = 'The client did not acknowledge this.';
 const NOT_SAID = 'The radio did not say whether the client acknowledged this.';
 
-function mac_text(s, at) {
-	return join(':', map([0, 1, 2, 3, 4, 5], i => sprintf('%02x', ord(s, at + i))));
-}
-
-function u32(s, at) {
-	return ord(s, at) | (ord(s, at + 1) << 8) | (ord(s, at + 2) << 16) | (ord(s, at + 3) * 16777216);
-}
-
-function u32be(s, at) {
-	return ord(s, at) * 16777216 + ((ord(s, at + 1) << 16) | (ord(s, at + 2) << 8) | ord(s, at + 3));
-}
-
-function le16(n) {
-	return chr(n & 255, (n >> 8) & 255);
-}
-
-function le32(n) {
-	return chr(n & 255, (n >> 8) & 255, (n >> 16) & 255, (n >> 24) & 255);
-}
-
 // mac_bytes is a MAC as it is in a frame.
 function mac_bytes(mac) {
 	return join('', map(split(mac, ':'), x => chr(hex(x))));
@@ -85,12 +67,12 @@ function stamp(data, near) {
 			push(tries, data.sec * 1000 + part);
 	}
 	else if (type(data) == 'string' && length(data) == 16) {
-		push(tries, u32(data, 0) * 1000 + u32(data, 8) / 1e6);
-		push(tries, u32be(data, 4) * 1000 + u32be(data, 12) / 1e6);
+		push(tries, get32le(data, 0) * 1000 + get32le(data, 8) / 1e6);
+		push(tries, get32(data, 4) * 1000 + get32(data, 12) / 1e6);
 	}
 	else if (type(data) == 'string' && length(data) == 8) {
-		push(tries, u32(data, 0) * 1000 + u32(data, 4) / 1e6);
-		push(tries, u32be(data, 0) * 1000 + u32be(data, 4) / 1e6);
+		push(tries, get32le(data, 0) * 1000 + get32le(data, 4) / 1e6);
+		push(tries, get32(data, 0) * 1000 + get32(data, 4) / 1e6);
 	}
 	for (let ms in tries)
 		if (near - ms >= 0 && near - ms < 5000)
@@ -119,15 +101,15 @@ function said(data) {
 	let n = length(data);
 	if (n < 40)
 		return null;
-	let le = true, size = u32(data, 16);
+	let le = true, size = get32le(data, 16);
 	if (size < 20 || size > n - 16) {
 		le = false;
-		size = u32be(data, 16);
+		size = get32(data, 16);
 		if (size < 20 || size > n - 16)
 			return null;
 	}
 	let u16 = le ? (at => ord(data, at) | (ord(data, at + 1) << 8)) : (at => (ord(data, at) << 8) | ord(data, at + 1));
-	let word = le ? (at => u32(data, at)) : (at => u32be(data, at));
+	let word = le ? (at => get32le(data, at)) : (at => get32(data, at));
 	// Netlink's own answers, and its errors.
 	if (u16(20) < 16)
 		return null;
@@ -342,7 +324,7 @@ function radiotap(freq, signal, sent) {
 	let has = 0x02, body = chr(0);
 	if (freq) {
 		has |= 0x08;
-		body += chr(0) + le16(freq) + le16(freq < 3000 ? 0x0080 : freq < 5900 ? 0x0100 : 0);
+		body += chr(0) + u16le(freq) + u16le(freq < 3000 ? 0x0080 : freq < 5900 ? 0x0100 : 0);
 	}
 	if (signal != null) {
 		has |= 0x20;
@@ -352,9 +334,9 @@ function radiotap(freq, signal, sent) {
 		has |= 0x8000;
 		if (length(body) % 2)
 			body += chr(0);
-		body += le16(0);
+		body += u16le(0);
 	}
-	return chr(0, 0) + le16(8 + length(body)) + le32(has) + body;
+	return chr(0, 0) + u16le(8 + length(body)) + u32le(has) + body;
 }
 
 // header reads a frame's radiotap header: rt, where the 802.11 frame
@@ -396,7 +378,7 @@ function framed(e, bssid, freq) {
 // did not acknowledge it. The word is the last of the header.
 function failed(m) {
 	let rt = header(m)?.rt;
-	return rt == null || rt < 10 ? m : substr(m, 0, rt - 2) + le16(1) + substr(m, rt);
+	return rt == null || rt < 10 ? m : substr(m, 0, rt - 2) + u16le(1) + substr(m, rt);
 }
 
 // same says whether the radio's word is of this frame the AP sent. A key
@@ -529,14 +511,15 @@ function padded(s) {
 	return s;
 }
 
+// block is a pcapng block: its type, its length before its body and after, and its body.
 function block(type, body) {
 	let n = 12 + length(body);
-	return le32(type) + le32(n) + body + le32(n);
+	return u32le(type) + u32le(n) + body + u32le(n);
 }
 
 // An option: its code, its length and its value, padded.
 function option(code, value) {
-	return le16(code) + le16(length(value)) + padded(value);
+	return u16le(code) + u16le(length(value)) + padded(value);
 }
 
 // pcapng is a capture as a file: frames, each { wall, m, link }, link 0 for
@@ -545,13 +528,13 @@ function option(code, value) {
 // written in microseconds, which a file's times are unless it says. A
 // frame with a note has it as its comment, which Wireshark shows with it.
 function pcapng(radio, wire, frames) {
-	let out = block(0x0a0d0d0a, le32(0x1a2b3c4d) + le16(1) + le16(0) + le32(0xffffffff) + le32(0xffffffff) +
+	let out = block(0x0a0d0d0a, u32le(0x1a2b3c4d) + u16le(1) + u16le(0) + u32le(0xffffffff) + u32le(0xffffffff) +
 		option(4, 'Aeolus') + option(0, ''));
-	let iface = (link, name) => block(1, le16(link) + le16(0) + le32(SNAP) + option(2, name) + option(0, ''));
+	let iface = (link, name) => block(1, u16le(link) + u16le(0) + u32le(SNAP) + option(2, name) + option(0, ''));
 	out += iface(LINK_RADIO, radio) + iface(LINK_WIRE, wire);
 	for (let f in frames) {
 		let us = int(f.wall * 1000 + 0.5), hi = int(us / 4294967296), lo = us % 4294967296;
-		out += block(6, le32(f.link) + le32(hi) + le32(lo) + le32(length(f.m)) + le32(length(f.m)) + padded(f.m) +
+		out += block(6, u32le(f.link) + u32le(hi) + u32le(lo) + u32le(length(f.m)) + u32le(length(f.m)) + padded(f.m) +
 			(f.note ? option(1, f.note) + option(0, '') : ''));
 	}
 	return out;

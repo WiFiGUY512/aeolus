@@ -1,6 +1,6 @@
 # 0291. Where a steered client went
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-11-03
 - Proposed by: Griff, by his standing word to make Aeolus better on its own (2026-10-24): steering is to say whether it works (0138). Written up by Claude
 - Refines: 0139, 0289

@@ -93,6 +93,8 @@ func uplinkPointsOf(ms []conditions.UplinkMinute, most int) []uplinkPoint {
 	return out
 }
 
+// apUplink is what each of an AP's uplink ports carried, a minute at a
+// time, over the last ?hours= (24 unless set): GET /v1/aps/{ap}/uplink.
 func (s *Server) apUplink(w http.ResponseWriter, r *http.Request, c call) error {
 	id := hierarchy.NodeID(r.PathValue("ap"))
 	if err := apNode(c, id); err != nil {

@@ -56,6 +56,7 @@ type wayKind struct {
 	fromStart bool
 }
 
+// set is the keys as a set.
 func set(keys ...string) map[string]bool {
 	out := map[string]bool{}
 	for _, k := range keys {
@@ -441,6 +442,7 @@ type wayTally struct {
 	parts map[string]*wayTally
 }
 
+// newWayTally is a tally of a kind, of nothing yet.
 func newWayTally(kind wayKind) *wayTally {
 	return &wayTally{kind: kind, times: map[string][]float64{}, passed: map[string]int{}, stopped: map[string]int{}, bad: map[string]int{}}
 }

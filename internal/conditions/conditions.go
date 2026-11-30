@@ -24,7 +24,7 @@ import (
 	_ "github.com/ncruces/go-sqlite3/driver"
 )
 
-const schemaVersion = 42
+const schemaVersion = 49
 
 const schema = `
 CREATE TABLE aps (
@@ -189,6 +189,21 @@ CREATE INDEX knocks_last ON knocks (last_at);`,
 	40: beaconsTable,
 	// 0351: what each minute came to on the APs' uplink ports.
 	41: uplinkMinutesTable,
+	// 0357: what each minute came to on the switches' ports.
+	42: switchMinutesTable,
+	// 0369: who acknowledged an alert, when, and their note.
+	43: alertLogAck,
+	// 0371: who each network's portal let on.
+	44: portalSessionsTable,
+	// 0372: a portal's vouchers, and which one let each client on.
+	45: portalVouchersTable,
+	// 0378: the hosts on the APs' own Ethernet ports.
+	46: wiredHostsTable,
+	// 0398: when each AP was in maintenance.
+	47: spellsTable,
+	// 0413: the clients the APs heard asking that were on none of their
+	// networks.
+	48: heardClientsTable,
 }
 
 // fixedTimes rewrites the times kept before stamp wrote every digit, in a
@@ -304,6 +319,9 @@ func Open(path string, now func() time.Time) (*Store, error) {
 	return s, nil
 }
 
+// migrate brings the store's tables to this manager's schema, a version at
+// a time in one transaction, and refuses a store newer than this manager
+// knows: it could not read what it does not know of.
 func (s *Store) migrate() error {
 	var v int
 	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
@@ -340,6 +358,14 @@ func (s *Store) migrate() error {
 // Close closes the database.
 func (s *Store) Close() error { return s.db.Close() }
 
+// CopyTo writes a whole copy of the store, as it stands at one moment, to
+// a path there is nothing at, while the store goes on being used (0374).
+// It reads all of it: of a store of gigabytes, that takes minutes.
+func (s *Store) CopyTo(path string) error {
+	_, err := s.db.Exec(`VACUUM INTO ?`, path)
+	return err
+}
+
 // Now is the time by the store's clock, which what it records is stamped
 // with.
 func (s *Store) Now() time.Time { return s.now() }
@@ -356,6 +382,7 @@ const stampLayout = "2006-01-02T15:04:05.000000000Z07:00"
 // stampLen is how long every time so kept is.
 const stampLen = len("2006-01-02T15:04:05.000000000Z")
 
+// stamp is a time as the store keeps it: in UTC, by stampLayout.
 func stamp(t time.Time) string { return t.UTC().Format(stampLayout) }
 
 // stamped is SQL for the time kept in col, in the form stamp writes, of
@@ -430,12 +457,9 @@ func (s *Store) StatesWith(since time.Time, text string, fn func(ap hierarchy.No
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var ap, at, report string
+		var ap, report string
 		var st State
-		if err := rows.Scan(&ap, &at, &st.Version, &report); err != nil {
-			return err
-		}
-		if st.At, err = time.Parse(time.RFC3339Nano, at); err != nil {
+		if err := rows.Scan(&ap, stampOf(&st.At), &st.Version, &report); err != nil {
 			return err
 		}
 		st.Report = json.RawMessage(report)
@@ -450,27 +474,11 @@ func (s *Store) StatesWith(since time.Time, text string, fn func(ap hierarchy.No
 // from them (0108, 0119, 0339), and alerts that ended before then (0109), and
 // returns how many reports.
 func (s *Store) TrimStates(keep time.Duration) (int64, error) {
-	cut := stamp(s.now().Add(-keep))
-	if _, err := s.db.Exec(`DELETE FROM health WHERE at < ?`, s.now().Add(-keep).UnixMilli()); err != nil {
-		return 0, err
-	}
-	if _, err := s.db.Exec(`DELETE FROM beacons WHERE at < ?`, s.now().Add(-keep).UnixMilli()); err != nil {
-		return 0, err
-	}
-	if _, err := s.db.Exec(`DELETE FROM usage WHERE at < ?`, cut); err != nil {
-		return 0, err
-	}
-	if _, err := s.db.Exec(`DELETE FROM client_usage WHERE at < ?`, cut); err != nil {
-		return 0, err
-	}
-	if _, err := s.db.Exec(`DELETE FROM alert_log WHERE ended < ?`, cut); err != nil {
-		return 0, err
-	}
-	res, err := s.db.Exec(`DELETE FROM states WHERE at < ?`, cut)
+	counts, err := s.forget(s.now().Add(-keep), agedStates...)
 	if err != nil {
 		return 0, err
 	}
-	return res.RowsAffected()
+	return counts[len(counts)-1], nil
 }
 
 // Latest returns the newest record of each kind for an AP.
@@ -500,15 +508,12 @@ func (s *Store) Latest(ap hierarchy.NodeID) (Latest, error) {
 // LatestState is an AP's newest state report, or nil if it has sent none.
 func (s *Store) LatestState(ap hierarchy.NodeID) (*State, error) {
 	var st State
-	var at, report string
-	err := s.db.QueryRow(`SELECT at, version, report FROM states WHERE ap = ? ORDER BY id DESC LIMIT 1`, string(ap)).Scan(&at, &st.Version, &report)
+	var report string
+	err := s.db.QueryRow(`SELECT at, version, report FROM states WHERE ap = ? ORDER BY id DESC LIMIT 1`, string(ap)).Scan(stampOf(&st.At), &st.Version, &report)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, err
-	}
-	if st.At, err = time.Parse(time.RFC3339Nano, at); err != nil {
 		return nil, err
 	}
 	st.Report = json.RawMessage(report)
@@ -518,20 +523,18 @@ func (s *Store) LatestState(ap hierarchy.NodeID) (*State, error) {
 // LatestApply is an AP's newest apply report, or nil if it has sent none.
 func (s *Store) LatestApply(ap hierarchy.NodeID) (*Apply, error) {
 	var a Apply
-	var at string
-	err := s.db.QueryRow(`SELECT at, version, hash, ok, error, checked FROM applies WHERE ap = ? ORDER BY id DESC LIMIT 1`, string(ap)).Scan(&at, &a.Version, &a.Hash, &a.OK, &a.Error, &a.Checked)
+	err := s.db.QueryRow(`SELECT at, version, hash, ok, error, checked FROM applies WHERE ap = ? ORDER BY id DESC LIMIT 1`, string(ap)).Scan(stampOf(&a.At), &a.Version, &a.Hash, &a.OK, &a.Error, &a.Checked)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	if a.At, err = time.Parse(time.RFC3339Nano, at); err != nil {
-		return nil, err
-	}
 	return &a, nil
 }
 
+// seen is when an AP last called, from where, and the version it said it
+// runs, with when: nil for one that never called.
 func (s *Store) seen(ap hierarchy.NodeID) (*Seen, error) {
 	var at, source string
 	var running sql.NullInt64
@@ -561,72 +564,49 @@ func (s *Store) seen(ap hierarchy.NodeID) (*Seen, error) {
 	return out, nil
 }
 
+// applyCols and stateCols are the columns an apply and a state report are
+// read by, in the order applyRow and stateRow scan them.
+const (
+	applyCols = `at, version, hash, ok, error, checked`
+	stateCols = `at, version, report`
+)
+
+// applyRow reads one apply, selected by applyCols.
+func applyRow(rows *sql.Rows) (Apply, error) {
+	var a Apply
+	err := rows.Scan(stampOf(&a.At), &a.Version, &a.Hash, &a.OK, &a.Error, &a.Checked)
+	return a, err
+}
+
+// stateRow reads one state report, selected by stateCols.
+func stateRow(rows *sql.Rows) (State, error) {
+	var st State
+	var report string
+	err := rows.Scan(stampOf(&st.At), &st.Version, &report)
+	st.Report = json.RawMessage(report)
+	return st, err
+}
+
 // History returns an AP's newest records of each kind, up to limit each.
 func (s *Store) History(ap hierarchy.NodeID, limit int) (History, error) {
-	h := History{Checks: []Check{}, Applies: []Apply{}, States: []State{}}
+	var h History
 	rows, err := s.db.Query(`SELECT at, version, hash, result, problems, uci FROM checks WHERE ap = ? ORDER BY id DESC LIMIT ?`, string(ap), limit)
-	if err != nil {
-		return h, err
-	}
-	for rows.Next() {
+	h.Checks, err = collect(rows, err, func(rows *sql.Rows) (Check, error) {
 		var c Check
-		var at, problems string
-		if err := rows.Scan(&at, &c.Version, &c.Hash, &c.Result, &problems, &c.UCI); err != nil {
-			rows.Close()
-			return h, err
+		var problems string
+		if err := rows.Scan(stampOf(&c.At), &c.Version, &c.Hash, &c.Result, &problems, &c.UCI); err != nil {
+			return c, err
 		}
-		if c.At, err = time.Parse(time.RFC3339Nano, at); err == nil {
-			err = json.Unmarshal([]byte(problems), &c.Problems)
-		}
-		if err != nil {
-			rows.Close()
-			return h, err
-		}
-		h.Checks = append(h.Checks, c)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return h, err
-	}
-
-	rows, err = s.db.Query(`SELECT at, version, hash, ok, error, checked FROM applies WHERE ap = ? ORDER BY id DESC LIMIT ?`, string(ap), limit)
+		return c, json.Unmarshal([]byte(problems), &c.Problems)
+	})
 	if err != nil {
 		return h, err
 	}
-	for rows.Next() {
-		var a Apply
-		var at string
-		if err := rows.Scan(&at, &a.Version, &a.Hash, &a.OK, &a.Error, &a.Checked); err != nil {
-			rows.Close()
-			return h, err
-		}
-		if a.At, err = time.Parse(time.RFC3339Nano, at); err != nil {
-			rows.Close()
-			return h, err
-		}
-		h.Applies = append(h.Applies, a)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
+	rows, err = s.db.Query(`SELECT `+applyCols+` FROM applies WHERE ap = ? ORDER BY id DESC LIMIT ?`, string(ap), limit)
+	if h.Applies, err = collect(rows, err, applyRow); err != nil {
 		return h, err
 	}
-
-	rows, err = s.db.Query(`SELECT at, version, report FROM states WHERE ap = ? ORDER BY id DESC LIMIT ?`, string(ap), limit)
-	if err != nil {
-		return h, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var st State
-		var at, report string
-		if err := rows.Scan(&at, &st.Version, &report); err != nil {
-			return h, err
-		}
-		if st.At, err = time.Parse(time.RFC3339Nano, at); err != nil {
-			return h, err
-		}
-		st.Report = json.RawMessage(report)
-		h.States = append(h.States, st)
-	}
-	return h, rows.Err()
+	rows, err = s.db.Query(`SELECT `+stateCols+` FROM states WHERE ap = ? ORDER BY id DESC LIMIT ?`, string(ap), limit)
+	h.States, err = collect(rows, err, stateRow)
+	return h, err
 }

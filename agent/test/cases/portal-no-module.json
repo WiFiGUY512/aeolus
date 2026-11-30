@@ -1,0 +1,74 @@
+{
+	"about": "An AP without kmod-veth and ucode-mod-socket, with a network that has a portal (0371): no one could be let on to it, so the network is refused, and its interfaces keep OpenWrt's names.",
+	"current": "shed-current.json",
+	"facts": {
+		"uplink": "wan",
+		"radios": {
+			"radio0": {
+				"htmodes": [
+					"HT20",
+					"HT40",
+					"VHT20",
+					"VHT40",
+					"VHT80",
+					"VHT80+80",
+					"VHT160"
+				]
+			},
+			"radio1": {
+				"htmodes": [
+					"HT20",
+					"HT40"
+				]
+			}
+		},
+		"nft_bridge": true,
+		"veth": false,
+		"prober": false,
+		"vxlan": true,
+		"ap": "ap-a0046082275e",
+		"management": "lan"
+	},
+	"intent": {
+		"system": {
+			"country": "US",
+			"poll": 60
+		},
+		"network": {
+			"guest": {
+				"ssid": "Guests",
+				"security": "wpa2-psk",
+				"passphrase": "fixture-passphrase-2",
+				"transport": {
+					"primary": {
+						"type": "vlan",
+						"vlan": 30
+					}
+				},
+				"portal": "click",
+				"portal_title": "Welcome to the Shed",
+				"portal_text": "Be kind.\nNo torrents.",
+				"portal_session": 720,
+				"portal_garden": [
+					"192.168.20.60:tcp/631",
+					"203.0.113.0/24"
+				]
+			},
+			"lab": {
+				"ssid": "Aeolus Lab",
+				"security": "wpa2-psk",
+				"passphrase": "fixture-passphrase-1",
+				"transport": {
+					"primary": {
+						"type": "vlan",
+						"vlan": 20
+					}
+				}
+			}
+		}
+	},
+	"errors": [
+		"network.guest: its portal takes kmod-veth, ucode-mod-socket, not installed on this AP"
+	],
+	"refused": true
+}

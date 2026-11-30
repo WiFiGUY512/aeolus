@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"path"
+	"slices"
+	"sort"
 	"strings"
 	"testing"
 
@@ -357,6 +359,11 @@ func TestBandSteering(t *testing.T) {
 		}
 		return d
 	}
+	// A way that asks no client to move leaves the network without 11k and
+	// 11v.
+	plain := func(lists string) string {
+		return strings.Replace(rendered, "\npackage aeolus\n", fmt.Sprintf(section, lists)+"\n", 1)
+	}
 	for _, c := range []struct {
 		steering, text, want string
 	}{
@@ -375,6 +382,31 @@ func TestBandSteering(t *testing.T) {
 			with("\tlist sticky 'sweet=-80'\n\tlist sticky_with 'sweet margin=5 floor=-65 hold_down=10'\n\tlist sticky_scan 'sweet'\n"), ""},
 		{`{"suggest": false, "sticky": true, "sticky_scan": true}`,
 			with("\tlist sticky 'sweet=-80'\n\tlist sticky_with 'sweet margin=5 floor=-65 hold_down=10'\n"), `aeolus.aeolus_steer: sticky_scan is [], want ["sweet"]`},
+		// Balance (0381): listed with its settings, as set and as unset; it
+		// asks by 802.11v, so the network gets 11k and 11v; an agent from
+		// before it renders none, and is refused.
+		{`{"suggest": false, "balance": true}`, with("\tlist balance 'sweet clients=30 by=5'\n"), ""},
+		{`{"suggest": false, "balance": true, "balance_clients": 20, "balance_by": 4}`, with("\tlist balance 'sweet clients=20 by=4'\n"), ""},
+		{`{"suggest": false, "balance": true, "balance_by": 4}`, with("\tlist balance 'sweet clients=30 by=5'\n"),
+			`aeolus.aeolus_steer: balance is ["sweet clients=30 by=5"], want ["sweet clients=30 by=4"]`},
+		{`{"suggest": true, "balance": true}`, with("\tlist suggest 'sweet'\n"), `aeolus.aeolus_steer: balance is [], want ["sweet clients=30 by=5"]`},
+		{`{"suggest": true}`, with("\tlist suggest 'sweet'\n\tlist balance 'sweet clients=30 by=5'\n"), `aeolus.aeolus_steer: balance is ["sweet clients=30 by=5"], want []`},
+		// Keep on 6 GHz's own lines (0421): it asks nothing, so the network
+		// needs neither 11k nor 11v. None listed where neither is set, so an
+		// agent from before them renders right; set, from is under where it
+		// is not, and under -72 where it is not; one from before them is
+		// refused.
+		{`{"suggest": false, "keep_6g": true}`, plain("\tlist keep_6g 'sweet'\n"), ""},
+		{`{"suggest": false, "keep_6g": true, "keep_6g_from": -65, "keep_6g_under": -72}`,
+			plain("\tlist keep_6g 'sweet'\n\tlist keep_6g_with 'sweet from=-65 under=-72'\n"), ""},
+		{`{"suggest": false, "keep_6g": true, "keep_6g_from": -65}`, plain("\tlist keep_6g 'sweet'\n\tlist keep_6g_with 'sweet from=-65 under=-72'\n"), ""},
+		{`{"suggest": false, "keep_6g": true, "keep_6g_under": -70}`, plain("\tlist keep_6g 'sweet'\n\tlist keep_6g_with 'sweet from=-70 under=-70'\n"), ""},
+		{`{"suggest": false, "keep_6g": true, "keep_6g_from": -65}`, plain("\tlist keep_6g 'sweet'\n"),
+			`aeolus.aeolus_steer: keep_6g_with is [], want ["sweet from=-65 under=-72"]`},
+		{`{"suggest": false, "keep_6g": true}`, plain("\tlist keep_6g 'sweet'\n\tlist keep_6g_with 'sweet from=-65 under=-72'\n"),
+			`aeolus.aeolus_steer: keep_6g_with is ["sweet from=-65 under=-72"], want []`},
+		// Its lines without the switch say nothing.
+		{`{"suggest": false, "keep_6g_from": -65}`, rendered, ""},
 		{`{"suggest": false}`, rendered, ""},
 	} {
 		parsed, err := uci.Parse(c.text)
@@ -414,6 +446,11 @@ func TestBandSteering(t *testing.T) {
 		// Of the nearest (0321), with no APs, and missing it.
 		{`{"02:00:00:00:00:0c": {"nearest": true}}`, "\tlist suggest 'sweet'\n\tlist home '02:00:00:00:00:0c nearest hold=30'\n", ""},
 		{`{"02:00:00:00:00:0c": {"nearest": true}}`, "\tlist suggest 'sweet'\n", `want ["02:00:00:00:00:0c nearest hold=30"]`},
+		// Left alone (0353): that alone, whatever else its rule says; and
+		// missing it, or rendered as its other fields.
+		{`{"02:00:00:00:00:0d": {"alone": true, "aps": ["ap-2005b6df64e0"], "nearest": true}}`, "\tlist suggest 'sweet'\n\tlist home '02:00:00:00:00:0d alone'\n", ""},
+		{`{"02:00:00:00:00:0d": {"alone": true}}`, "\tlist suggest 'sweet'\n", `want ["02:00:00:00:00:0d alone"]`},
+		{`{"02:00:00:00:00:0d": {"alone": true, "nearest": true}}`, "\tlist suggest 'sweet'\n\tlist home '02:00:00:00:00:0d nearest hold=30'\n", `want ["02:00:00:00:00:0d alone"]`},
 	} {
 		parsed, err := uci.Parse(with(c.lists))
 		if err != nil {
@@ -1791,5 +1828,124 @@ func TestPortSpeed(t *testing.T) {
 	}
 	if got := check(want, ""); !strings.Contains(got, "ports.lan1: the speed is [], want 1000") {
 		t.Errorf("no section for lan1: %s", got)
+	}
+}
+
+// Sign-in on a port (0383): its device has netifd's auth where it can be
+// had, and none where it cannot; the daemon's section lists the ports held
+// and the server they ask.
+func TestPortSignIn(t *testing.T) {
+	check := func(doc, rendered string) string {
+		t.Helper()
+		var d map[string]any
+		if err := json.Unmarshal([]byte(doc), &d); err != nil {
+			t.Fatal(err)
+		}
+		c, err := uci.Parse("package network\nconfig device\n\toption name 'br-lan'\n\toption type 'bridge'\n\tlist ports 'lan1'\n\tlist ports 'lan2'\n\tlist ports 'wan'\n" +
+			"config bridge-vlan 'vlan1'\n\toption device 'br-lan'\n\toption vlan '1'\n\tlist ports 'wan:u*'\n\tlist ports 'lan1:u*'\n\tlist ports 'lan2:u*'\n" + rendered)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, p := range Check(d, c) {
+			if strings.Contains(p, "sign") || strings.Contains(p, "auth") || strings.Contains(p, "aeolus_wired") {
+				out = append(out, p)
+			}
+		}
+		return strings.Join(out, "\n")
+	}
+	const agent = "package aeolus\nconfig agent 'agent'\n\toption uplink 'wan'\n"
+	const held = "config device 'aeolus_port_lan1'\n\toption name 'lan1'\n\toption auth '1'\n"
+	const section = "config wired 'aeolus_wired'\n\tlist port 'lan1 8021x'\n\toption auth_server '192.0.2.10'\n\toption auth_port '1812'\n\toption auth_secret 'made-up'\n"
+	const want = `{"ports": {"lan1": {"mode": "native", "sign_in": "802.1x"}, "lan2": {"mode": "native"}}, "wired": {"radius": {"auth_server": "192.0.2.10", "auth_secret": "made-up"}}}`
+	if got := check(want, held+agent+section); got != "" {
+		t.Errorf("held as asked: %s", got)
+	}
+	// An agent from before it renders none of it: the port would be open.
+	got := check(want, agent)
+	for _, w := range []string{"ports.lan1: sign-in is set, and the port's device has no auth", "aeolus.aeolus_wired: a port has sign-in, but the section is missing"} {
+		if !strings.Contains(got, w) {
+			t.Errorf("missing %q in: %s", w, got)
+		}
+	}
+	// The wrong port held, another server, a NAS identifier no one set.
+	got = check(want, "config device 'aeolus_port_lan2'\n\toption name 'lan2'\n\toption auth '1'\n"+held+agent+
+		"config wired 'aeolus_wired'\n\tlist port 'lan1 8021x'\n\tlist port 'lan2 8021x'\n\toption auth_server '192.0.2.99'\n\toption auth_port '1812'\n\toption auth_secret 'made-up'\n\toption nas_id 'x'\n")
+	for _, w := range []string{"ports.lan2: the port's device has auth, and no sign-in can be had on it", `aeolus.aeolus_wired: port is ["lan1 8021x" "lan2 8021x"], want ["lan1 8021x"]`,
+		`aeolus.aeolus_wired: auth_server is "192.0.2.99", want "192.0.2.10"`, `aeolus.aeolus_wired: nas_id is "x", and none is set`} {
+		if !strings.Contains(got, w) {
+			t.Errorf("missing %q in: %s", w, got)
+		}
+	}
+	// Sign-in taken off: no auth, and no section.
+	const off = `{"ports": {"lan1": {"mode": "native"}}}`
+	if got := check(off, agent); got != "" {
+		t.Errorf("none set, none rendered: %s", got)
+	}
+	got = check(off, held+agent+section)
+	for _, w := range []string{"ports.lan1: the port's device has auth, and no sign-in can be had on it", "aeolus.aeolus_wired: no port has sign-in, but the section is there"} {
+		if !strings.Contains(got, w) {
+			t.Errorf("missing %q in: %s", w, got)
+		}
+	}
+}
+
+// A field the schema marks as not applied yet (0360) is one no AP acts on,
+// so the render check does not check it, and says why. Once one is built
+// and checked, its mark goes: the forms offer it again.
+func TestFieldsNotAppliedYetAreNotChecked(t *testing.T) {
+	sch, err := schema.V1()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var marked []string
+	for path, f := range sch.Describe().Fields {
+		if f["x-aeolus-unbuilt"] != true {
+			continue
+		}
+		marked = append(marked, path)
+		if why := Coverage[path]; !strings.Contains(why, "not applied yet (0360)") {
+			t.Errorf("%s is marked not applied yet, but the render check says of it: %q", path, why)
+		}
+		if d, _ := f["description"].(string); !strings.Contains(d, "Not applied yet") {
+			t.Errorf("%s is marked not applied yet, but its description does not say so: %q", path, d)
+		}
+	}
+	sort.Strings(marked)
+	// A network's rate limits were among them until APs held them (0373).
+	want := []string{
+		"system.management.address", "system.management.addressing", "system.management.dns", "system.management.gateway", "system.management.vlan",
+	}
+	if !slices.Equal(marked, want) {
+		t.Errorf("marked not applied yet: %v, want %v", marked, want)
+	}
+	// And the other way: what the render check says is not applied yet is
+	// marked, so the forms do not offer it.
+	for path, why := range Coverage {
+		if strings.Contains(why, "not applied yet (0360)") && !slices.Contains(marked, path) {
+			t.Errorf("the render check says %s is not applied yet, but the schema does not mark it", path)
+		}
+	}
+}
+
+// A second RADIUS server's lines that are not as they should be are said
+// without its secret (0376).
+func TestSecondRADIUSSaidWithoutItsSecret(t *testing.T) {
+	got := withoutSecrets([]string{"auth_server_addr=192.0.2.2", "auth_server_shared_secret=hunter2", "acct_server_shared_secret=other", "radius_retry_primary_interval=600"})
+	want := []string{"auth_server_addr=192.0.2.2", "auth_server_shared_secret=<secret>", "acct_server_shared_secret=<secret>", "radius_retry_primary_interval=600"}
+	if !slices.Equal(got, want) {
+		t.Errorf("%q", got)
+	}
+	// And the lines themselves: none for a network that asks no server or
+	// has no second; the first's port and secret unless set.
+	if l := secondRADIUS("wpa2-psk", map[string]any{"auth_server": "192.0.2.1", "backup": map[string]any{"auth_server": "192.0.2.2"}}); l != nil {
+		t.Errorf("a network that asks no server: %q", l)
+	}
+	if l := secondRADIUS("wpa2-enterprise", map[string]any{"auth_server": "192.0.2.1", "auth_secret": "s"}); l != nil {
+		t.Errorf("no second: %q", l)
+	}
+	l := secondRADIUS("wpa2-psk", map[string]any{"mac_auth": true, "auth_server": "192.0.2.1", "auth_port": 1645.0, "auth_secret": "s", "backup": map[string]any{"auth_server": "192.0.2.2"}})
+	if !slices.Equal(l, []string{"auth_server_addr=192.0.2.2", "auth_server_port=1645", "auth_server_shared_secret=s"}) {
+		t.Errorf("with MAC authentication: %q", l)
 	}
 }

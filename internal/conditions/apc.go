@@ -1,6 +1,7 @@
 package conditions
 
 import (
+	"database/sql"
 	"encoding/json"
 	"time"
 
@@ -73,34 +74,20 @@ func (s *Store) APCEvents(since time.Time, aps []hierarchy.NodeID, limit int) ([
 	}
 	rows, err := s.db.Query(`SELECT ap, at, band, from_dbm, to_dbm, why, scanning, left_n, ratio FROM apc_events
 		WHERE at >= ? AND ap IN (SELECT value FROM json_each(?)) ORDER BY at DESC, id DESC LIMIT ?`, stamp(since), string(ids), limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []APCEvent{}
-	for rows.Next() {
+	return collect(rows, err, func(rows *sql.Rows) (APCEvent, error) {
 		var e APCEvent
-		var ap, at, ratio string
-		if err := rows.Scan(&ap, &at, &e.Band, &e.From, &e.To, &e.Why, &e.Scanning, &e.Left, &ratio); err != nil {
-			return nil, err
-		}
-		e.AP = hierarchy.NodeID(ap)
-		if e.At, err = time.Parse(time.RFC3339Nano, at); err != nil {
-			return nil, err
+		var ratio string
+		if err := rows.Scan(&e.AP, stampOf(&e.At), &e.Band, &e.From, &e.To, &e.Why, &e.Scanning, &e.Left, &ratio); err != nil {
+			return e, err
 		}
 		if ratio != "" {
 			json.Unmarshal([]byte(ratio), &e.Ratio)
 		}
-		out = append(out, e)
-	}
-	return out, rows.Err()
+		return e, nil
+	})
 }
 
 // PruneAPCEvents forgets the steps before before.
 func (s *Store) PruneAPCEvents(before time.Time) (int64, error) {
-	res, err := s.db.Exec(`DELETE FROM apc_events WHERE at < ?`, stamp(before))
-	if err != nil {
-		return 0, err
-	}
-	return res.RowsAffected()
+	return s.forgetOne(before, agedAPC)
 }

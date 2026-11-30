@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -117,6 +116,7 @@ type stickyLate struct {
 // the nearest, or pinned to its APs, by ID and name, on its bands.
 type stickyRule struct {
 	Nearest bool           `json:"nearest"`
+	Alone   bool           `json:"alone,omitempty"` // left alone (0353): no steering asks anything of it
 	APs     []stickyAPName `json:"aps"`
 	Bands   []string       `json:"bands"`
 }
@@ -143,29 +143,25 @@ const (
 	stickyHelpRuleIdle = "rule-idle" // it has a rule, and held on all the same
 	stickyHelpCoverage = "coverage"  // no AP heard it better: coverage, not steering
 	stickyHelpPinned   = "pinned"    // pinned here by a person: as asked
+	stickyHelpAlone    = "alone"     // left alone by a person (0353): as asked
 	stickyHelpPinMoved = "pin-moved" // pinned here, and heard far weaker of late: moved? (pin-moved)
 )
 
+// sticky lists the clients that held on to an AP that heard them weakly, on
+// the APs the caller may view, below one Locations node where ?under=
+// names it, over the last ?hours= (24 unless set, at most 168): GET
+// /v1/sticky.
 func (s *Server) sticky(w http.ResponseWriter, r *http.Request, c call) error {
 	q := r.URL.Query()
-	hours := 24
-	if v := q.Get("hours"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 || n > 168 {
-			return badRequest("hours: from 1 to 168")
-		}
-		hours = n
+	hours, err := hoursOf(r, 24, 168)
+	if err != nil {
+		return err
 	}
 	now := time.Now()
 	since := now.Add(-time.Duration(hours) * time.Hour)
 	aps := mayView(c, hierarchy.NodeID(q.Get("under")))
 	t := c.state.Org.Locations
-	name := func(id hierarchy.NodeID) string {
-		if n, ok := t.Node(id); ok {
-			return n.Name
-		}
-		return string(id)
-	}
+	name := namer(t)
 	tests := testClients(c.state)
 	view := stickyView{Hours: hours, Weak: stickyWeak, Bands: map[string]int{}, Clients: []stickyClient{}}
 	var mac string
@@ -340,11 +336,12 @@ func stickyRuleOf(doc map[string]any, mac, ssid string, name func(hierarchy.Node
 		if h, _ := homes[mac].(map[string]any); h != nil {
 			r := stickyRule{APs: []stickyAPName{}, Bands: []string{}}
 			r.Nearest, _ = h["nearest"].(bool)
+			r.Alone, _ = h["alone"].(bool)
 			for _, a := range asList(h["aps"]) {
 				r.APs = append(r.APs, stickyAPName{ID: a, Name: name(hierarchy.NodeID(a))})
 			}
 			r.Bands = append(r.Bands, asList(h["bands"])...)
-			if r.Nearest || len(r.APs) > 0 {
+			if r.Nearest || r.Alone || len(r.APs) > 0 {
 				rule = &r
 			}
 		}
@@ -391,6 +388,10 @@ func asList(v any) []string {
 // held on all the same; one with nowhere better seen lacks coverage, and no
 // steering helps it.
 func stickyHelp(sc *stickyClient) (string, string, *stickyAPName) {
+	// Left alone by a person (0353): as asked, whatever else.
+	if r := sc.Rule; r != nil && r.Alone {
+		return "pinned", stickyHelpAlone, nil
+	}
 	if r := sc.Rule; r != nil && !r.Nearest && slices.ContainsFunc(r.APs, func(a stickyAPName) bool { return a.ID == sc.AP }) {
 		// Pinned here, and heard far weaker of late than over the hours:
 		// moved, perhaps, from where it was pinned for (0340).
@@ -429,7 +430,7 @@ func (s *Server) pinsMoved(state *change.State, ap hierarchy.NodeID, doc map[str
 	var macs []string
 	for mac, v := range homes {
 		h, _ := v.(map[string]any)
-		if h == nil || h["nearest"] == true || !slices.Contains(asList(h["aps"]), string(ap)) {
+		if h == nil || h["nearest"] == true || h["alone"] == true || !slices.Contains(asList(h["aps"]), string(ap)) {
 			continue
 		}
 		macs = append(macs, mac)
@@ -439,12 +440,7 @@ func (s *Server) pinsMoved(state *change.State, ap hierarchy.NodeID, doc map[str
 	}
 	sort.Strings(macs)
 	t := state.Org.Locations
-	name := func(id hierarchy.NodeID) string {
-		if n, ok := t.Node(id); ok {
-			return n.Name
-		}
-		return string(id)
-	}
+	name := namer(t)
 	middle := func(v []int) int {
 		v = slices.Clone(v)
 		slices.Sort(v)
@@ -459,7 +455,7 @@ func (s *Server) pinsMoved(state *change.State, ap hierarchy.NodeID, doc map[str
 		// Its band of late: the band of its last minute here.
 		band := minutes[len(minutes)-1].Band
 		var recent, usual []int
-		var since *time.Time
+		var since, last *time.Time
 		for _, m := range minutes {
 			if m.Signal == nil || m.Band != band {
 				continue
@@ -467,9 +463,12 @@ func (s *Server) pinsMoved(state *change.State, ap hierarchy.NodeID, doc map[str
 			switch age := now.Sub(m.At); {
 			case age <= alerts.PinMovedRecent:
 				recent = append(recent, *m.Signal)
-				if since == nil && *m.Signal <= alerts.PinMovedWeak {
+				if *m.Signal <= alerts.PinMovedWeak {
 					at := m.At
-					since = &at
+					if since == nil {
+						since = &at
+					}
+					last = &at
 				}
 			case age > alerts.PinMovedGap:
 				usual = append(usual, *m.Signal)
@@ -486,7 +485,7 @@ func (s *Server) pinsMoved(state *change.State, ap hierarchy.NodeID, doc map[str
 		if n, ok, err := s.conds.ClientNamed(mac); err == nil && ok {
 			who = n.Name + " (" + mac + ")"
 		}
-		pm := alerts.PinMoved{MAC: mac, Who: who, Band: band, Now: got, Usual: was, Since: since}
+		pm := alerts.PinMoved{MAC: mac, Who: who, Band: band, Now: got, Usual: was, Since: since, Last: last}
 		// Where it did better in the last day, of the APs, on its band.
 		if lately, err := s.conds.ClientMinutes(mac, now.Add(-24*time.Hour), t.APs()); err == nil {
 			by := map[hierarchy.NodeID][]int{}

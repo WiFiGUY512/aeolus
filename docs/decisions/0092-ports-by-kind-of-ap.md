@@ -1,6 +1,6 @@
 # 0092. Ports by kind of AP
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-09
 - Proposed by: Griff. On Ethernet, a breakout by device type: each kind of AP in the folder on one line (the C-360 with its two ports, the OpenWrt One, the R7800 with four), an arrow opening its ports as cards. "Port continuity first, then the features." Written up by Claude
 - Refines: 0053, 0058, 0085, 0091

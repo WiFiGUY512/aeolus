@@ -23,3 +23,8 @@ never answers status, a sign-in timed out 700 s ago: unverified
 never answers status, a sign-in timed out and was answered in the same read, 200 s ago: unverified
 answers status, and a sign-in timed out 30 s ago: up
 was answering, silent, and a sign-in is answered now: up
+seconds [ { "server": "192.168.20.6", "port": 1645, "secret": "fixture-second-secret" } ]
+seconds, the port unsaid [ { "server": "192.168.20.7", "port": 1812, "secret": "s3" } ]
+seconds, no secret [ ]
+seconds, two 2
+seconds, none [ ] [ ]

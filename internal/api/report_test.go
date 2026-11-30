@@ -240,7 +240,7 @@ var trimmedCases = map[string]bool{
 	"band": true, "beacons no time": true, "beacons too many": true, "bond member": true, "bss alone": true, "bss over": true,
 	"client band": true, "client dhcp": true, "client gen": true, "client host": true, "client mac": true, "client params": true,
 	"client signal": true, "client vlan": true, "heard": true, "lease mac": true, "missing ssid": true, "on-air iface": true,
-	"on-air ssid": true, "on-air vlan": true, "port": true, "port max": true, "port stp": true, "port switch": true,
+	"on-air ssid": true, "on-air vlan": true, "port": true, "port max": true, "port sign-in": true, "port signed in": true, "port stp": true, "port switch": true,
 	"short, all on": true, "speed": true, "txpower": true, "vlan": true, "vlan probe": true, "vlan verdict": true, "watch": true,
 }
 
@@ -300,7 +300,10 @@ func TestStateReports(t *testing.T) {
 				// To a DFS channel after a look, listening for radar (0120);
 				// and off one where radar was found.
 				map[string]any{"band": "5g", "from": 44, "to": 100, "why": "better", "state": "checking", "at": 1791224100},
-				map[string]any{"band": "5g", "from": 100, "to": 44, "why": "radar", "state": "moved", "at": 1791224900}},
+				map[string]any{"band": "5g", "from": 100, "to": 44, "why": "radar", "state": "moved", "at": 1791224900},
+				// To a channel kept for a client, from none as its radio
+				// started (0411).
+				map[string]any{"band": "2g", "from": 0, "to": 1, "why": "keep", "state": "moved", "at": 1791225000}},
 			// Its power control (0077): 2.4 GHz stepped down, 5 GHz at its ceiling.
 			"apc": []any{
 				map[string]any{"radio": "radio0", "band": "2g", "power": 19, "ceiling": 25, "wanted": 3, "target": -70, "count": 3, "weakest": -61, "step": -3, "why": "above", "ago": 120,
@@ -360,7 +363,13 @@ func TestStateReports(t *testing.T) {
 			map[string]any{"name": "wan", "up": true, "carrier": true, "speed": "5000F", "uplink": true, "stp": "forwarding", "bond": map[string]any{"mode": "802.3ad", "aggregator": 1, "members": []any{
 				map[string]any{"name": "eth0", "up": true, "carrier": true, "speed": "2500F", "max": 10000, "partner_max": 2500, "mii": "up", "aggregator": 1,
 					"neighbor": map[string]any{"system": "homelab.example.com", "port": "Ethernet13"}},
-				map[string]any{"name": "eth1", "up": true, "carrier": false, "max": 10000, "mii": "down", "aggregator": 2}}}}},
+				map[string]any{"name": "eth1", "up": true, "carrier": false, "max": 10000, "mii": "down", "aggregator": 2}}}},
+			// A spare port (0382): a LAN port by the board, on nothing.
+			map[string]any{"name": "lan4", "up": false, "carrier": false, "max": 1000, "spare": true},
+			// A port held for sign-in (0383), on which a device signed in.
+			map[string]any{"name": "lan5", "up": true, "carrier": true, "speed": "1000F",
+				"sign_in": map[string]any{"way": "8021x", "running": true, "signed_in": true, "mac": "02:00:00:00:00:a1", "ago": 40}}},
+		"port_auth": true,
 		"vxlan": map[string]any{"installed": true, "clamp": true, "prober": true, "tunnels": []any{
 			// What the prober found (0059); what it does not know yet is null.
 			map[string]any{"vni": 50, "peer": "1.1.1.2", "port": 4789, "mtu": 1450, "up": true, "probe": map[string]any{
@@ -391,12 +400,22 @@ func TestStateReports(t *testing.T) {
 	if l := kept["vlan_probes"].([]any)[0].(map[string]any)["probe"].(map[string]any)["lease"].(map[string]any); l["mac"] != "02:82:27:5e:00:14" {
 		t.Fatalf("the probe's lease = %v", l)
 	}
+	// A spare port is kept as the AP said it (0382), and no other is one.
+	if ps := kept["ports"].([]any); len(ps) != 4 || ps[2].(map[string]any)["name"] != "lan4" || ps[2].(map[string]any)["spare"] != true || ps[0].(map[string]any)["spare"] != nil {
+		t.Fatalf("ports = %v", ps)
+	}
+	// So is a port's sign-in (0383), and that the AP can hold one.
+	if si, _ := kept["ports"].([]any)[3].(map[string]any)["sign_in"].(map[string]any); si["way"] != "8021x" || si["signed_in"] != true || si["mac"] != "02:00:00:00:00:a1" || si["ago"] != 40.0 || kept["port_auth"] != true {
+		t.Fatalf("sign-in = %v, port_auth = %v", si, kept["port_auth"])
+	}
 	for name, bad := range map[string]map[string]any{
 		"band":             {"version": 1, "radios": []any{map[string]any{"radio": "r", "band": "60g"}}},
 		"txpower":          {"version": 1, "radios": []any{map[string]any{"radio": "r", "band": "5g", "txpower": 99}}},
 		"bss alone":        {"version": 1, "radios": []any{map[string]any{"radio": "r", "band": "5g", "bss": 2}}},
 		"top many":         {"version": 1, "health": map[string]any{"top_mem": []any{map[string]any{"name": "a"}, map[string]any{"name": "b"}, map[string]any{"name": "c"}, map[string]any{"name": "d"}, map[string]any{"name": "e"}, map[string]any{"name": "f"}}}},
 		"top cpu":          {"version": 1, "health": map[string]any{"top_cpu": []any{map[string]any{"name": "hostapd", "cpu": 120}}}},
+		"core busy":        {"version": 1, "health": map[string]any{"core_max": map[string]any{"core": 0, "busy": 120, "softirq": 0}}},
+		"core softirq":     {"version": 1, "health": map[string]any{"core_max": map[string]any{"core": 0, "busy": 90, "softirq": -1}}},
 		"top name":         {"version": 1, "health": map[string]any{"top_mem": []any{map[string]any{"name": "a\nb", "rss": 10}}}},
 		"rrm listens":      {"version": 1, "rrm": map[string]any{"address": "192.168.1.2", "listens": "ears"}},
 		"bss over":         {"version": 1, "radios": []any{map[string]any{"radio": "r", "band": "5g", "bss": 5, "bss_want": 4}}},
@@ -414,6 +433,8 @@ func TestStateReports(t *testing.T) {
 		"vlan name":        {"version": 1, "uplink_neighbor": map[string]any{"vlans": []int{20}, "vlan_names": map[string]string{"30": "x"}}},
 		"other hex":        {"version": 1, "uplink_neighbor": map[string]any{"other": []any{map[string]any{"type": 9, "data": "xyz"}}}},
 		"port max":         {"version": 1, "ports": []any{map[string]any{"name": "lan1", "up": true, "carrier": false, "max": -1}}},
+		"port sign-in":     {"version": 1, "ports": []any{map[string]any{"name": "lan1", "up": true, "carrier": false, "sign_in": map[string]any{"way": "badge", "running": true, "signed_in": false}}}},
+		"port signed in":   {"version": 1, "ports": []any{map[string]any{"name": "lan1", "up": true, "carrier": false, "sign_in": map[string]any{"way": "8021x", "running": true, "signed_in": false, "mac": "02:00:00:00:00:a1"}}}},
 		"port stp":         {"version": 1, "ports": []any{map[string]any{"name": "lan1", "up": true, "carrier": false, "stp": "discarding"}}},
 		"port switch":      {"version": 1, "ports": []any{map[string]any{"name": "eth1", "up": true, "carrier": true, "uplink": true, "neighbor": map[string]any{"system": "home\nlab"}}}},
 		"bond member":      {"version": 1, "ports": []any{map[string]any{"name": "bond0", "up": true, "carrier": true, "bond": map[string]any{"mode": "802.3ad", "members": []any{map[string]any{"name": "eth 0"}}}}}},
@@ -550,7 +571,7 @@ func TestStateReports(t *testing.T) {
 	if phone["private"] != true || phone["maker"] != nil || phone["kind"] != "phone" || phone["os"] != "iOS" || phone["basis"] != "host name" {
 		t.Errorf("the phone as stored: %v", phone)
 	}
-	if cond["in_sync"] != true || state["openwrt"] != "25.12.5" || len(state["uplink_vlans"].([]any)) != 3 || steer["interval"] != 30000.0 || len(steer["bss"].([]any)) != 1 || len(ports) != 2 || len(tunnels) != 5 || len(loops) != 1 {
+	if cond["in_sync"] != true || state["openwrt"] != "25.12.5" || len(state["uplink_vlans"].([]any)) != 3 || steer["interval"] != 30000.0 || len(steer["bss"].([]any)) != 1 || len(ports) != 4 || len(tunnels) != 5 || len(loops) != 1 {
 		t.Fatalf("condition = %v", cond)
 	}
 	// A tunnel whose device is gone, and one made again (0187).

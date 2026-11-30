@@ -1,6 +1,6 @@
 # 0142. An AP's own way out, a hop at a time
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-12
 - Proposed by: Griff, who asked for a tab under the AP with "the logical path out and its individual bits in each, Mgmt vlan IP > Router > internet with important stuff, like ntp and dns". Written up by Claude
 - Refines: 0059, 0064, 0069, 0093, 0141

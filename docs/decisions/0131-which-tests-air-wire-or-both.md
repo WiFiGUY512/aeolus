@@ -1,6 +1,6 @@
 # 0131. Which tests: through the air, over the wire, or both
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-11
 - Proposed by: Griff. There should be test types: wired, wireless, both. Written up by Claude
 - Refines: 0123, 0128, 0129

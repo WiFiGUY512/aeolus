@@ -1,6 +1,6 @@
 # 0125. Removing a folder
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-11
 - Proposed by: Claude, with two folders left in Griff's lab that nothing could take away: "PPSK lab (temporary)" in Services, made for a test, and "new office" in Locations, made to try prestaging. Griff picked it among the housekeeping
 - Refines: 0005, 0032, 0038, 0076

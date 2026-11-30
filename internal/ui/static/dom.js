@@ -18,6 +18,8 @@ export function h(tag, attrs, ...children) {
 	return el;
 }
 
+// add appends children to an element: lists within lists flattened, null
+// and false left out, and text made of what is not a node.
 function add(el, children) {
 	for (const c of children.flat(Infinity)) {
 		if (c == null || c === false) continue;
@@ -32,6 +34,16 @@ export function link(route, ...children) {
 
 const SVG = 'http://www.w3.org/2000/svg';
 
+// svg makes an SVG element, as h makes an HTML one: its attributes, those
+// that are null left out, and its children, elements or text, those that
+// are null or false left out.
+export function svg(tag, attrs, ...kids) {
+	const el = document.createElementNS(SVG, tag);
+	for (const [k, v] of Object.entries(attrs || {})) if (v != null) el.setAttribute(k, String(v));
+	for (const k of kids.flat()) if (k != null && k !== false) el.append(k instanceof Node ? k : document.createTextNode(String(k)));
+	return el;
+}
+
 // icon draws one of the few icons the UI uses.
 export function icon(name) {
 	const paths = {
@@ -40,23 +52,9 @@ export function icon(name) {
 		lock: ['M8 11V8a4 4 0 0 1 8 0v3'],
 		chevron: ['M6 9l6 6 6-6'],
 	}[name] || [];
-	const svg = document.createElementNS(SVG, 'svg');
-	for (const [k, v] of Object.entries({ width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
-		'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' })) svg.setAttribute(k, v);
-	for (const d of paths) {
-		const p = document.createElementNS(SVG, 'path');
-		p.setAttribute('d', d);
-		svg.append(p);
-	}
-	if (name === 'ap') {
-		const c = document.createElementNS(SVG, 'circle');
-		for (const [k, v] of Object.entries({ cx: 12, cy: 17, r: 1.5 })) c.setAttribute(k, v);
-		svg.append(c);
-	}
-	if (name === 'lock') {
-		const r = document.createElementNS(SVG, 'rect');
-		for (const [k, v] of Object.entries({ x: 5, y: 11, width: 14, height: 9, rx: 2 })) r.setAttribute(k, v);
-		svg.append(r);
-	}
-	return svg;
+	return svg('svg', { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+		'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
+		paths.map((d) => svg('path', { d })),
+		name === 'ap' && svg('circle', { cx: 12, cy: 17, r: 1.5 }),
+		name === 'lock' && svg('rect', { x: 5, y: 11, width: 14, height: 9, rx: 2 }));
 }

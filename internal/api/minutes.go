@@ -5,7 +5,6 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
@@ -105,10 +104,12 @@ func wholeOf(v *float64) *int {
 	return &n
 }
 
+// ok says whether no count is negative.
 func (c apCounts) ok() bool {
 	return c.TxPackets >= 0 && c.TxRetries >= 0 && c.TxFailed >= 0 && c.RxPackets >= 0 && c.TxBytes >= 0 && c.RxBytes >= 0
 }
 
+// kept is the counts as the store keeps them.
 func (c apCounts) kept() conditions.Counts {
 	return conditions.Counts{TxPackets: c.TxPackets, TxRetries: c.TxRetries, TxFailed: c.TxFailed, RxPackets: c.RxPackets, TxBytes: c.TxBytes, RxBytes: c.RxBytes}
 }
@@ -311,18 +312,23 @@ func newsOf(ap hierarchy.NodeID, said []json.RawMessage, now time.Time) (apc []c
 }
 
 // keepMinutes keeps what an AP said of its minutes and its news, and how
-// many minutes it kept.
-func (s *Server) keepMinutes(ap hierarchy.NodeID, minutes, news []json.RawMessage, now time.Time) int {
+// many minutes it kept. Where the store did not take its minutes, nothing
+// more of what it said is taken and the error is given back (0402): the AP
+// is to be told, so that it keeps them and sends them again. A minute is
+// kept once however often it is sent, so one that got in before the store
+// failed is not kept twice.
+func (s *Server) keepMinutes(ap hierarchy.NodeID, minutes, news []json.RawMessage, now time.Time) (int, error) {
 	n := 0
 	if len(minutes) > 0 {
 		radios, clients := minutesOf(ap, minutes, now)
 		if err := s.conds.RecordMinutes(radios, clients); err != nil {
 			slog.Warn("minutes not kept", "ap", ap, "err", err)
-		} else {
-			n = len(radios)
+			return 0, err
 		}
+		n = len(radios)
 		if err := s.conds.RecordUplinkMinutes(uplinkMinutesOf(ap, minutes, now)); err != nil {
 			slog.Warn("uplink minutes not kept", "ap", ap, "err", err)
+			return 0, err
 		}
 		// Where each client is, within a minute (0251), and not at the
 		// AP's next report.
@@ -355,7 +361,7 @@ func (s *Server) keepMinutes(ap hierarchy.NodeID, minutes, news []json.RawMessag
 			slog.Warn("clients' joins not kept as seen", "ap", ap, "err", err)
 		}
 	}
-	return n
+	return n, nil
 }
 
 // minuteRadio is one radio's minutes, as GET /v1/minutes gives them.
@@ -409,22 +415,13 @@ func (s *Server) minutes(w http.ResponseWriter, r *http.Request, c call) error {
 	if mac != "" {
 		most = minutesClientHours
 	}
-	hours := 1
-	if v := q.Get("hours"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 || n > most {
-			return badRequest("hours: from 1 to %d", most)
-		}
-		hours = n
+	hours, err := hoursOf(r, 1, most)
+	if err != nil {
+		return err
 	}
 	aps := mayView(c, hierarchy.NodeID(q.Get("under")))
 	t := c.state.Org.Locations
-	name := func(ap hierarchy.NodeID) string {
-		if n, ok := t.Node(ap); ok {
-			return n.Name
-		}
-		return string(ap)
-	}
+	name := namer(t)
 	since := time.Now().Add(-time.Duration(hours) * time.Hour)
 	out := map[string]any{"hours": hours}
 	if mac == "" || q.Get("radios") != "" {

@@ -1,0 +1,92 @@
+{
+	"about": "ShedAP with a full radio sharing its clients (0381). The hall network has balance on and none of its settings set, which the daemon's section writes as unset, 30 clients and 5 between the radios; the lab network has it with settings of its own, beside sticky; each gets 802.11k and 802.11v, as balance asks by a transition request; the guest network has no steering, and gets neither; a network that is off is not steered.",
+	"current": "shed-current.json",
+	"facts": {
+		"uplink": "wan",
+		"radios": {
+			"radio0": {
+				"htmodes": [
+					"HT20",
+					"HT40",
+					"VHT20",
+					"VHT40",
+					"VHT80",
+					"VHT80+80",
+					"VHT160"
+				]
+			},
+			"radio1": {
+				"htmodes": [
+					"HT20",
+					"HT40"
+				]
+			}
+		}
+	},
+	"intent": {
+		"system": {
+			"country": "US",
+			"poll": 60
+		},
+		"network": {
+			"hall": {
+				"security": "wpa2-psk",
+				"passphrase": "fixture-passphrase-1",
+				"transport": {
+					"primary": {
+						"type": "vlan",
+						"vlan": 20
+					}
+				},
+				"ssid": "Aeolus Hall",
+				"steering": {
+					"balance": true
+				}
+			},
+			"lab": {
+				"security": "wpa2-psk",
+				"passphrase": "fixture-passphrase-1",
+				"transport": {
+					"primary": {
+						"type": "vlan",
+						"vlan": 20
+					}
+				},
+				"ssid": "Aeolus Lab",
+				"steering": {
+					"balance": true,
+					"balance_clients": 20,
+					"balance_by": 4,
+					"sticky": true
+				}
+			},
+			"guest": {
+				"security": "wpa2-psk",
+				"passphrase": "fixture-passphrase-1",
+				"transport": {
+					"primary": {
+						"type": "vlan",
+						"vlan": 20
+					}
+				},
+				"ssid": "Aeolus Guest"
+			},
+			"resting": {
+				"security": "wpa2-psk",
+				"passphrase": "fixture-passphrase-1",
+				"transport": {
+					"primary": {
+						"type": "vlan",
+						"vlan": 20
+					}
+				},
+				"ssid": "Aeolus Resting",
+				"steering": {
+					"balance": true
+				},
+				"enabled": false
+			}
+		}
+	},
+	"errors": []
+}

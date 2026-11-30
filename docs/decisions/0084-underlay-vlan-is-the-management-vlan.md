@@ -1,6 +1,6 @@
 # 0084. A tunnel's underlay VLAN may be the AP's management VLAN
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-09
 - Proposed by: Griff, after an inherited setting broke the C-360: individualize settings en masse, or let an AP ignore one that doesn't fit it. Written up by Claude
 - Refines: 0063

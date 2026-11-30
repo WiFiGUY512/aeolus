@@ -5,6 +5,8 @@
 
 const KEY = 'aeolus.token';
 
+// stores is where a token may be kept: the tab's storage, then the
+// browser's, those of them the browser allows.
 function stores() {
 	const out = [];
 	try { out.push(sessionStorage); } catch { /* storage blocked */ }
@@ -12,6 +14,7 @@ function stores() {
 	return out;
 }
 
+// token is the token kept, or null.
 export function token() {
 	for (const s of stores()) {
 		const t = s.getItem(KEY);
@@ -20,6 +23,8 @@ export function token() {
 	return null;
 }
 
+// signIn keeps a token: for the tab alone, or for the browser where it is
+// to be remembered.
 export function signIn(t, remember) {
 	forget();
 	try {
@@ -58,41 +63,59 @@ export class APIError extends Error {
 	}
 }
 
+// reach asks the manager for a path, and gives its answer as it comes: an
+// error that says so where the manager cannot be reached at all.
+async function reach(path, init) {
+	try {
+		return await fetch(path, init);
+	} catch {
+		throw new APIError(0, 'Cannot reach the manager.');
+	}
+}
+
+// answered is what the manager answered, as JSON, or an APIError with its
+// reason where it refused. For one who is signed in, a 401 means the token
+// is gone or revoked: it is forgotten, and the person is sent back to sign
+// in. Signing in itself, and an invite, have no sign-in to lose (signedIn
+// false): their 401 is a refusal like any other.
+async function answered(res, signedIn = true) {
+	const out = await res.json().catch(() => ({}));
+	if (signedIn && res.status === 401) {
+		forget();
+		throw new APIError(401, out.error || 'signed out');
+	}
+	if (!res.ok) throw new APIError(res.status, out.error || res.statusText, out);
+	return out;
+}
+
+// refused throws what the manager said where it refused an answer that is
+// not JSON when it is given: a file, or lines that do not end.
+async function refused(res) {
+	if (res.ok) return;
+	const body = await res.json().catch(() => ({}));
+	if (res.status === 401) forget();
+	throw new APIError(res.status, body.error || res.statusText, body);
+}
+
 // signInWithPassword starts a session (0176). It answers who signed in,
 // and whether their password must be changed first.
 export async function signInWithPassword(account, password, keep) {
 	forget();
-	let res;
-	try {
-		res = await fetch('/v1/session', {
-			method: 'POST',
-			headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-			body: JSON.stringify({ account, password, keep }),
-		});
-	} catch {
-		throw new APIError(0, 'Cannot reach the manager.');
-	}
-	const out = await res.json().catch(() => ({}));
-	if (!res.ok) throw new APIError(res.status, out.error || res.statusText, out);
-	return out;
+	return answered(await reach('/v1/session', {
+		method: 'POST',
+		headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+		body: JSON.stringify({ account, password, keep }),
+	}), false);
 }
 
 // open makes a request that needs no sign-in, as an invite's (0336): the
 // code it carries is the credential.
 async function open(method, path, body) {
-	let res;
-	try {
-		res = await fetch(path, {
-			method,
-			headers: { Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) },
-			body: body ? JSON.stringify(body) : undefined,
-		});
-	} catch {
-		throw new APIError(0, 'Cannot reach the manager.');
-	}
-	const out = await res.json().catch(() => ({}));
-	if (!res.ok) throw new APIError(res.status, out.error || res.statusText, out);
-	return out;
+	return answered(await reach(path, {
+		method,
+		headers: { Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) },
+		body: body ? JSON.stringify(body) : undefined,
+	}), false);
 }
 
 // inviteOf reads what an invite gives, for the one it is for (0336).
@@ -116,35 +139,36 @@ export async function changePassword(current, password) {
 // get reads one API path. A 401 means the token is gone or revoked: the
 // person is sent back to sign in.
 export async function get(path) {
-	let res;
-	try {
-		res = await fetch(path, { headers: requestHeaders({ Accept: 'application/json' }) });
-	} catch {
-		throw new APIError(0, 'Cannot reach the manager.');
+	return answered(await reach(path, { headers: requestHeaders({ Accept: 'application/json' }) }));
+}
+
+// shared reads a path as get does, for the parts of one page that each need
+// the same answer: the folder Overview's day of usage, which its strip and
+// both its charts read, or a client's minutes, which its strip and its chart
+// read. A path asked again while its answer is on its way, or within a
+// second of its coming, is not asked again: the callers share the answer,
+// so none may change it. A failure is not kept.
+const SHARED_FOR = 1000;
+const asked = new Map();
+export function shared(path) {
+	const now = Date.now();
+	for (const [p, a] of asked) if (a.came && now - a.came > SHARED_FOR) asked.delete(p);
+	let a = asked.get(path);
+	if (!a) {
+		a = { came: 0 };
+		a.answer = get(path).then(
+			(body) => { a.came = Date.now(); return body; },
+			(err) => { asked.delete(path); throw err; });
+		asked.set(path, a);
 	}
-	const body = await res.json().catch(() => ({}));
-	if (res.status === 401) {
-		forget();
-		throw new APIError(401, body.error || 'signed out');
-	}
-	if (!res.ok) throw new APIError(res.status, body.error || res.statusText, body);
-	return body;
+	return a.answer;
 }
 
 // bytes reads a file from the API as it is, for the page to read itself:
 // a capture, opened in the packet viewer (0341).
 export async function bytes(path) {
-	let res;
-	try {
-		res = await fetch(path, { headers: requestHeaders() });
-	} catch {
-		throw new APIError(0, 'Cannot reach the manager.');
-	}
-	if (!res.ok) {
-		const body = await res.json().catch(() => ({}));
-		if (res.status === 401) forget();
-		throw new APIError(res.status, body.error || res.statusText, body);
-	}
+	const res = await reach(path, { headers: requestHeaders() });
+	await refused(res);
 	return new Uint8Array(await res.arrayBuffer());
 }
 
@@ -153,17 +177,8 @@ export async function bytes(path) {
 // a token, the browser can't fetch the file by a plain link, so it is
 // fetched here.
 export async function download(path) {
-	let res;
-	try {
-		res = await fetch(path, { headers: requestHeaders() });
-	} catch {
-		throw new APIError(0, 'Cannot reach the manager.');
-	}
-	if (!res.ok) {
-		const body = await res.json().catch(() => ({}));
-		if (res.status === 401) forget();
-		throw new APIError(res.status, body.error || res.statusText, body);
-	}
+	const res = await reach(path, { headers: requestHeaders() });
+	await refused(res);
 	const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '')?.[1] || 'download';
 	const url = URL.createObjectURL(await res.blob());
 	const a = document.createElement('a');
@@ -194,42 +209,29 @@ export async function put(path, body) {
 	return write('PUT', path, body);
 }
 
+// write sends a body as JSON by a method, and gives the answer as read.
 async function write(method, path, body) {
-	let res;
-	try {
-		res = await fetch(path, {
-			method,
-			headers: requestHeaders({ Accept: 'application/json', 'Content-Type': 'application/json' }),
-			body: JSON.stringify(body),
-		});
-	} catch {
-		throw new APIError(0, 'Cannot reach the manager.');
-	}
-	const out = await res.json().catch(() => ({}));
-	if (res.status === 401) {
-		forget();
-		throw new APIError(401, out.error || 'signed out');
-	}
-	if (!res.ok) throw new APIError(res.status, out.error || res.statusText, out);
-	return out;
+	return answered(await reach(path, {
+		method,
+		headers: requestHeaders({ Accept: 'application/json', 'Content-Type': 'application/json' }),
+		body: JSON.stringify(body),
+	}));
+}
+
+// sendFile sends a file as it is, as a firmware image for the manager to
+// keep (0361). It answers as post does.
+export async function sendFile(path, file) {
+	return answered(await reach(path, {
+		method: 'POST',
+		headers: requestHeaders({ Accept: 'application/json', 'Content-Type': 'application/octet-stream' }),
+		body: file,
+	}));
 }
 
 // del asks the manager to end or take away what a path names, as stopping
 // a client's trace (0144). It answers as post does.
 export async function del(path) {
-	let res;
-	try {
-		res = await fetch(path, { method: 'DELETE', headers: requestHeaders({ Accept: 'application/json' }) });
-	} catch {
-		throw new APIError(0, 'Cannot reach the manager.');
-	}
-	const out = await res.json().catch(() => ({}));
-	if (res.status === 401) {
-		forget();
-		throw new APIError(401, out.error || 'signed out');
-	}
-	if (!res.ok) throw new APIError(res.status, out.error || res.statusText, out);
-	return out;
+	return answered(await reach(path, { method: 'DELETE', headers: requestHeaders({ Accept: 'application/json' }) }));
 }
 
 // lines reads an answer that does not end (0145): each line of it is JSON,
@@ -244,11 +246,7 @@ export async function lines(path, each, signal) {
 		if (signal?.aborted) return;
 		throw new APIError(0, 'Cannot reach the manager.');
 	}
-	if (!res.ok) {
-		const body = await res.json().catch(() => ({}));
-		if (res.status === 401) forget();
-		throw new APIError(res.status, body.error || res.statusText, body);
-	}
+	await refused(res);
 	const reader = res.body.getReader(), text = new TextDecoder();
 	let buf = '';
 	for (;;) {
@@ -281,11 +279,15 @@ let described = null;
 // schema reads which fields can be set and what each takes (0048), once a
 // page load: it is the same for everyone and changes only with a release.
 export function schema() {
-	described ??= Promise.all([get('/v1/schema'), get('/v1/agent/versions').catch(() => null)]).then(([d, agents]) => {
+	described ??= Promise.all([get('/v1/schema'), get('/v1/agent/versions').catch(() => null), get('/v1/firmware').catch(() => null)]).then(([d, agents, fw]) => {
 		// The agent releases the manager keeps, for the Agent version setting
 		// (0079): current, its own, and the ones before it.
 		const f = d.fields?.['system.agent'];
 		if (f && agents) f.enum = ['current', ...agents.versions.map((v) => v.version)];
+		// The firmware releases it keeps images of (0367), the newest first:
+		// those a folder may name.
+		const r = d.fields?.['system.firmware.releases'];
+		if (r) r.items = { ...r.items, enum: (fw?.releases || []).map((x) => x.id) };
 		return d;
 	}).catch((e) => {
 		described = null;

@@ -5,16 +5,13 @@ import (
 	"net/http"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
-	"github.com/WiFiGUY512/aeolus/internal/access"
 	"github.com/WiFiGUY512/aeolus/internal/alerts"
 	"github.com/WiFiGUY512/aeolus/internal/change"
 	"github.com/WiFiGUY512/aeolus/internal/conditions"
 	"github.com/WiFiGUY512/aeolus/internal/hierarchy"
-	"github.com/WiFiGUY512/aeolus/internal/oui"
 )
 
 // airscanState is what an AP's scan radio found of other APs (0160): each
@@ -51,6 +48,9 @@ type airscanClient struct {
 	Ago    int64  `json:"ago"`
 }
 
+// check refuses what a scan radio found where it is not well formed: at
+// most 64 networks and 64 clients, each within its bounds; none is well
+// formed.
 func (a *airscanState) check() error {
 	if a == nil {
 		return nil
@@ -77,80 +77,16 @@ func (a *airscanState) check() error {
 	return nil
 }
 
-// heardThere is a network an AP's latest report says it hears, by RRM's
-// scans (0105) or its scan radio's (0160), with what the wire check says.
-type heardThere struct {
-	BSSID, SSID, Band string
-	Channel           int
-	Signal            float64
-	Ago               int64
-	Wired             *bool
-	VLANs             []int
-	Looks             int64
-}
-
-// heardIn is the networks a report says its AP hears, once each by BSSID:
-// RRM's first, then those only the scan radio heard, what the scan radio
-// says of the wire kept for each.
-func heardIn(raw json.RawMessage) []heardThere {
-	var r struct {
-		RRM *struct {
-			Others []rrmOther `json:"others"`
-		} `json:"rrm"`
-		Airscan *airscanState `json:"airscan"`
-	}
-	if json.Unmarshal(raw, &r) != nil {
-		return nil
-	}
-	var out []heardThere
-	at := map[string]int{}
-	if r.RRM != nil {
-		for _, o := range r.RRM.Others {
-			at[o.BSSID] = len(out)
-			out = append(out, heardThere{BSSID: o.BSSID, SSID: o.SSID, Band: o.Band, Channel: o.Channel, Signal: o.Signal, Ago: o.Ago})
-		}
-	}
-	if r.Airscan != nil {
-		for _, b := range r.Airscan.BSS {
-			if i, ok := at[b.BSSID]; ok {
-				out[i].Wired, out[i].VLANs, out[i].Looks = b.Wired, b.VLANs, b.Looks
-				continue
-			}
-			at[b.BSSID] = len(out)
-			out = append(out, heardThere{BSSID: b.BSSID, SSID: b.SSID, Band: b.Band, Channel: b.Channel, Signal: b.Signal, Ago: b.Ago,
-				Wired: b.Wired, VLANs: b.VLANs, Looks: b.Looks})
-		}
-	}
-	return out
-}
-
-// threatOf says what a network one AP hears is to it (0160): rogue (on our
-// wire, and none of the APs'), suspect (one of Aeolus's SSIDs, not seen on
-// our wire), known (either, marked known by rogues.known), or "" (one of the
-// APs', or another network off our wire).
-func threatOf(h heardThere, fleet *alerts.Fleet, known map[string]bool) string {
-	wired := h.Wired != nil && *h.Wired
-	switch {
-	case fleet.Own(h.BSSID) || (!wired && !fleet.SSIDs[h.SSID]):
-		return ""
-	case known[h.BSSID]:
-		return "known"
-	case wired:
-		return "rogue"
-	}
-	return "suspect"
-}
-
 // rogueWatch is the BSSIDs an AP's report says it hears that are rogues or
 // suspects to it (0160), 64 at most, by BSSID: the AP lists the clients
 // its scan radio hears with them in its next report. With them, what each
 // network is.
 func (s *Server) rogueWatch(state *change.State, ap hierarchy.NodeID, raw json.RawMessage) ([]string, map[string]heardThere) {
-	fleet, known := s.fleetOwn(state), knownRogues(state, ap)
+	fleet, known := s.fleetOwn(state), knownRogues(state, ap, time.Now())
 	watch := []string{}
 	of := map[string]heardThere{}
 	for _, h := range heardIn(raw) {
-		if k := threatOf(h, fleet, known); k == "rogue" || k == "suspect" {
+		if k := h.kind(fleet, known); k == alerts.Rogue || k == alerts.Suspect {
 			watch = append(watch, h.BSSID)
 			of[h.BSSID] = h
 		}
@@ -178,41 +114,6 @@ func rogueClients(report *stateReport, of map[string]heardThere, now time.Time) 
 		out = append(out, conditions.RogueClient{MAC: c.MAC, BSSID: c.BSSID, SSID: h.SSID, LastAt: now.Add(-time.Duration(c.Ago) * time.Second), Frames: c.Frames})
 	}
 	return out
-}
-
-// threatWire is what the scan radios found of a rogue's wire: on (frames
-// sent on our wire came out of it), off (they looked and never saw them) or
-// unchecked (no scan radio hears it, or none has finished looking); on
-// which VLANs; the most times one looked; and the APs whose scan radios
-// looked.
-type threatWire struct {
-	State string   `json:"state"`
-	VLANs []int    `json:"vlans,omitempty"`
-	Looks int64    `json:"looks,omitempty"`
-	By    []apName `json:"by,omitempty"`
-}
-
-type apName struct {
-	AP   hierarchy.NodeID `json:"ap"`
-	Name string           `json:"name"`
-}
-
-// threatAP is a rogue AP, a suspect or a known one (0160), by BSSID: its
-// maker by that, where the registry knows it, and whether by the BSSID with
-// its locally administered bit cleared; what it broadcasts, where, what the
-// wire check found, the APs that hear it, the strongest first, and how many
-// clients were heard on it over the time.
-type threatAP struct {
-	BSSID        string     `json:"bssid"`
-	Maker        string     `json:"maker,omitempty"`
-	MakerDerived bool       `json:"maker_derived,omitempty"`
-	SSID         string     `json:"ssid"`
-	Band         string     `json:"band"`
-	Channel      int        `json:"channel"`
-	Kind         string     `json:"kind"`
-	Wire         threatWire `json:"wire"`
-	HeardBy      []hearer   `json:"heard_by"`
-	Clients      int        `json:"clients"`
 }
 
 // threatClient is a client heard on a rogue AP or a suspect (0160): through
@@ -264,147 +165,31 @@ type dhcpRogueSeen struct {
 // DHCP server answers.
 func (s *Server) threatsList(w http.ResponseWriter, r *http.Request, c call) error {
 	t := c.state.Org.Locations
-	under := hierarchy.NodeID(r.URL.Query().Get("under"))
-	hours := 24
-	if q := r.URL.Query().Get("hours"); q != "" {
-		n, err := strconv.Atoi(q)
-		if err != nil || n < 1 || n > 2160 {
-			return badRequest("hours: from 1 to 2160")
-		}
-		hours = n
-	}
-	fleet := s.fleetOwn(c.state)
-	ssids := networkSSIDs(c.state)
-	var aps []hierarchy.NodeID
-	by := map[string]*threatAP{}
-	verdicts := map[string]map[string]bool{} // by BSSID: whether each AP that hears it has it known
-	dhcp := map[string]*dhcpRogue{}
-	for _, id := range t.APs() {
-		if !may(c, change.Locations, t, id, access.View) {
-			continue
-		}
-		if under != "" && under != id && !slices.Contains(t.Ancestry(id), under) {
-			continue
-		}
-		aps = append(aps, id)
-		st, err := s.conds.LatestState(id)
-		if err != nil {
-			return err
-		}
-		// An AP that has not reported for three reports' time hears
-		// nothing now: what it last heard is not shown, as its alerts are
-		// not (alerts.StateEvery; Griff, 2026-10-23, of an AP off three days
-		// whose suspects stayed).
-		if st == nil || time.Since(st.At) > 3*alerts.StateEvery {
-			continue
-		}
-		n, _ := t.Node(id)
-		known := knownRogues(c.state, id)
-		for _, h := range heardIn(st.Report) {
-			kind := threatOf(h, fleet, known)
-			if kind == "" {
-				continue
-			}
-			x := by[h.BSSID]
-			if x == nil {
-				x = &threatAP{BSSID: h.BSSID, SSID: h.SSID, Band: h.Band, Channel: h.Channel, Wire: threatWire{State: "unchecked"}}
-				by[h.BSSID] = x
-				verdicts[h.BSSID] = map[string]bool{}
-			}
-			verdicts[h.BSSID][string(id)] = kind == "known"
-			if h.Wired != nil {
-				x.Wire.By = append(x.Wire.By, apName{AP: id, Name: n.Name})
-				x.Wire.Looks = max(x.Wire.Looks, h.Looks)
-				if *h.Wired {
-					x.Wire.State = "on"
-					for _, v := range h.VLANs {
-						if !slices.Contains(x.Wire.VLANs, v) {
-							x.Wire.VLANs = append(x.Wire.VLANs, v)
-						}
-					}
-				} else if x.Wire.State == "unchecked" {
-					x.Wire.State = "off"
-				}
-			}
-			x.HeardBy = append(x.HeardBy, hearer{AP: id, Name: n.Name, Signal: h.Signal, Seen: st.At.Add(-time.Duration(h.Ago) * time.Second)})
-		}
-		var rep struct {
-			DHCP map[string]dhcpState `json:"dhcp"`
-		}
-		if json.Unmarshal(st.Report, &rep) != nil {
-			continue
-		}
-		expected := dhcpServers(c.state, id)
-		for net, d := range rep.DHCP {
-			for _, sv := range d.Servers {
-				x := dhcp[net]
-				if x == nil {
-					x = &dhcpRogue{Network: net, SSID: ssids[net], byKey: map[string]int{}}
-					dhcp[net] = x
-				}
-				key := sv.ID + "|" + sv.MAC
-				i, ok := x.byKey[key]
-				if !ok {
-					i = len(x.Servers)
-					x.byKey[key] = i
-					x.Servers = append(x.Servers, dhcpRogueSeen{ID: sv.ID, MAC: sv.MAC})
-				}
-				if len(expected[net]) > 0 {
-					x.listed = true
-					x.Servers[i].Known = x.Servers[i].Known || alerts.DHCPKnown(expected[net], sv.ID, sv.MAC)
-				}
-				seen := st.At.Add(-time.Duration(sv.Ago) * time.Second)
-				x.Servers[i].Answers = max(x.Servers[i].Answers, sv.Answers)
-				if seen.After(x.Servers[i].Seen) {
-					x.Servers[i].Seen = seen
-				}
-				x.Servers[i].APs = append(x.Servers[i].APs, apName{AP: id, Name: n.Name})
-			}
-		}
-	}
-
-	// A network that is a rogue or a suspect to any AP that hears it is one,
-	// though another AP's folders know it (0106).
-	rank := map[string]int{"rogue": 0, "suspect": 1, "known": 2}
-	rogues := make([]*threatAP, 0, len(by))
-	// The BSSIDs listed, in order, for a sibling's maker.
-	heardBSSIDs := make([]string, 0, len(by))
-	for b := range by {
-		heardBSSIDs = append(heardBSSIDs, b)
-	}
-	sort.Strings(heardBSSIDs)
-	for b, x := range by {
-		x.Kind = "known"
-		for _, k := range verdicts[b] {
-			if !k {
-				x.Kind = "suspect"
-				break
-			}
-		}
-		if x.Kind == "suspect" && x.Wire.State == "on" {
-			x.Kind = "rogue"
-		}
-		sort.SliceStable(x.HeardBy, func(i, j int) bool { return x.HeardBy[i].Signal > x.HeardBy[j].Signal })
-		// Who made it, by its BSSID or a sibling's heard with it.
-		x.Maker, x.MakerDerived = oui.BSSIDMaker(x.BSSID, heardBSSIDs)
-		rogues = append(rogues, x)
-	}
-
-	// The clients heard on them, each client and rogue once.
-	since := time.Now().Add(-time.Duration(hours) * time.Hour)
-	rows, err := s.conds.RogueClients(since, aps, 2000)
+	hours, err := hoursOf(r, 24, 2160)
 	if err != nil {
 		return err
 	}
+	heard, err := s.hearingOf(c, hierarchy.NodeID(r.URL.Query().Get("under")), time.Now().Add(-time.Duration(hours)*time.Hour))
+	if err != nil {
+		return err
+	}
+	rogues := []*heardNetwork{}
+	for _, x := range heard.Networks {
+		if x.Kind == alerts.Rogue || x.Kind == alerts.Suspect || x.Kind == alerts.Known {
+			rogues = append(rogues, x)
+		}
+	}
+
+	// The clients heard on them, each client and rogue once.
 	blocked := blockedBy(c.state)
 	clients := []*threatClient{}
 	pair := map[string]*threatClient{}
-	for _, row := range rows {
+	for _, row := range heard.Clients {
 		k := row.MAC + "|" + row.BSSID
 		x := pair[k]
 		if x == nil {
 			x = &threatClient{MAC: row.MAC, BSSID: row.BSSID, SSID: row.SSID, FirstAt: row.FirstAt, LastAt: row.LastAt, Blocked: blocked[row.MAC]}
-			if r := by[row.BSSID]; r != nil {
+			if r := heard.By[row.BSSID]; r != nil && r.Kind != alerts.Aeolus && r.Kind != alerts.Other {
 				x.Kind = r.Kind
 			}
 			if cl, ok, err := s.conds.ClientOf(row.MAC); err != nil {
@@ -425,26 +210,49 @@ func (s *Server) threatsList(w http.ResponseWriter, r *http.Request, c call) err
 		n, _ := t.Node(row.AP)
 		x.HeardBy = append(x.HeardBy, apName{AP: row.AP, Name: n.Name})
 	}
-	for _, x := range clients {
-		if r := by[x.BSSID]; r != nil {
-			r.Clients++
-		}
-	}
 	sort.SliceStable(clients, func(i, j int) bool { return clients[i].LastAt.After(clients[j].LastAt) })
 	if len(clients) > 500 {
 		clients = clients[:500]
 	}
-	sort.Slice(rogues, func(i, j int) bool {
-		if a, b := rank[rogues[i].Kind], rank[rogues[j].Kind]; a != b {
-			return a < b
-		}
-		if a, b := rogues[i].HeardBy[0].Signal, rogues[j].HeardBy[0].Signal; a != b {
-			return a > b
-		}
-		return rogues[i].BSSID < rogues[j].BSSID
-	})
 
 	// The networks on which more than one server answered.
+	ssids := networkSSIDs(c.state)
+	dhcp := map[string]*dhcpRogue{}
+	for _, ap := range heard.Fresh {
+		var rep struct {
+			DHCP map[string]dhcpState `json:"dhcp"`
+		}
+		if json.Unmarshal(ap.State.Report, &rep) != nil {
+			continue
+		}
+		expected := dhcpServers(c.state, ap.ID)
+		for net, d := range rep.DHCP {
+			for _, sv := range d.Servers {
+				x := dhcp[net]
+				if x == nil {
+					x = &dhcpRogue{Network: net, SSID: ssids[net], byKey: map[string]int{}}
+					dhcp[net] = x
+				}
+				key := sv.ID + "|" + sv.MAC
+				i, ok := x.byKey[key]
+				if !ok {
+					i = len(x.Servers)
+					x.byKey[key] = i
+					x.Servers = append(x.Servers, dhcpRogueSeen{ID: sv.ID, MAC: sv.MAC})
+				}
+				if len(expected[net]) > 0 {
+					x.listed = true
+					x.Servers[i].Known = x.Servers[i].Known || alerts.DHCPKnown(expected[net], sv.ID, sv.MAC)
+				}
+				seen := ap.State.At.Add(-time.Duration(sv.Ago) * time.Second)
+				x.Servers[i].Answers = max(x.Servers[i].Answers, sv.Answers)
+				if seen.After(x.Servers[i].Seen) {
+					x.Servers[i].Seen = seen
+				}
+				x.Servers[i].APs = append(x.Servers[i].APs, apName{AP: ap.ID, Name: ap.Name})
+			}
+		}
+	}
 	servers := []*dhcpRogue{}
 	for _, x := range dhcp {
 		// A server heard with no address of its own, by any AP, is the one
@@ -470,7 +278,7 @@ func (s *Server) threatsList(w http.ResponseWriter, r *http.Request, c call) err
 	}
 	sort.Slice(servers, func(i, j int) bool { return servers[i].Network < servers[j].Network })
 
-	counts := map[string]int{"rogue": 0, "suspect": 0, "known": 0, "clients": len(clients), "dhcp": len(servers)}
+	counts := map[string]int{alerts.Rogue: 0, alerts.Suspect: 0, alerts.Known: 0, "clients": len(clients), "dhcp": len(servers)}
 	for _, x := range rogues {
 		counts[x.Kind]++
 	}

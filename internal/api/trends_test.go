@@ -110,7 +110,7 @@ func TestUsageAndHealthFromTheTrends(t *testing.T) {
 	if got := cpus(health("8760")); len(got) != 3 || got[0] != 80 || got[1] != 30 || got[2] != 10 {
 		t.Errorf("health over a year: %v", got)
 	}
-	for _, q := range []string{"/v1/usage?hours=8761", "/v1/aps/" + ap + "/health?hours=8761", "/v1/aps/" + ap + "/timeline?hours=721"} {
+	for _, q := range []string{"/v1/usage?hours=8761", "/v1/aps/" + ap + "/health?hours=8761"} {
 		if code, b := f.do("GET", q, "griff", nil); code != 400 {
 			t.Errorf("%s: %d %v", q, code, b)
 		}

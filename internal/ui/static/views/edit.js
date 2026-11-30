@@ -3,7 +3,7 @@
 // every value again before anything is recorded.
 
 import { h } from '../dom.js';
-import { bandName, security, group, value, hint, fieldLink } from '../format.js';
+import { bandName, security, group, value, hint, fieldLink, speedShort, releaseName } from '../format.js';
 
 // describe finds a field's description: network.lab.ssid is described as
 // network.*.ssid.
@@ -18,7 +18,7 @@ export function describe(d, path) {
 }
 
 // speedName is a port's speed as people say it: Auto, 100M, 2.5G (0094).
-export const speedName = (v) => (v === 'auto' ? 'Auto' : v >= 1000 ? `${v / 1000}G` : `${v}M`);
+export const speedName = (v) => (v === 'auto' ? 'Auto' : speedShort(v));
 
 // input makes an input for the field at path, described by f, showing
 // current. changed() says whether the person changed it; read() returns the
@@ -93,13 +93,18 @@ export function input(path, f, current) {
 		el = h('select', null,
 			current === undefined && h('option', { value: '' }, '—'),
 			f.enum.map((v) => h('option', { value: String(v), selected: v === current }, last === 'security' ? security(v)
-				: last === 'mode' || path === 'assurance.tests.every' || path === 'assurance.tests.over' || path === 'assurance.tests.on' || path === 'apc.clients' || path === 'system.advisor.model' || path.endsWith('.radius.test.method') ? value(path, v) : String(v))));
+				: last === 'mode' || path === 'assurance.tests.every' || path === 'assurance.tests.speed_every' || path === 'assurance.tests.over' || path === 'assurance.tests.on' || path === 'apc.clients' || path === 'system.advisor.model' || path.endsWith('.radius.test.method') ? value(path, v) : String(v))));
 		read = () => (el.value === '' ? undefined : f.enum.find((v) => String(v) === el.value));
 	} else if (f.type === 'array' && f.items?.enum) {
-		const all = f.items.enum;
-		const on = current ?? all; // a list nobody set means all of them
+		const releases = path === 'system.firmware.releases';
+		// One named that the manager no longer keeps is still shown, to be
+		// unticked.
+		const all = releases ? [...f.items.enum, ...(current ?? []).filter((v) => !f.items.enum.includes(v))] : f.items.enum;
+		// A list nobody set means all of them; of releases (0367), none.
+		const on = current ?? (releases ? [] : all);
 		const boxes = all.map((v) => h('input', { type: 'checkbox', value: v, checked: on.includes(v) }));
-		el = h('span', { class: 'choices' }, all.map((v, i) => h('label', null, boxes[i], last === 'bands' ? bandName(v) : v)));
+		el = all.length || !releases ? h('span', { class: 'choices' }, all.map((v, i) => h('label', null, boxes[i], last === 'bands' ? bandName(v) : releases ? releaseName(v) : v)))
+			: h('span', { class: 'sub' }, 'The manager keeps no firmware images yet: add them on the Org’s Settings, under Firmware.');
 		read = () => {
 			const list = all.filter((v, i) => boxes[i].checked);
 			if (f.minItems && list.length < f.minItems) throw new Error(`choose at least ${f.minItems}`);
@@ -137,6 +142,11 @@ export function input(path, f, current) {
 	} else if (f.writeOnly) {
 		el = h('input', { type: 'password', autocomplete: 'new-password', maxlength: f.maxLength, placeholder: current !== undefined ? 'unchanged' : f['x-aeolus-placeholder'] || '' });
 		read = () => (el.value === '' ? undefined : el.value);
+	} else if (f.type === 'string' && f.maxLength > 500) {
+		// Text of several lines, such as what a portal says to its guests
+		// (0371).
+		el = h('textarea', { rows: Math.max(3, String(current ?? '').split('\n').length + 1), maxlength: f.maxLength, placeholder: f['x-aeolus-placeholder'] || '' }, current ?? '');
+		read = () => (el.value.trim() === '' ? undefined : el.value.replace(/\r\n/g, '\n').trim());
 	} else {
 		el = h('input', { type: 'text', maxlength: f.maxLength, value: current ?? '', placeholder: f['x-aeolus-placeholder'] || '' });
 		// A field that is a word or a number, such as a channel: numbers as
@@ -238,6 +248,13 @@ export function fieldsForm(d, sections, fields, at, more) {
 		const f = describe(d, path);
 		if (!f) return null;
 		const cur = fields[path];
+		// A setting no AP applies yet (0360) is not offered. One that has a
+		// value is shown, and said to do nothing, so it can be taken away.
+		const unbuilt = f['x-aeolus-unbuilt'] === true;
+		// Nor is one another setting took the place of (0365): where it has
+		// a value it is shown, with which to set instead.
+		const replaced = f['x-aeolus-replaced-by'];
+		if ((unbuilt || replaced) && cur?.value === undefined) return null;
 		const it = input(path, f, cur?.value);
 		const locked = cur?.origin === 'locked' && cur.from !== at;
 		if (locked) it.el.disabled = true;
@@ -248,18 +265,35 @@ export function fieldsForm(d, sections, fields, at, more) {
 			it.el,
 			out && h('a', { class: 'button small', href: out[1], target: '_blank', rel: 'noopener noreferrer' }, out[0]),
 			locked && h('span', { class: 'sub' }, 'locked above'),
+			unbuilt && h('span', { class: 'sub warn' }, 'no AP applies this yet'),
+			// By the start of the other's label, which may go on to an example.
+			replaced && h('span', { class: 'sub warn' }, `"${group(replaced).label.split(/[,:]/)[0]}" took its place: set that, and take this away`),
 			// A line of its own, under the input, however wide the form.
 			help && h('span', { class: 'hint' }, h('span', null, help)));
 		rows.set(path, { it, row });
 		return row;
 	};
-	const body = sections.map(([title, paths, intro]) => {
+	// A section may say how it shows (0422): fold, shut under its title
+	// unless one of its fields has a value; or switch, its fields shown only
+	// while a switch by its title is on, parts[title] for the form to say
+	// what on and off mean. Its fields are read the same, shown or not.
+	const parts = {};
+	const body = sections.map(([title, paths, intro, how]) => {
 		const list = paths.map(rowFor).filter(Boolean);
 		if (!list.length) return null;
 		if (title === more) return h('details', null, h('summary', null, title), h('div', { class: 'fields' }, list));
-		return [title && h('h3', null, title), intro && h('p', { class: 'intro' }, intro), h('div', { class: 'fields' }, list)];
+		const inner = [intro && h('p', { class: 'intro' }, intro), h('div', { class: 'fields' }, list)];
+		if (how === 'fold')
+			return h('details', { class: 'part', open: paths.some((p) => fields[p]?.value !== undefined) }, h('summary', null, title), inner);
+		if (how === 'switch') {
+			const sw = h('button', { type: 'button', class: 'switch', role: 'switch', 'aria-checked': 'false', 'aria-label': title });
+			const box = h('div', { class: 'switched', hidden: true }, inner);
+			parts[title] = { sw, box };
+			return [h('h3', { class: 'part' }, sw, h('span', null, title)), box];
+		}
+		return [title && h('h3', null, title), inner];
 	});
-	return { body, inputs, rows };
+	return { body, inputs, rows, parts };
 }
 
 // put shows v in a field's input, as another part of the page set it (0202).

@@ -5,7 +5,7 @@
 // where the client is say, read when the window is opened, each at most
 // once a minute; where none is set, as far as its AP's own LLDP says.
 
-import { h } from '../dom.js';
+import { h, svg } from '../dom.js';
 import { get } from '../api.js';
 import { ago } from '../format.js';
 import { floatWindow } from '../float.js';
@@ -23,7 +23,6 @@ const took = (n) => (n == null ? null : n >= 10 ? `${Math.round(n)} ms` : `${n.t
 const known = (x) => (x.by || []).map((b) => BY[b] || b).join(', ');
 
 // The pictures the way is drawn with: a line drawing a kind, 48 by 48.
-const SVG = 'http://www.w3.org/2000/svg';
 const DRAWN = {
 	// A phone: what most clients are.
 	client: [['rect', { x: 15, y: 6, width: 18, height: 36, rx: 3 }], ['path', { d: 'M21 37h6' }]],
@@ -44,16 +43,11 @@ const DRAWN = {
 	internet: [['circle', { cx: 24, cy: 24, r: 16 }], ['ellipse', { cx: 24, cy: 24, rx: 7, ry: 16 }], ['path', { d: 'M8 24h32M10.5 16h27M10.5 32h27' }]],
 };
 
+// drawn is the picture of a kind of hop: a router's where the kind has none.
 function drawn(kind) {
-	const svg = document.createElementNS(SVG, 'svg');
-	for (const [k, v] of Object.entries({ viewBox: '0 0 48 48', fill: 'none', stroke: 'currentColor', 'stroke-width': 2.2,
-		'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' })) svg.setAttribute(k, v);
-	for (const [tag, attrs] of DRAWN[kind] || DRAWN.router) {
-		const el = document.createElementNS(SVG, tag);
-		for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
-		svg.append(el);
-	}
-	return svg;
+	return svg('svg', { viewBox: '0 0 48 48', fill: 'none', stroke: 'currentColor', 'stroke-width': 2.2,
+		'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
+		(DRAWN[kind] || DRAWN.router).map(([tag, attrs]) => svg(tag, attrs)));
 }
 
 // node is what the picture says of a hop: its drawing, its name and what is

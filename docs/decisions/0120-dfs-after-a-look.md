@@ -1,6 +1,6 @@
 # 0120. DFS channels after a look
 
-- Status: Proposed
+- Status: Accepted (built, and refined since by 0328, which makes it one of two ways a radio uses the DFS channels. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-11
 - Proposed by: Griff, on seeing the office AP on DFS channel 132 with no channel rated: "From boot the radio does not hit a DFS channel. It scans, then at some point shortly afterward makes a decision to hit a DFS channel if the coast is clear." And: "I would rather it not borrow an AP that is not itself." Written up by Claude
 - Refines: 0071, 0073, 0116

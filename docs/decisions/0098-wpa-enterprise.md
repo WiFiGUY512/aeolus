@@ -1,6 +1,6 @@
 # 0098. WPA Enterprise, against a RADIUS server
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-10
 - Proposed by: Claude, as the biggest of the features Wi-Fi managers commonly have that Aeolus lacked (Griff, "create features common in these systems")
 - Refines: 0018, 0070, 0086, 0088

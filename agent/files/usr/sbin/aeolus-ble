@@ -57,9 +57,11 @@ import * as fs from 'fs';
 import * as uloop from 'uloop';
 import * as socket from 'socket';
 import { cursor } from 'uci';
-import { openlog, syslog, LOG_PID, LOG_DAEMON, LOG_INFO, LOG_WARNING } from 'log';
+import { openlog, LOG_PID, LOG_DAEMON } from 'log';
+import { log, note, read as slurp, store } from 'aeolus.base';   // what every daemon needs, written once
 import * as esp from 'aeolus.esphome';
 import * as btad from 'aeolus.btad';
+import * as hciscan from 'aeolus.hciscan';   // the way a controller is had to scan (0385)
 
 let port = 6053, name = null, given = null, hci = 'hci0', replay = null, forced = false, wordy = false, dir = '/var/run/aeolus';
 let controllers = '/sys/class/bluetooth';
@@ -115,26 +117,6 @@ const ADDR_WAIT = 45;     // seconds a controller with no address yet is given o
 const NO_ADDRESS = ['00:00:00:00:00:00', '00:02:5B:00:A5:A5'];
 
 openlog('aeolus-ble', LOG_PID, LOG_DAEMON);
-
-function log(fmt, ...args) {
-	syslog(LOG_INFO, fmt, ...args);
-}
-
-function note(fmt, ...args) {
-	syslog(LOG_WARNING, fmt, ...args);
-}
-
-function slurp(path) {
-	let v = fs.readfile(path);
-	return v == null ? null : trim(v);
-}
-
-function store(path, data) {
-	let tmp = path + '.new';
-	if (fs.writefile(tmp, data) == null)
-		return false;
-	return fs.rename(tmp, path);
-}
 
 // after runs fn once, ms from now. ucode's uloop keeps a timer that has gone
 // off until it is cancelled, and with it all its function holds, so one that
@@ -238,6 +220,55 @@ let scan = null, started = 0, asked = 0, own_stops = 0, asked_off = 0, rearm = 0
 // the other way; whether the controller was given an address to ask from;
 // and until when it is taken not to scan actively at all.
 let mode = 'passive', switching = false, gave_address = false, no_active = 0;
+// Whether the controller scans by the commands extended advertising brought
+// (0385), which one that has them takes in place of lescan's: null until it
+// has said.
+let ext = null;
+
+// scans_extended asks the controller, once, whether it has extended
+// advertising; one that does not answer, as while it is down, is asked
+// again at the next start, and scanned the first way meanwhile.
+function scans_extended() {
+	if (ext != null || replay)
+		return ext === true;
+	let p = fs.popen(`hcitool -i ${hci} cmd 0x08 0x0003 2>/dev/null`, 'r');
+	if (p) {
+		ext = hciscan.extended(p.read('all') ?? '');
+		p.close();
+	}
+	if (ext)
+		log('the controller %s has extended advertising: it is scanned that way', hci);
+	return ext === true;
+}
+
+// Whether the controller's radio is one it shares with Thread and Zigbee
+// (0390), as it was at the last start of a scan: said once each way.
+let sharing = null;
+
+// radio_shared asks the AP's firmware, at each start of a scan, whether
+// this controller is the Bluetooth of its Thread and Zigbee radio with one
+// of those on: such a radio is scanned at a low duty. An AP without such a
+// radio has not the call, and its controller is its own.
+function radio_shared() {
+	let reply = null;
+	let p = replay ? null : fs.popen('ubus call iot-radio status 2>/dev/null', 'r');
+	if (p) {
+		try {
+			reply = json(p.read('all') ?? '');
+		} catch (e) {
+		}
+		p.close();
+	}
+	let is = hciscan.shared(reply, hci);
+	if (is !== sharing) {
+		sharing = is;
+		if (is)
+			log('the controller %s is its Thread and Zigbee radio\'s: it listens 30 ms of each 320, and leaves them the rest', hci);
+		else if (wordy)
+			log('the controller %s has its radio to itself', hci);
+	}
+	return is;
+}
 
 // later says whether what a socket said of a send or a read is only that
 // there is nothing for it just now.
@@ -306,6 +337,9 @@ function own_address() {
 // hcitool scans until it is stopped, and writes a line for each
 // advertisement, which nobody reads. Where the controller will not, as
 // while another's scan runs, hcitool ends at once, and it is tried again.
+// A controller with extended advertising refuses hcitool's scan (0385): it
+// is told to scan by the commands it takes, by a shell that stays as
+// hcitool does, and is stopped the same way.
 function start_scan() {
 	if (replay || !on || scan)
 		return;
@@ -315,7 +349,9 @@ function start_scan() {
 	let active = wants_active() && started >= no_active;
 	mode = active ? 'active' : 'passive';
 	let mine = null;
-	mine = scan = uloop.process('/bin/sh', ['-c', `echo $$ > '${SCAN_PID}'; exec hcitool -i ${hci} lescan ${active ? '--privacy' : '--passive'} --duplicates >/dev/null 2>&1`],
+	let how = scans_extended() ? hciscan.script(hci, active, SCAN_PID, radio_shared())
+		: `echo $$ > '${SCAN_PID}'; exec hcitool -i ${hci} lescan ${active ? '--privacy' : '--passive'} --duplicates >/dev/null 2>&1`;
+	mine = scan = uloop.process('/bin/sh', ['-c', how],
 		{ PATH: getenv('PATH') ?? '/usr/sbin:/usr/bin:/sbin:/bin' }, (code) => {
 		if (scan != mine)
 			return;
@@ -488,11 +524,11 @@ function running(file, what) {
 
 // told passes on what the controller is told, as hcidump wrote it with its
 // H4 byte first ("01 0C 20 ..."): of that, only to scan or to stop (LE Set
-// Scan Enable), and whether each device is to be told once. It says
-// whether the daemon is still there to be told.
+// Scan Enable, or the extended one, 0385), and whether each device is to
+// be told once. It says whether the daemon is still there to be told.
 function told(pipe, text) {
-	let m = match(text, /^01 0C 20 02 (0[01]) (0[01])/);
-	return !m || pipe.send({ scan: m[1] == '01', once: m[2] == '01' });
+	let m = hciscan.told(text);
+	return !m || pipe.send(m);
 }
 
 // read_hcidump reads hcidump's raw lines: ">" a packet from the controller,
@@ -562,6 +598,8 @@ const DUMPERS = [
 		replay: (f) => `head -c ${esp.BTSNOOP_HEAD} '${f}'; while tail -c +${esp.BTSNOOP_HEAD + 1} '${f}' && sleep 1; do :; done` },
 ];
 
+// dumper_of is the tool that reads what the controller hears: the one a
+// replayed file calls for, else the first of DUMPERS installed, or null.
 function dumper_of() {
 	if (replay)
 		return DUMPERS[esp.btsnoop_stream(fs.readfile(replay, esp.BTSNOOP_HEAD)) ? 1 : 0];
@@ -663,6 +701,7 @@ function reader_failed(why) {
 	}
 }
 
+// start_reader starts reading what the controller hears, where the lending is on and nothing reads already.
 function start_reader() {
 	if (!on || reader || stopping)
 		return;
@@ -675,6 +714,7 @@ function start_reader() {
 		if (h != hci) {
 			log('the controller is %s now, not %s', h, hci);
 			hci = h;
+			ext = null;
 			who = whoami();
 			// hcitool scans by the number it was given.
 			end_scan(true);
@@ -795,7 +835,7 @@ function shut(why) {
 	// A scan left running with no hcitool to stop it is told to stop;
 	// another's is left to them.
 	if (!replay && !scan && !theirs && time() - last_advert <= 3)
-		system(`hcitool -i ${hci} cmd 0x08 0x000c 00 00 >/dev/null 2>&1`);
+		system(`${hciscan.stop(hci, ext === true)} >/dev/null 2>&1`);
 	end_scan(theirs != 0);
 	scan = null;
 	reader?.kill();
@@ -811,7 +851,8 @@ function shut(why) {
 	table = {};
 	fs.unlink(SAID);
 	fs.unlink(DEVICES);
-	log('no longer lent: %s', why);
+	// Stopped, as at each update of the agent, the radio is still lent.
+	log(why ? `no longer lent: ${why}` : 'stopping: its scan is ended, and starts again with the daemon');
 }
 
 // wanted says whether Aeolus has the radio lent.
@@ -858,7 +899,7 @@ function look_after(t) {
 function tick() {
 	let t = time();
 	if (stopping) {
-		shut('the daemon is stopping');
+		shut(null);
 		return uloop.end();
 	}
 	if (t - looked >= LOOK) {
@@ -949,6 +990,7 @@ function tick() {
 	after(1000, tick);
 }
 
+// main runs the lending of the Bluetooth radio until it is asked to stop.
 function main() {
 	signal('SIGTERM', () => { stopping = true; });
 	signal('SIGINT', () => { stopping = true; });

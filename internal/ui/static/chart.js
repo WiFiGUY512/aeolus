@@ -16,7 +16,7 @@ const CSS = '/ui/vendor/plotly/plotly.css';
 let loading = null;
 
 // plotly loads the library, once, and answers it.
-export function plotly() {
+function plotly() {
 	if (window.Plotly) return Promise.resolve(window.Plotly);
 	loading ??= new Promise((resolve, reject) => {
 		if (!document.querySelector(`link[href="${CSS}"]`)) document.head.append(h('link', { rel: 'stylesheet', href: CSS }));
@@ -55,7 +55,7 @@ export const bandColour = (band) => series({ '2g': 1, '5g': 2, '6g': 3 }[band]);
 // each, and the last few hours from a pulldown (0294), for a closer look at
 // when something happened.
 export const SPANS = [[24, 'A day'], [168, 'A week'], [720, '30 days'], [8760, 'A year']];
-export const HOURS = [[1, 'An hour'], [3, '3 hours'], [6, '6 hours'], [12, '12 hours']];
+const HOURS = [[1, 'An hour'], [3, '3 hours'], [6, '6 hours'], [12, '12 hours']];
 export const spanName = (hours, spans = SPANS) => [...HOURS, ...spans].find(([t]) => t === hours)?.[1].toLowerCase() || `${hours} hours`;
 
 // spanPicker is the choice of span: the last few hours from a pulldown, then
@@ -70,6 +70,14 @@ export function spanPicker(hours, pick, spans = SPANS) {
 			type: 'button', class: hours === t ? 'on' : '', 'aria-pressed': hours === t, onclick: () => pick(t),
 		}, name)));
 }
+
+// The span each kind of chart was last drawn over, while the UI is open
+// (0363): a span picked for a chart is the one that kind of chart is drawn
+// over wherever it is shown next, for any folder, AP or client. Before
+// one is picked it is the first the chart names.
+const picked = new Map();
+export const spanOf = (kind, first) => picked.get(kind) ?? first;
+export const keepSpan = (kind, hours) => picked.set(kind, hours);
 
 // HOW is how a chart is handled, for a panel's title to say on hover.
 export const HOW = 'Hover for the numbers at a time; drag over the chart to zoom in, double-click to put it back; a click on a name in its key hides or shows it.';
@@ -99,11 +107,14 @@ const DROPPED = ['select2d', 'lasso2d', 'toggleSpikelines', 'hoverClosestCartesi
 // the page, and fits its width as the page lays it out. key names it for
 // what is kept over a redraw, span for its zoom; name is what a picture of
 // it is saved as; label says it for a screen reader.
-export function chart({ key, span, name, label, height, traces, layout }) {
+// onClick is told the points under a click, one a series, where the chart
+// opens something from them (0409); clickable says of the points under the
+// pointer whether a click there would, so the pointer shows it.
+export function chart({ key, span, name, label, height, traces, layout, onClick, clickable }) {
 	const box = h('div', { class: 'plot', role: 'img', 'aria-label': label, style: { height: `${height}px` } });
 	const kept = hidden.get(key);
 	for (const t of traces) if (kept?.has(t.name)) t.visible = 'legendonly';
-	boxes.set(box, { key, zoom: `${key}@${span}`, name, height, traces, layout, state: 'waiting' });
+	boxes.set(box, { key, zoom: `${key}@${span}`, name, height, traces, layout, onClick, clickable, state: 'waiting' });
 	watcher ??= new ResizeObserver(seen);
 	watcher.observe(box);
 	return box;
@@ -154,6 +165,14 @@ async function draw(box, b) {
 	if (zoomed.has(b.zoom)) await P.relayout(box, zoomed.get(b.zoom));
 	box.on('plotly_relayout', (ev) => keepZoom(b.zoom, ev));
 	box.on('plotly_restyle', () => hidden.set(b.key, new Set(box.data.filter((t) => t.visible === 'legendonly').map((t) => t.name))));
+	if (b.onClick) {
+		// The pointer over the plot is Plotly's drag layer's: a hand where a
+		// click opens something, its own otherwise.
+		const hand = (on) => box.querySelectorAll('.nsewdrag').forEach((d) => { d.style.cursor = on ? 'pointer' : ''; });
+		box.on('plotly_click', (ev) => ev.points?.length && b.onClick(ev.points));
+		box.on('plotly_hover', (ev) => hand(b.clickable ? b.clickable(ev.points || []) : true));
+		box.on('plotly_unhover', () => hand(false));
+	}
 	b.state = 'drawn';
 	// Taken off the page while it was being drawn: let go now.
 	if (!box.isConnected) seen([{ target: box }]);

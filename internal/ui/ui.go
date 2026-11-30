@@ -158,6 +158,7 @@ func preload(page []byte, modules []string) []byte {
 	return append(append(append([]byte{}, page[:i]...), links.Bytes()...), page[i:]...)
 }
 
+// wantsHTML says a request accepts HTML, as a browser asking for a page does.
 func wantsHTML(r *http.Request) bool {
 	return strings.Contains(r.Header.Get("Accept"), "text/html")
 }

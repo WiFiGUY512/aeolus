@@ -41,10 +41,12 @@ func TestInitStartsWhatCanStart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	daemons := []string{"aeolus-agent", "aeolus-prober", "aeolus-rrm", "aeolus-journey", "aeolus-steer", "aeolus-live", "aeolus-ble"}
+	daemons := []string{"aeolus-agent", "aeolus-prober", "aeolus-rrm", "aeolus-journey", "aeolus-steer", "aeolus-live", "aeolus-ble", "aeolus-wired"}
+	lastRoot := "" // where the last run had its files, as the script names them
 	run := func(missing ...string) (string, error) {
 		root := t.TempDir()
 		r := filepath.ToSlash(root)
+		lastRoot = r
 		s := strings.NewReplacer("/usr/lib/ucode/", r+"/usr/lib/ucode/", "/usr/sbin/", r+"/usr/sbin/",
 			"/usr/libexec/", r+"/usr/libexec/", "/sbin/logread", r+"/sbin/logread", "/usr/bin/hci", r+"/usr/bin/hci").Replace(string(script))
 		bin := filepath.Join(root, "bin")
@@ -55,7 +57,7 @@ func TestInitStartsWhatCanStart(t *testing.T) {
 		}
 		files := map[string]string{
 			root + "/aeolus":       s,
-			root + "/run.sh":       "procd_open_instance() { echo \"open ${1:-agent}\" >>$ROOT/calls; }\nprocd_set_param() { :; }\nprocd_close_instance() { :; }\n. \"$1\"\nstart_service\nwait\n",
+			root + "/run.sh":       "procd_open_instance() { echo \"open ${1:-agent}\" >>$ROOT/calls; }\nprocd_set_param() { echo \"  $*\" >>$ROOT/calls; }\nprocd_close_instance() { echo close >>$ROOT/calls; }\n. \"$1\"\nstart_service\nwait\n",
 			root + "/sbin/logread": "#!/bin/sh\n",
 			bin + "/ucode":         fakeInitUcode,
 			bin + "/uci":           fakeUci,
@@ -114,5 +116,15 @@ func TestInitStartsWhatCanStart(t *testing.T) {
 	}
 	if strings.Contains(c, "compile") || strings.Contains(c, "setsid") {
 		t.Errorf("with every module, compiled first or started the boot run:\n%s", c)
+	}
+	// Each is started the one way (instance): by its command, started again
+	// when it stops, its stderr logged. The agent's own has no name; its
+	// key agent is the agent, asked for keys.
+	for name, command := range map[string]string{"agent": "aeolus-agent", "keys": "aeolus-agent keys", "prober": "aeolus-prober",
+		"rrm": "aeolus-rrm", "journey": "aeolus-journey", "steer": "aeolus-steer", "live": "aeolus-live", "wired": "aeolus-wired"} {
+		want := "open " + name + "\n  command /usr/sbin/" + command + "\n  respawn 3600 5 0\n  stderr 1\nclose\n"
+		if got := strings.ReplaceAll(c, lastRoot, ""); !strings.Contains(got, want) {
+			t.Errorf("%s is not started as\n%sin:\n%s", name, want, got)
+		}
 	}
 }

@@ -6,11 +6,9 @@
 
 import { h } from '../dom.js';
 import { get } from '../api.js';
-import { ago, bandName } from '../format.js';
+import { ago, bandName, plural } from '../format.js';
 import { clientLink } from './journey.js';
 import { called } from '../names.js';
-
-const many = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 // A kind's count, as a chip where it is worth a look.
 const kindChip = (k) => h('span', { class: k.trouble ? 'chip warn' : 'chip', title: k.words }, `${k.count} ${short(k)}`);
@@ -28,6 +26,8 @@ const short = (k) => SHORT[k.kind] || k.words;
 // another and how soon, already joining another, or not back within the ten
 // minutes looked at (yet, where those are not over).
 const secs = (n) => (n < 90 ? `${n} s` : `${Math.round(n / 60)} min`);
+// then says what a client that left did next: back here or on another AP,
+// and how soon, or not back yet.
 function then(l) {
 	const n = l.next;
 	if (!n) return Date.now() - new Date(l.at).getTime() > 600000 ? 'not back in 10 min' : 'not back yet';
@@ -63,7 +63,7 @@ export async function leavingPanel(params, open = false) {
 		h('td', { class: 'sub nowrap' }, then(l)));
 	return h('details', { class: 'panel logpanel', open },
 		h('summary', null, h('h2', null, one ? 'Left' : 'Why clients left', h('span', { class: 'note' },
-			[many(v.total, 'leaving'), v.trouble > 0 && `${v.trouble} worth a look`, (v.dropping || []).length > 0 && `${many(v.dropping.length, 'client')} dropping`].filter(Boolean).join(' · ')))),
+			[plural(v.total, 'leaving'), v.trouble > 0 && `${v.trouble} worth a look`, (v.dropping || []).length > 0 && `${plural(v.dropping.length, 'client')} dropping`].filter(Boolean).join(' · ')))),
 		h('p', { class: 'sub pad' }, `Over the last ${v.hours} h, a band at a time, by who sent each off and why, as the AP heard it: the client saying so, the AP sending it off, Aeolus letting it go, or no word at all. Marked are the kinds worth a look: not the client’s choice nor Aeolus’s.${v.more ? ' There were more than are read: these are the latest.' : ''}`),
 		dropping,
 		lines,

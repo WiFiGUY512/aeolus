@@ -134,21 +134,16 @@ func (s *Store) Recordings(since time.Time, aps []hierarchy.NodeID, limit int) (
 	rows, err := s.db.Query(`SELECT r.id, r.ap, r.at, r.why, r.said, r.from_at, r.until_at,
 		(SELECT COUNT(*) FROM recording_points p WHERE p.recording = r.id)
 		FROM recordings r WHERE r.at >= ? AND r.ap IN (SELECT value FROM json_each(?)) ORDER BY r.at DESC LIMIT ?`, stamp(since), string(ids), limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []Recording{}
-	for rows.Next() {
+	return collect(rows, err, func(rows *sql.Rows) (Recording, error) {
 		r, err := scanRecording(rows)
 		if err != nil {
-			return nil, err
+			return r, err
 		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
+		return r, nil
+	})
 }
 
+// scanRecording reads one recording from a row of its eight columns.
 func scanRecording(row interface{ Scan(...any) error }) (Recording, error) {
 	var r Recording
 	var ap, at, from, until string
@@ -195,9 +190,5 @@ func (s *Store) PruneRecordings(before time.Time) (int64, error) {
 	if _, err := s.db.Exec(`DELETE FROM recording_points WHERE recording IN (SELECT id FROM recordings WHERE at < ?)`, stamp(before)); err != nil {
 		return 0, err
 	}
-	res, err := s.db.Exec(`DELETE FROM recordings WHERE at < ?`, stamp(before))
-	if err != nil {
-		return 0, err
-	}
-	return res.RowsAffected()
+	return s.forgetOne(before, agedRecordings)
 }

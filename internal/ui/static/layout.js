@@ -64,6 +64,7 @@ export function treeAside(ctx, tree, selected, status, keep = '') {
 const HIDDEN = 'aeolus.tree.hiddenAPs';
 let hidden = null;
 
+// hiddenFolders is the folders folded shut in the tree, as the browser kept them.
 function hiddenFolders() {
 	if (!hidden)
 		try {
@@ -74,6 +75,7 @@ function hiddenFolders() {
 	return hidden;
 }
 
+// keepHidden remembers them in the browser.
 function keepHidden() {
 	try {
 		localStorage.setItem(HIDDEN, JSON.stringify([...hiddenFolders()]));
@@ -219,7 +221,7 @@ export function tabBar(base, tabs, current, sub, end) {
 
 // SUBTABS are the page tabs with parts of their own; moving to another node
 // keeps the choice of those too.
-export const SUBTABS = new Set(['radios', 'wired', 'clients', 'problems', 'activity']);
+const SUBTABS = new Set(['radios', 'wired', 'clients', 'problems', 'activity']);
 
 // keepPath is the part of a node's address that moving to another node
 // keeps: its tab, and the tab's part.
@@ -279,7 +281,7 @@ export function bandOf(present, all) {
 
 // bandPicker chooses the band among those present, as buttons in a row,
 // and draws the page again: null where there is nothing to choose.
-export function bandPicker(present, all, redraw) {
+function bandPicker(present, all, redraw) {
 	const now = bandOf(present, all);
 	const choices = [...BAND_CHOICES.filter(([b]) => present.includes(b)), ...(all ? [['all', 'All bands']] : [])];
 	if (choices.length < 2) return null;

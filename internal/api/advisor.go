@@ -45,6 +45,10 @@ type advisorSettings struct {
 	advisor.Settings
 }
 
+// advisorSettings resolves a folder's advisor settings at node (0212). Unset,
+// it reviews every 24 hours, with the model named here, may search the web,
+// and may spend 2 dollars a review. KeySet says a key is set; Key is the key
+// opened, where it can be.
 func (s *Server) advisorSettings(state *change.State, node hierarchy.NodeID) advisorSettings {
 	out := advisorSettings{Every: 24, Settings: advisor.Settings{Scope: string(node), Model: "claude-opus-5-5", Web: true, Budget: 2}}
 	t := state.Org.Locations
@@ -148,28 +152,23 @@ func (s *Server) Advise(ctx context.Context, every time.Duration) {
 			slog.Warn("advisor: cannot give the Org its reviews from before", "err", err)
 		}
 	}
-	t := time.NewTicker(every)
-	defer t.Stop()
-	for {
-		if state := s.log.Snapshot(); state != nil {
-			for _, node := range advisorScopes(state) {
-				runs, err := s.conds.AdviceRuns(string(node), 1)
-				var last *conditions.AdviceRun
-				if err == nil && len(runs) > 0 {
-					last = &runs[0]
-				}
-				if err == nil && reviewDue(s.advisorSettings(state, node), last, time.Now()) {
-					s.review(ctx, node, "schedule", "")
-					break // one at a time: the next, at a later look
-				}
+	nowAndEvery(ctx, every, func() {
+		state := s.log.Snapshot()
+		if state == nil {
+			return
+		}
+		for _, node := range advisorScopes(state) {
+			runs, err := s.conds.AdviceRuns(string(node), 1)
+			var last *conditions.AdviceRun
+			if err == nil && len(runs) > 0 {
+				last = &runs[0]
+			}
+			if err == nil && reviewDue(s.advisorSettings(state, node), last, time.Now()) {
+				s.review(ctx, node, "schedule", "")
+				return // one at a time: the next, at a later look
 			}
 		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-		}
-	}
+	})
 }
 
 // advisorSaid is one folder's advisor, as the page lists it (0212).

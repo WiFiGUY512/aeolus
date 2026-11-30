@@ -197,6 +197,7 @@ func Review(ctx context.Context, set Settings, srv *mcp.Server, store Store, why
 	}
 }
 
+// withSpend is a run with what it has spent so far written in.
 func withSpend(run conditions.AdviceRun, sp spend) conditions.AdviceRun {
 	run.Requests, run.Input, run.Output, run.CacheRead, run.CacheWrite, run.Searches, run.Cost =
 		sp.requests, sp.input, sp.output, sp.read, sp.write, sp.searches, sp.cost
@@ -361,6 +362,7 @@ func resolve(store Store, scope string, run int64, input []byte) (string, bool) 
 	return fmt.Sprintf("resolved, finding %d", id), false
 }
 
+// oneOf says whether s is one of list.
 func oneOf(s string, list ...string) bool {
 	for _, x := range list {
 		if s == x {

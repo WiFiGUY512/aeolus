@@ -35,20 +35,7 @@ func (s *Store) NameBluetooth(mac, name, by string) error {
 
 // BluetoothNames is the names people gave Bluetooth devices, by MAC.
 func (s *Store) BluetoothNames() (map[string]string, error) {
-	rows, err := s.db.Query(`SELECT mac, name FROM ble_names`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[string]string{}
-	for rows.Next() {
-		var mac, name string
-		if err := rows.Scan(&mac, &name); err != nil {
-			return nil, err
-		}
-		out[mac] = name
-	}
-	return out, rows.Err()
+	return pairs(s.db.Query(`SELECT mac, name FROM ble_names`))
 }
 
 // BLENamed is a device a person named, and when and where it was last
@@ -64,22 +51,16 @@ type BLENamed struct {
 // it was last heard.
 func (s *Store) BluetoothNamed() ([]BLENamed, error) {
 	rows, err := s.db.Query(`SELECT n.mac, n.name, d.last_at, d.last_ap FROM ble_names n LEFT JOIN ble_devices d ON d.mac = n.mac ORDER BY n.mac`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []BLENamed
-	for rows.Next() {
+	return orNil(collect(rows, err, func(rows *sql.Rows) (BLENamed, error) {
 		var n BLENamed
 		var last sql.NullInt64
 		var ap sql.NullString
 		if err := rows.Scan(&n.MAC, &n.Name, &last, &ap); err != nil {
-			return nil, err
+			return n, err
 		}
 		if last.Valid {
 			n.Heard, n.LastAt, n.LastAP = true, time.Unix(last.Int64, 0).UTC(), hierarchy.NodeID(ap.String)
 		}
-		out = append(out, n)
-	}
-	return out, rows.Err()
+		return n, nil
+	}))
 }

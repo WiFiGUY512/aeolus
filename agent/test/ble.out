@@ -11,6 +11,13 @@ read back: [ 300, 2 ]
 46 bytes
 AA:BB:CC:00:00:01 type 1 kind 3 rssi -73 data 31 bytes: 1e ff 06 00 01 09 20 22 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f 10 11 12 13 14 15 16 17
 AA:BB:CC:00:00:02 type 0 kind 0 rssi -40 data: 02 01 06 03 02 af fe 06 09 4e 30 35 4c 38
+== extended reports, as a controller with extended advertising sends them (0385)
+AA:BB:CC:00:00:01 type 1 kind 3 rssi -45 data 31 bytes: 1e ff 06 00 01 09 20 22 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f 10 11 12 13 14 15 16 17
+AA:BB:CC:00:00:02 type 0 kind 0 rssi -88 data 7 bytes: 02 01 06 03 02 af fe
+AA:BB:CC:00:00:02 type 0 kind 4 rssi -87 data 6 bytes: 05 09 4e 30 35 4c
+AA:BB:CC:00:00:03 type 1 kind 5 rssi -60 data: 07 09 54 68 69 6e 67 31
+anonymous: 0; cut: 0; longer than it is: 0; more follows: 0; no signal: 0; no such kind: 0; short: 0; 
+63 bytes of data: 0
 == what is no advertisement is none
 0 from a command's answer; 0 from one cut short; 0 from one that says it is longer than it is; 0 from nothing
 == messages off a connection

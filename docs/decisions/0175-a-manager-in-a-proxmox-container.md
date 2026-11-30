@@ -1,6 +1,6 @@
 # 0175. A manager in a Proxmox container
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-18
 - Proposed by: Griff: "build the Proxmox VE helper script (Debian LXC that runs the installer)", the second part 0170 left open. Written up by Claude
 - Refines: 0170

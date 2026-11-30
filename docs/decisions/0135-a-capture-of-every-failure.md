@@ -1,6 +1,6 @@
 # 0135. A capture of every failure
 
-- Status: Proposed
+- Status: Accepted (built. How a radio's frames are taken was replaced by 0146 and 0163; the rest stands, as 0146 says. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-11
 - Proposed by: Griff. Every failure should have a pcap, from the radio's ring buffer, linked right beside the client's failure and downloadable for Wireshark; the last 10 kept, so that a client with a bad PSK cannot fill the system. Written up by Claude
 - Refines: 0118, 0133

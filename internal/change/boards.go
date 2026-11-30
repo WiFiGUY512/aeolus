@@ -68,6 +68,7 @@ func currentBoards(op Op) Op {
 	return op
 }
 
+// hasPath says a path is among those given.
 func hasPath(m map[hierarchy.Path]json.RawMessage, p hierarchy.Path) bool {
 	_, ok := m[p]
 	return ok

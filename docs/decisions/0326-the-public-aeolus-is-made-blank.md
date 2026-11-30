@@ -1,6 +1,6 @@
 # 0326. The public Aeolus is made blank, by a tool
 
-- Status: Proposed. Griff's answers, 2026-11-05: license AGPL-3.0; the account WiFiGUY512; "One fresh commit, decisions kept"; and "remove all records of existing clients, the new aeolus for anyone will start fresh and the folders as well, example and ssids should be generacised or removed altogether". Publishing stays his to say.
+- Status: Accepted. Griff's answers, 2026-11-05: license AGPL-3.0; the account WiFiGUY512; "One fresh commit, decisions kept"; and "remove all records of existing clients, the new aeolus for anyone will start fresh and the folders as well, example and ssids should be generacised or removed altogether". Publishing stays his to say: it was first published on 2026-11-12.
 - Date: 2026-11-05
 - Proposed by: Griff, through the main session: "lets let the distro handle those questions". Written up by Claude, in the distro session (0316)
 - Refines: 0162 (releases come from Clio), 0316 (the Aeolus distro), 0323 (suggest a feature)
@@ -69,12 +69,31 @@
   2. Make `WiFiGUY512/aeolus` at GitHub, public, and push the commit to `main`.
   3. Attach the release files (0316) to a release there. 0323's requests from the field can then go in as its issues.
 
+### Each later publish: one command
+
+Griff, 2026-11-12, to "Build a one-command publish for the next release?": "Yes, build it". The first publish (v0.322.0, 2026-11-12) was done by hand, a step at a time; `cmd/publish/publish.sh` does the same steps, and checks each.
+
+- **`bash cmd/publish/publish.sh <tag>` makes a release ready and checks it,** and pushes nothing:
+  1. **The tag** must be the lab's, a release (`vX.Y.Z`) on Clio's main, and newer than the last one published.
+  2. **The export:** it clones the public repository and makes the tag blank in the clone, in place of its tree (`-onto`). A file the tag has not is gone from it, and each file's mode is the tag's. It commits that over the public main as "Aeolus <tag>", by WiFiGUY512's address, so the public history is a commit a publish, and tags it.
+  3. **The notes,** from `cmd/publish/notes.md`: install, upgrade, the files and the licence, with what main took since the last release published. Each pull request is listed by its title, through the rules as the tree's text is, and a decision a title names links to its record at the tag.
+  4. **The lab's CI runs on the export** at talos, as the branch `publish-preview-<tag>`, with the workflow and the two files its lint reads that the export leaves out. The branch is deleted after. A test the rules broke fails here, as run 526 did.
+  5. **The release files** are built from the public clone at the tag, with its own `deploy/release.sh`, on Linux: in WSL, from Windows.
+  6. **The checks:** the files match SHA256SUMS and each says the public commit and tag. Every file in each, the binaries among them, and the notes are scanned for the deny list and for the paths of the hosts that built them (`-scan`).
+- **`--push` publishes it,** on Griff's word:
+  - the commit and the tag go to the public main together (`--atomic`), never by force;
+  - the release is made with the files and the notes;
+  - then the files are fetched back signed out and checked against SHA256SUMS.
+  - Run again after a stop part way, it passes over what is done.
+- **Nothing is public until every check passes,** and what it made stays in its directory to read: the clone, the files, the notes and the tool's report.
+
 ## Consequences
 
 - **A new name of the lab's needs a rule before the next publish.** The deny list catches a known name coming back, not a new one. So each publish starts with the report and a sweep for new names.
 - **The public tree has no CI of its own.** The lab's runs on talos (Forgejo). A GitHub workflow for the public repository, on GitHub's runners, with ucode built as CI builds it, is later work.
 - **A manager built from the public tree updates from it:** its updater fetches tags from the origin it was built from (0183, 0316).
-- **Later publishes are a new export, committed over the public tree whole,** so its history is one commit per publish. `-commit` makes the first. Committing over an existing checkout is later work.
+- **Later publishes are a new export, committed over the public tree whole,** so its history is one commit per publish. `-commit` makes the first; `-onto` with `-commit` each after, through `publish.sh`.
+- **Each publish's changes are main's since the last one published,** by the public tag's name in the lab. The first, v0.322.0, was made from main a merge later than the lab's tag of that name, so the next publish lists that merge again.
 
 ## Checked
 
@@ -86,3 +105,11 @@
   - The first run (470) failed three agent tests. Their inputs were remapped, but their expected outputs held the same MACs as frames in hex, link-local IPv6 addresses, a radio's middle four bytes and a filter's number. The tool remaps those forms now.
   - The second (473) failed one: an address in a byte list longer than a MAC, which the tool had cut in MAC-sized pieces, and the ICMPv6 checksum above. The tool reads such a list whole now.
   - The third (474) passed: every test, the agent's five among them.
+- **`publish.sh`, 2026-11-12,** against a bare copy of the public repository, with a lab tag made for the test (`v9.9.9`, never pushed, deleted after) and `echo` in place of gh:
+  - the export was committed over v0.322.0 as one commit, by WiFiGUY512's address, with the 20 files marked to run still marked;
+  - the notes listed main's changes since v0.322.0, each decision linked;
+  - CI's first run on it (529) failed on this change's own lint line, which parsed `publish.sh` where the export has none, and the second (530) passed;
+  - the release files were built in WSL, matched SHA256SUMS, said the public commit, and passed the scan, 28 files with the binaries;
+  - `--push` went over the copy's main as a fast-forward with the tag, and a second `--push` passed over what was done;
+  - it refused a tag published already, one not a release, one the lab has not, and one not on Clio's main.
+  - The release at GitHub and the signed-out check run first on the next real publish.

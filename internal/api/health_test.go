@@ -21,7 +21,8 @@ func TestAPHealthAndHistory(t *testing.T) {
 	}
 	health := func(cpu int, free int64) map[string]any {
 		return map[string]any{"cpu": cpu, "cores": 4, "load": []float64{0.3, 0.2, 0.1}, "mem_total": 1000000, "mem_available": free,
-			"storage_total": 300000, "storage_free": 290000, "temp": 52.1, "procs": 135, "conntrack": 18, "conntrack_max": 65536}
+			"storage_total": 300000, "storage_free": 290000, "temp": 52.1, "procs": 135, "conntrack": 18, "conntrack_max": 65536,
+			"core_max": map[string]any{"core": 2, "busy": 97, "softirq": 91}}
 	}
 	post := func(uptime int, r []any, h map[string]any) int {
 		code, _, _ := f.apDo("POST", "/v1/ap/state", token, map[string]any{"version": version, "uptime": uptime, "radios": r, "health": h}, nil)
@@ -60,10 +61,14 @@ func TestAPHealthAndHistory(t *testing.T) {
 	if now["uptime"] != float64(30) || now["health"].(map[string]any)["cores"] != float64(4) || now["health"].(map[string]any)["procs"] != float64(135) {
 		t.Fatalf("now = %v", now)
 	}
+	// The busiest of its cores (0405), as it said it.
+	if c, _ := now["health"].(map[string]any)["core_max"].(map[string]any); c["core"] != float64(2) || c["busy"] != float64(97) || c["softirq"] != float64(91) {
+		t.Fatalf("its busiest core = %v", c)
+	}
 
-	_, tl := f.do("GET", "/v1/aps/"+ap+"/timeline", "griff", nil)
+	_, tl := f.do("GET", "/v1/aps/"+ap+"/activity?limit=200", "griff", nil)
 	var said []string
-	for _, e := range tl["events"].([]any) {
+	for _, e := range tl["lines"].([]any) {
 		m := e.(map[string]any)
 		said = append(said, m["kind"].(string)+": "+m["text"].(string))
 	}
@@ -82,7 +87,7 @@ func TestAPHealthAndHistory(t *testing.T) {
 	if code, _ := f.do("GET", "/v1/aps/no-such-ap/health", "griff", nil); code != 404 {
 		t.Fatalf("no such AP: %d", code)
 	}
-	if code, _ := f.do("GET", "/v1/aps/"+ap+"/timeline?hours=0", "griff", nil); code != 400 {
+	if code, _ := f.do("GET", "/v1/aps/"+ap+"/health?hours=0", "griff", nil); code != 400 {
 		t.Fatalf("0 hours: %d", code)
 	}
 }

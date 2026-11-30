@@ -1,6 +1,6 @@
 # 0126. The scan radio in an AP's health
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-11
 - Proposed by: Claude, after a night in which the lab C-360's scan radio went deaf nine times and nothing in Aeolus said so
 - Refines: 0081, 0116, 0119, 0121

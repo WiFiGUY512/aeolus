@@ -1,6 +1,6 @@
 # 0167. No rebind after a test on DFS
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-15
 - Proposed by: Griff, on the scan radio being bound again after client tests: "we have to eliminate that problem", "going deaf, aka rebinding". Written up by Claude
 - Refines: 0121, 0126

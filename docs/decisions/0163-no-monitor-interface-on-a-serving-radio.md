@@ -1,6 +1,6 @@
 # 0163. No monitor interface on a radio that serves
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-15
 - Proposed by: Griff, choosing "leave the AP alone and fix the cause" ("do 1") over flashing the C-360 with a diagnostic Ethernet driver. Written up by Claude
 - Refines: 0135, 0146

@@ -8,36 +8,82 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 )
 
+// Dest is a place alerts are sent to: a webhook, an ntfy topic, addresses
+// for mail, or any of them together.
+type Dest struct {
+	Webhook string
+	Ntfy    string
+	Email   []string
+}
+
+// any says whether there is anywhere to send to.
+func (d Dest) any() bool { return d.Webhook != "" || d.Ntfy != "" || len(d.Email) > 0 }
+
+// GroupDest is where the alerts of one group go (0369): a place of their
+// own, or, off, nowhere.
+type GroupDest struct {
+	Dest
+	Off bool
+}
+
 // Target is where one AP's alerts go (0101), as its folders' notify.*
-// fields say: a webhook, an ntfy topic, or both; the least severe alert
-// sent; whether an alert's end is sent too; and whether the AP is in
-// maintenance (0218), when no alert is sent.
+// fields say: a webhook, an ntfy topic, addresses for mail, or any of them;
+// the least severe alert sent; whether an alert's end is sent too; and
+// whether the AP is in maintenance (0218), when no alert is sent. And by
+// kind (0369): the kinds it sends none of, and the groups of alerts that go
+// to a place of their own, or nowhere.
 type Target struct {
 	Webhook     string
 	Ntfy        string
+	Email       []string
+	Mail        Mail   // the server its mail goes through
 	Least       string // critical, warning or info; critical unless set
 	Resolved    bool
 	Maintenance bool
+	Mute        map[string]bool      // kinds of alert not sent
+	Groups      map[string]GroupDest // by group: its own place, or off
 }
 
-// Wants says whether the target takes an alert of the severity now: not
-// while its AP is in maintenance. One still there when it ends is sent then.
-func (t Target) Wants(severity string) bool {
-	return !t.Maintenance && t.reaches(severity)
+// dest is where the target sends an alert: nowhere, where its kind is
+// muted or its group is off; its group's own place, where that has one; and
+// otherwise the target's.
+func (t Target) dest(a Alert) Dest {
+	if t.Mute[a.Kind] {
+		return Dest{}
+	}
+	if g, ok := t.Groups[GroupOf(a.Kind)]; ok {
+		if g.Off {
+			return Dest{}
+		}
+		if g.any() {
+			return g.Dest
+		}
+	}
+	return Dest{Webhook: t.Webhook, Ntfy: t.Ntfy, Email: t.Email}
 }
 
-// reaches says whether the target takes alerts of the severity at all: an
-// alert sent before its AP went into maintenance is said to end, in
-// maintenance or not, so whoever had it is not left waiting.
-func (t Target) reaches(severity string) bool {
+// Takes says whether the target takes an alert now: not while its AP is in
+// maintenance, and not one a person acknowledged (0369). One still there
+// when the maintenance ends is sent then, unless it stands on what happened
+// while the maintenance was on and nothing since (0398): that one says so,
+// and is sent when more of it happens.
+func (t Target) Takes(a Alert) bool {
+	return !t.Maintenance && a.Maintenance == "" && a.Acknowledged == nil && t.reaches(a)
+}
+
+// reaches says whether the target takes such an alert at all: one sent
+// before its AP went into maintenance, or before it was acknowledged, is
+// said to end all the same, so whoever had it is not left waiting.
+func (t Target) reaches(a Alert) bool {
 	least := t.Least
 	if least == "" {
 		least = Critical
 	}
-	return (t.Webhook != "" || t.Ntfy != "") && rank[severity] <= rank[least]
+	return t.dest(a).any() && rank[a.Severity] <= rank[least]
 }
 
 // Event is one message the notifier sends: an alert that began, or ended.
@@ -74,6 +120,7 @@ type Notifier struct {
 // episode is when an alert sent said it began, and until when that is kept.
 type episode struct{ since, until time.Time }
 
+// NewNotifier is a Notifier that has sent nothing yet.
 func NewNotifier() *Notifier {
 	return &Notifier{first: map[string]time.Time{}, sent: map[string]Alert{}, quiet: map[string]time.Time{}, told: map[string]episode{}}
 }
@@ -85,6 +132,7 @@ func (n *Notifier) sameEpisode(k string, a Alert) bool {
 	return ok && a.Since != nil && a.Since.Equal(e.since)
 }
 
+// eventKey is what makes two alerts the same one: its AP and its key.
 func eventKey(a Alert) string { return string(a.AP) + "|" + a.Key }
 
 // Step takes the alerts now, and each AP's target, and returns what to send.
@@ -97,7 +145,7 @@ func (n *Notifier) Step(now time.Time, current []Alert, target func(Alert) Targe
 		// At the first look, what its target would have had counts as sent;
 		// what nothing would have had waits, so an endpoint added later, or
 		// a severity lowered, still hears of it.
-		if !n.started && target(a).Wants(a.Severity) {
+		if !n.started && target(a).Takes(a) {
 			n.sent[k] = a
 			continue
 		}
@@ -105,7 +153,7 @@ func (n *Notifier) Step(now time.Time, current []Alert, target func(Alert) Targe
 			continue
 		}
 		t := target(a)
-		if !t.Wants(a.Severity) || now.Before(n.quiet[k]) || n.sameEpisode(k, a) {
+		if !t.Takes(a) || now.Before(n.quiet[k]) || n.sameEpisode(k, a) {
 			continue
 		}
 		if _, ok := n.first[k]; !ok {
@@ -131,7 +179,7 @@ func (n *Notifier) Step(now time.Time, current []Alert, target func(Alert) Targe
 		if a.Since != nil {
 			n.told[k] = episode{*a.Since, now.Add(Told)}
 		}
-		if t := target(a); n.started && t.Resolved && t.reaches(a.Severity) {
+		if t := target(a); n.started && t.Resolved && t.reaches(a) {
 			out = append(out, Event{Kind: "resolved", Alert: a, At: now, Target: t})
 		}
 	}
@@ -149,29 +197,49 @@ func (n *Notifier) Step(now time.Time, current []Alert, target func(Alert) Targe
 	return out
 }
 
-// Send delivers one event to its target: to the webhook as JSON, and to the
-// ntfy topic as a push, its priority by severity. It returns the first
-// error; the event is not tried again.
+// Send delivers one event where its target sends such an alert: to the
+// webhook as JSON, to the ntfy topic as a push, its priority by severity,
+// and to the addresses as mail (0369). It returns the first error; the
+// event is not tried again.
 func Send(ctx context.Context, c *http.Client, e Event) error {
+	return SendTo(ctx, c, e, e.Target.dest(e.Alert))
+}
+
+// SendTo delivers one event to a place, whatever its target would do with
+// it: as Send does, and as a test of a place does (0369).
+func SendTo(ctx context.Context, c *http.Client, e Event, d Dest) error {
 	var firstErr error
 	note := func(err error) {
 		if err != nil && firstErr == nil {
 			firstErr = err
 		}
 	}
-	if e.Target.Webhook != "" {
+	if d.Webhook != "" {
 		body, _ := json.Marshal(e)
-		note(post(ctx, c, e.Target.Webhook, "application/json", body, nil))
+		note(post(ctx, c, d.Webhook, "application/json", body, nil))
 	}
-	if e.Target.Ntfy != "" {
-		title, msg := Text(e)
+	title, msg := Text(e)
+	if d.Ntfy != "" {
 		prio, tags := map[string]string{Critical: "5", Warning: "4", Info: "3"}[e.Alert.Severity], map[string]string{Critical: "rotating_light", Warning: "warning", Info: "information_source"}[e.Alert.Severity]
 		if e.Kind == "resolved" {
 			prio, tags = "3", "white_check_mark"
 		}
-		note(post(ctx, c, e.Target.Ntfy, "text/plain; charset=utf-8", []byte(msg), map[string]string{"Title": title, "Priority": prio, "Tags": tags}))
+		note(post(ctx, c, d.Ntfy, "text/plain; charset=utf-8", []byte(msg), map[string]string{"Title": title, "Priority": prio, "Tags": tags}))
+	}
+	if len(d.Email) > 0 {
+		note(SendMail(ctx, e.Target.Mail, d.Email, title, mailBody(e, msg)))
 	}
 	return firstErr
+}
+
+// mailBody is an event as a mail says it: what is wrong, then which AP,
+// how bad, what kind of alert, and since when.
+func mailBody(e Event, msg string) string {
+	lines := []string{msg, "", "AP: " + e.Alert.Name, "Severity: " + e.Alert.Severity, "Kind: " + e.Alert.Kind}
+	if e.Alert.Since != nil {
+		lines = append(lines, "Since: "+e.Alert.Since.UTC().Format("2006-01-02 15:04 UTC"))
+	}
+	return strings.Join(append(lines, "Sent: "+e.At.UTC().Format("2006-01-02 15:04 UTC")), "\n")
 }
 
 // Text is an event as people read it: a title and a line.

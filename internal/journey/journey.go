@@ -8,12 +8,14 @@ package journey
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/WiFiGUY512/aeolus/internal/hierarchy"
+	"github.com/WiFiGUY512/aeolus/internal/radio"
 )
 
 // Client is what one state report says of a client (0066, 0067).
@@ -68,12 +70,16 @@ type Session struct {
 	Gen         string   `json:"gen,omitempty"`
 }
 
-// Issue is something that looks wrong in the journey.
+// Issue is something that looks wrong in the journey. Bar is the bar it
+// crossed (0364): trouble, look (worth a look), or none for a note; Now,
+// whether it is of now, and so part of the verdict. Weigh sets both.
 type Issue struct {
 	Severity string    `json:"severity"` // warning or info
 	Kind     string    `json:"kind"`
 	Message  string    `json:"message"`
 	At       time.Time `json:"at"`
+	Bar      string    `json:"bar,omitempty"`
+	Now      bool      `json:"now"`
 }
 
 // Journey is a client's history.
@@ -90,6 +96,9 @@ type Journey struct {
 	Sessions []Session  `json:"sessions"`
 	Roams    int        `json:"roams"`
 	Issues   []Issue    `json:"issues"`
+	// How it is now (0364): ok, look or trouble, the worst bar an issue of
+	// now crossed; set by Weigh, once every issue is in.
+	Verdict string `json:"verdict"`
 	// The AP whose scan radio it is, where it is one making client tests
 	// (0121) and no device of anyone's; set by who asks, not by Build.
 	Tester string `json:"tester,omitempty"`
@@ -103,8 +112,51 @@ const Gap = 12 * time.Minute
 // noted as weak (0293): -80, the line the Overview's weak-signal list uses.
 const WeakSignal = -80
 
-// Build makes the journey from the samples, in any order.
-func Build(mac string, samples []Sample) Journey {
+// SlowRate is the rate, in Mbit/s, under which a session on 5 or 6 GHz is
+// noted as slow.
+const SlowRate = 30.0
+
+// RejoinsMost is how many times in an hour a client may come online at one
+// AP before it is said to come back again and again (0190).
+const RejoinsMost = 20
+
+// Bars are the lines a client's Wi-Fi is judged by that a site may set
+// (0368): what is weak, slow, sent again too much, or back too often is not
+// the same in a warehouse as in a flat. The rest of the lines stay as their
+// decisions set them.
+type Bars struct {
+	// Weak is the mean signal, in dBm, at or under which a session is
+	// weak.
+	Weak int
+	// Slow is the rate, in Mbit/s, under which a session on 5 or 6 GHz
+	// is slow.
+	Slow float64
+	// Resent is the share of the frames to a client sent again, over its
+	// busy minutes, past which it is worth a look (0103). Half as much
+	// again is trouble (0233).
+	Resent float64
+	// Rejoins is how many times in an hour a client must have come online
+	// at one AP to be said to come back again and again (0190).
+	Rejoins int
+}
+
+// DefaultBars are the lines where a site sets none: as each decision set
+// its own.
+var DefaultBars = Bars{Weak: WeakSignal, Slow: SlowRate, Resent: ResendsMost, Rejoins: RejoinsMost}
+
+// ResentTrouble is the share sent again that is trouble, where Resent is
+// worth a look: half as much again, 30% where a look is 20% (0233).
+// To a whole percent, so that 30% of a client's frames is trouble at a look
+// of 20%, as it was before a site could say.
+func (b Bars) ResentTrouble() float64 { return math.Round(b.Resent*150) / 100 }
+
+// Build makes the journey from the samples, in any order, by the lines no
+// site set.
+func Build(mac string, samples []Sample) Journey { return BuildWith(mac, samples, DefaultBars) }
+
+// BuildWith makes the journey from the samples, in any order, judged by a
+// site's lines (0368).
+func BuildWith(mac string, samples []Sample, b Bars) Journey {
 	j := Journey{MAC: mac, Sessions: []Session{}, Issues: []Issue{}}
 	if len(samples) == 0 {
 		return j
@@ -172,23 +224,23 @@ func Build(mac string, samples []Sample) Journey {
 			j.Roams++
 		}
 	}
-	j.Issues = issues(j)
+	j.Issues = issues(j, b)
 	return j
 }
 
 // issues is what looks wrong: a weak signal, few rates, DHCP that the client
 // did not use, and moving back and forth between two APs. Retries are
 // Resends's (0303).
-func issues(j Journey) []Issue {
+func issues(j Journey, b Bars) []Issue {
 	out := []Issue{}
 	add := func(sev, kind, msg string, at time.Time) {
 		out = append(out, Issue{Severity: sev, Kind: kind, Message: msg, At: at})
 	}
 	for _, s := range j.Sessions {
-		if s.SignalAvg != nil && *s.SignalAvg <= WeakSignal {
+		if s.SignalAvg != nil && *s.SignalAvg <= b.Weak {
 			add("warning", "weak-signal", fmt.Sprintf("a weak signal on %s (%s), %d dBm on average: it may need an AP nearer, or to roam sooner", s.Name, bandName(s.Band), *s.SignalAvg), s.From)
 		}
-		if (s.Band == "5g" || s.Band == "6g") && s.TxRate > 0 && s.TxRate < 30 && s.Reports >= 2 {
+		if (s.Band == "5g" || s.Band == "6g") && s.TxRate > 0 && s.TxRate < b.Slow && s.Reports >= 2 {
 			add("info", "slow", fmt.Sprintf("on %s (%s) it ran at %.0f Mbit/s on average", s.Name, bandName(s.Band), s.TxRate), s.From)
 		}
 		switch s.DHCP {
@@ -260,7 +312,11 @@ type Minute struct {
 // whose minutes are gone (kept 7 days): the reports' running count, which
 // mixed the idle stretches in, is no longer said. A share over ResendsMost
 // over ResendsFew busy minutes or more is an issue.
-func Resends(j *Journey, minutes []Minute) {
+func Resends(j *Journey, minutes []Minute) { ResendsWith(j, minutes, DefaultBars) }
+
+// ResendsWith is Resends by a site's line for what is sent again too much
+// (0368).
+func ResendsWith(j *Journey, minutes []Minute, b Bars) {
 	type tally struct {
 		sent, again int64
 		busy        int
@@ -284,7 +340,7 @@ func Resends(j *Journey, minutes []Minute) {
 		}
 		r := float64(t.again) / float64(t.sent)
 		s.Retries = &r
-		if r > ResendsMost && t.busy >= ResendsFew {
+		if r > b.Resent && t.busy >= ResendsFew {
 			j.Issues = append(j.Issues, Issue{Severity: "warning", Kind: "retries", At: s.From,
 				Message: fmt.Sprintf("%.0f%% of frames to it on %s were sent again, over %d minutes it was busy: interference, or a signal too weak for its rate", r*100, s.Name, t.busy)})
 		}
@@ -310,17 +366,8 @@ func sessionOf(sessions []Session, m Minute) int {
 	return -1
 }
 
-func bandName(b string) string {
-	switch b {
-	case "2g":
-		return "2.4 GHz"
-	case "5g":
-		return "5 GHz"
-	case "6g":
-		return "6 GHz"
-	}
-	return b
-}
+// bandName is a band as a finding says it.
+var bandName = radio.BandSaid
 
 // Online is one time a client came online at an AP, as the AP's record of
 // its attempt says (0118, 0190): what the state reports, a few minutes

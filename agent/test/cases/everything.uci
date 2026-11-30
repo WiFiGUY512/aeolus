@@ -291,6 +291,7 @@ config steer 'aeolus_steer'
 	list suggest 'sweet-lab'
 	list community 'sweet-lab'
 	list keep_6g 'sweet-lab'
+	list keep_6g_with 'sweet-lab from=-65 under=-72'
 
 package usteer
 
@@ -431,3 +432,5 @@ config odhcpd 'odhcpd'
 	option leasefile '/tmp/odhcpd.leases'
 	option leasetrigger '/usr/sbin/odhcpd-update'
 	option loglevel '4'
+
+package iot-radio

@@ -1,0 +1,78 @@
+{
+	"about": "An Arista with a 6 GHz radio that does 320 MHz, its channel automatic at 320 MHz, preferred scanning channels only (0415): its channels are the primaries of the four blocks OpenWrt makes, 5, 69, 133 and 197 (1-61, 65-125, 129-189, 161-221), not 37, 101 or 165, which OpenWrt would centre in another block. On 5 GHz, a set of 36-48 at 80 MHz, far below. The scan radio, radio2, is left alone (0081).",
+	"current": "c360-current.json",
+	"facts": {
+		"uplink": "eth0",
+		"radios": {
+			"radio0": {
+				"htmodes": [
+					"HE20",
+					"HE40",
+					"HE80",
+					"HE160"
+				]
+			},
+			"radio1": {
+				"htmodes": [
+					"HE20",
+					"HE40"
+				]
+			},
+			"radio3": {
+				"htmodes": [
+					"HE20",
+					"HE40",
+					"HE80",
+					"HE160",
+					"EHT20",
+					"EHT40",
+					"EHT80",
+					"EHT160",
+					"EHT320"
+				]
+			}
+		}
+	},
+	"intent": {
+		"system": {
+			"country": "US",
+			"poll": 60
+		},
+		"radio": {
+			"5g": {
+				"channel": "auto",
+				"width": 80,
+				"channels": [
+					36,
+					40,
+					44,
+					48
+				]
+			},
+			"6g": {
+				"channel": "auto",
+				"width": 320,
+				"psc": true
+			}
+		},
+		"network": {
+			"lab": {
+				"ssid": "Aeolus Lab",
+				"security": "wpa3-sae",
+				"passphrase": "fixture-passphrase-1",
+				"transport": {
+					"primary": {
+						"type": "vlan",
+						"vlan": 20
+					}
+				}
+			}
+		}
+	},
+	"errors": [],
+	"kept": [
+		"wireless.radio2",
+		"wireless.default_radio2"
+	],
+	"gone": []
+}

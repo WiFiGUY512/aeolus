@@ -60,6 +60,7 @@ var (
 // MaxInviteRoles is the most roles one invite gives.
 const MaxInviteRoles = 16
 
+// cloneInvite is a copy of an invite that shares nothing with it.
 func cloneInvite(iv *Invite) *Invite {
 	cp := *iv
 	cp.Hash = append([]byte(nil), iv.Hash...)

@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -105,6 +104,7 @@ type leaveRule struct {
 	match         func(d leaveDetail) bool
 }
 
+// reasonIn says a leaving's reason code is one of codes.
 func reasonIn(d leaveDetail, codes ...int) bool {
 	return d.Reason != nil && slices.Contains(codes, *d.Reason)
 }
@@ -418,13 +418,9 @@ type leavingView struct {
 // are left out.
 func (s *Server) leaving(w http.ResponseWriter, r *http.Request, c call) error {
 	q := r.URL.Query()
-	hours := 24
-	if v := q.Get("hours"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 || n > 2160 {
-			return badRequest("hours: from 1 to 2160")
-		}
-		hours = n
+	hours, err := hoursOf(r, 24, 2160)
+	if err != nil {
+		return err
 	}
 	band := q.Get("band")
 	if band != "" && !bands[band] {

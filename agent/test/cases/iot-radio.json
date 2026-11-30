@@ -1,0 +1,97 @@
+{
+	"about": "An AP with a Thread and Zigbee radio (0384): the C-360's fixture with the radio's own config, iot-radio, as its firmware has it from new, Thread and Zigbee running and both doors shut. The config lends both to a home hub, at an IPv4 and an IPv6 address: both doors open, to those two. What is unset, whether Thread and Zigbee run, is as from new. The border router's backbone is the management interface's device, br-lan.1, where the firmware's own guess is the bridge. The radio's own switch, its Bluetooth and the doors' ports are left as they were.",
+	"current": "c360-current.json",
+	"facts": {
+		"uplink": "eth0",
+		"radios": {
+			"radio0": {
+				"htmodes": [
+					"HE20",
+					"HE40",
+					"HE80",
+					"HE160"
+				]
+			},
+			"radio1": {
+				"htmodes": [
+					"HE20",
+					"HE40"
+				]
+			},
+			"radio3": {
+				"htmodes": [
+					"HE20",
+					"HE40",
+					"HE80",
+					"HE160"
+				]
+			}
+		},
+		"management": "lan"
+	},
+	"intent": {
+		"system": {
+			"country": "US",
+			"poll": 60,
+			"iot_radio": {
+				"thread_rest": true,
+				"zigbee_tcp": true,
+				"allowed": [
+					"192.0.2.75",
+					"2001:db8::75"
+				]
+			}
+		},
+		"rrm": {
+			"enabled": true
+		},
+		"radio": {
+			"2g": {
+				"enabled": true,
+				"channel": 6,
+				"width": 20
+			},
+			"5g": {
+				"enabled": true,
+				"channel": 36,
+				"width": 80
+			},
+			"6g": {
+				"enabled": true,
+				"channel": 37,
+				"width": 80
+			}
+		},
+		"network": {
+			"lab": {
+				"ssid": "Aeolus Lab",
+				"security": "wpa3-sae",
+				"passphrase": "fixture-passphrase-1",
+				"transport": {
+					"primary": {
+						"type": "vlan",
+						"vlan": 20
+					}
+				}
+			}
+		}
+	},
+	"extra": {
+		"iot-radio": {
+			"main": {
+				".anonymous": false,
+				".type": "iot-radio",
+				".name": "main",
+				".index": 0,
+				"enabled": "1",
+				"bluetooth": "1",
+				"thread": "1",
+				"thread_rest": "0",
+				"thread_rest_port": "8081",
+				"zigbee": "1",
+				"zigbee_tcp": "0",
+				"zigbee_tcp_port": "6638"
+			}
+		}
+	}
+}

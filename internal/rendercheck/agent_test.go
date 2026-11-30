@@ -130,6 +130,11 @@ func TestAgentLeavesReservedRadiosAlone(t *testing.T) {
 			t.Fatalf("%s: %v", c.name, err)
 		}
 		w := cfg.Package("wireless")
+		// What a case has beyond the fixture is the AP's, as the case has it:
+		// a radio it gives anew is reserved only if the case says so.
+		for name, s := range c.Extra["wireless"] {
+			current["wireless"][name] = s
+		}
 		for name, s := range current["wireless"] {
 			if s[".type"] != "wifi-device" || s["airscan"] != "1" {
 				continue
@@ -182,6 +187,10 @@ func untouched(t *testing.T, c agentCase, cfg *uci.Config) {
 		t.Fatal(err)
 	}
 	for pkg, sections := range c.Extra {
+		// A package the fixture has not, as an AP's Thread and Zigbee radio's (0384).
+		if current[pkg] == nil {
+			current[pkg] = map[string]map[string]any{}
+		}
 		for name, s := range sections {
 			current[pkg][name] = s
 		}
@@ -401,6 +410,32 @@ func anyList(v any) []string {
 	return nil
 }
 
+// agentUcode is every ucode program and module of the agent, relative to
+// agentDir: the programs found by their first line, so that a new one is
+// checked without being named here (two lists written by hand left out
+// aeolus-shell, 0198).
+func agentUcode(t *testing.T) []string {
+	var files []string
+	for _, pattern := range []string{"files/usr/sbin/aeolus-*", "files/usr/libexec/aeolus-*", "files/usr/share/ucode/aeolus/*.uc"} {
+		found, _ := filepath.Glob(filepath.Join(agentDir, filepath.FromSlash(pattern)))
+		for _, f := range found {
+			raw, err := os.ReadFile(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if first, _, _ := strings.Cut(string(raw), "\n"); !strings.HasSuffix(f, ".uc") && !strings.Contains(first, "ucode") {
+				continue
+			}
+			rel, _ := filepath.Rel(agentDir, f)
+			files = append(files, filepath.ToSlash(rel))
+		}
+	}
+	if len(files) < 30 {
+		t.Fatalf("only %d agent ucode files found", len(files))
+	}
+	return files
+}
+
 // In ucode, a function can only name a top-level function declared above it:
 // a call to one declared below compiles, and fails only when it runs, with
 // "access to undeclared variable" (v0.28.0's agent, on every start). The
@@ -409,12 +444,7 @@ func anyList(v any) []string {
 func TestAgentCallsOnlyWhatIsDeclaredAbove(t *testing.T) {
 	decl := regexp.MustCompile(`^(?:export\s+)?function\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(`)
 	call := regexp.MustCompile(`(^|[^A-Za-z0-9_.$])([A-Za-z_][A-Za-z0-9_]*)\s*\(`)
-	files := []string{"files/usr/sbin/aeolus-agent", "files/usr/sbin/aeolus-prober", "files/usr/sbin/aeolus-rrm", "files/usr/sbin/aeolus-journey", "files/usr/sbin/aeolus-steer", "files/usr/sbin/aeolus-live", "files/usr/sbin/aeolus-ble", "files/usr/sbin/aeolus-capture", "files/usr/sbin/aeolus-clienttest", "files/usr/libexec/aeolus-gi", "files/usr/libexec/aeolus-power"}
-	mods, _ := filepath.Glob(filepath.Join(agentDir, "files", "usr", "share", "ucode", "aeolus", "*.uc"))
-	for _, m := range mods {
-		rel, _ := filepath.Rel(agentDir, m)
-		files = append(files, filepath.ToSlash(rel))
-	}
+	files := agentUcode(t)
 	for _, f := range files {
 		raw, err := os.ReadFile(filepath.Join(agentDir, f))
 		if err != nil {
@@ -494,6 +524,27 @@ func TestAgentRendersItsOutput(t *testing.T) {
 		}
 		if string(out) != string(want) {
 			t.Errorf("%s: the agent makes another clamp than %s.nft:\n%s", c.name, c.name, out)
+		}
+	}
+	// What each network's clients may reach, as nftables has it, made from
+	// the rendered Wi-Fi (0370), and how fast they go and what class they
+	// ride (0373); and its portals' rules, and the line the
+	// firewall lets their clients in by, made from the agent's own package
+	// (0371).
+	for _, kind := range []string{"reach", "traffic", "portal", "portal-in"} {
+		for _, c := range agentCases(t) {
+			want, err := os.ReadFile(filepath.Join(agentDir, "test", "cases", c.name+"."+kind))
+			if err != nil {
+				continue
+			}
+			out, err := exec.Command(ucode, "-L", modules, filepath.Join(agentDir, "test", "render.uc"),
+				filepath.Join(agentDir, "test", "cases", c.name+".json"), kind).Output()
+			if err != nil {
+				t.Fatalf("%s %s: %v", c.name, kind, err)
+			}
+			if string(out) != string(want) {
+				t.Errorf("%s: the agent makes another file than %s.%s:\n%s", c.name, c.name, kind, out)
+			}
 		}
 	}
 }
@@ -698,6 +749,16 @@ func TestAgentProbed(t *testing.T) {
 	agentPrints(t, "probed", "what the APs hear by probe is said")
 }
 
+// TestAgentUnserved runs the agent's test of the clients an AP hears asking
+// for one of its own networks by name, that are on none of them (0410): a
+// probe request read, kept where it names a network of the AP, the same
+// one handed up again for each network taken once, an asking begun anew
+// after a gap, and those on or heard too long ago let go. unserved.out is
+// what it must print.
+func TestAgentUnserved(t *testing.T) {
+	agentPrints(t, "unserved", "the clients asking for a network here are kept")
+}
+
 // TestAgentCommunity runs the agent's test of what the APs tell one another
 // of what their clients said they can use, where community sharing is on
 // (0299): what this AP has to say from its steering daemon's file, its
@@ -705,6 +766,20 @@ func TestAgentProbed(t *testing.T) {
 // daemon reads; community.out is what it must print.
 func TestAgentCommunity(t *testing.T) {
 	agentPrints(t, "community", "what the APs say their clients can use is said")
+}
+
+// A network's guest portal as the agent's portal serves it (0371): the
+// requests it reads, what it says back, and who is let on, as the daemon
+// keeps it; portal.out is what it must print.
+func TestAgentPortal(t *testing.T) {
+	agentPrints(t, "portal", "the portal's requests, pages or sessions are")
+}
+
+// The manager's certificates an AP holds (0375): what its file holds, the
+// manager's word read, and the file through a renewal, a switch and a
+// manager put back; certs.out is what it must print.
+func TestAgentCerts(t *testing.T) {
+	agentPrints(t, "certs", "the manager's certificates an AP holds are")
 }
 
 // TestAgentTrust runs the agent's test of what airscan is to trust
@@ -738,11 +813,47 @@ func TestAgentMixedLibs(t *testing.T) {
 	agentPrints(t, "mixedlibs", "two builds of a library in one process are found")
 }
 
+// TestAgentPorts runs the agent's test of its spare Ethernet ports (0382):
+// agent/test/ports.uc gives aeolus.ports three APs' boards and network
+// configs; ports.out is what it must print.
+func TestAgentPorts(t *testing.T) {
+	agentPrints(t, "ports", "the AP's spare ports are found")
+}
+
+// TestAgentPortAuth runs the agent's test of sign-in on its Ethernet ports
+// (0383): agent/test/portauth.uc gives aeolus.portauth the daemon's section
+// and plays its looks at a port, a device that signs in, a cable pulled, a
+// server changed and the daemon started again; portauth.out is what it
+// must print.
+func TestAgentPortAuth(t *testing.T) {
+	agentPrints(t, "portauth", "a port is held until a device signs in")
+}
+
+// TestAgentWired runs the agent's test of the hosts on an AP's own Ethernet
+// ports (0378): what is made of the bridges' forwarding entries, a quiet
+// host remembered, a port unplugged, a host that moved, a switch behind a
+// port, and what of it is news; wired.out is what it must print.
+func TestAgentWired(t *testing.T) {
+	agentPrints(t, "wired", "the hosts on an AP's ports are listed")
+}
+
+// TestAgentIoTRadio runs the agent's test of what it reports of an AP's
+// Thread and Zigbee radio (0379), from its firmware's replies: with no
+// Thread network, with one made and attached, with neighbours, lent to
+// Home Assistant, off, starting, and shaped as it should not be;
+// iotradio.out is what it must print.
+func TestAgentIoTRadio(t *testing.T) {
+	agentPrints(t, "iotradio", "an AP's Thread and Zigbee radio is reported")
+}
+
 // TestAgentMinutes runs the agent's test of what a minute came to (0207):
 // how busy a radio's channel was, from its survey's running counts, and a
 // client's signal, rates and what it was sent, from its station's, across
-// counts that went back and a client that joined again; and a minute on an
-// AP; minutes.out is what it must print.
+// counts that went back and a client that joined again; a minute on an AP;
+// and what a daemon that is stopped keeps, and the one started after it
+// goes on from (0395): a minute stopped in, across its end and long before
+// it, the minutes not sent, and a file that is not what a daemon keeps;
+// minutes.out is what it must print.
 func TestAgentMinutes(t *testing.T) {
 	agentPrints(t, "minutes", "a minute comes to")
 }
@@ -754,6 +865,22 @@ func TestAgentMinutes(t *testing.T) {
 // measure.out is what it must print.
 func TestAgentMeasure(t *testing.T) {
 	agentPrints(t, "measure", "a client's report is read")
+}
+
+// TestAgentCores runs the agent's test of how busy each of the AP's cores
+// was (0405): each core's counts as /proc/stat has them, and the busiest
+// between two readings, with how much of it went on handling packets;
+// cores.out is what it must print.
+func TestAgentCores(t *testing.T) {
+	agentPrints(t, "cores", "the busiest core is")
+}
+
+// TestAgentFrames runs the agent's test of the bytes it reads and writes
+// (aeolus.frames): hex both ways, and numbers of 16 and 32 bits with either
+// byte first, each held against what seven modules had in lines of their
+// own before; frames.out is what it must print.
+func TestAgentFrames(t *testing.T) {
+	agentPrints(t, "frames", "0 differ from what clienttest, rrm and radius had")
 }
 
 // TestAgentRecord runs the agent's test of the flight recorder's judgement
@@ -779,6 +906,14 @@ func TestAgentUplink(t *testing.T) {
 // the advertisements handed on; ble.out is what it must print.
 func TestAgentBLE(t *testing.T) {
 	agentPrints(t, "ble", "the Bluetooth radio is lent")
+}
+
+// TestAgentHCIScan runs the agent's test of how a Bluetooth controller is
+// had to scan (0385): what its answer says of the way it scans, what a
+// command it is told says of scanning, and the shell that has one with
+// extended advertising scan; hciscan.out is what it must print.
+func TestAgentHCIScan(t *testing.T) {
+	agentPrints(t, "hciscan", "the controller is had to scan")
 }
 
 // TestAgentBTAD runs the agent's test of what it makes of the devices the
@@ -816,9 +951,21 @@ func TestAgentPower(t *testing.T) {
 	agentPrints(t, "power", "the power held")
 }
 
+// TestAgentBase runs the agent's test of what its daemons take from
+// aeolus.base: a file read trimmed, and null where there is none; one
+// stored whole, through a temporary file that is gone after, under the
+// caller's own name where it gives one; steady time; and what is said,
+// to the system log as information or as a warning. base.out is what it
+// must print. ucode's log module is stood in for (agent/test/stubs):
+// CI's ucode is built without it.
+func TestAgentBase(t *testing.T) {
+	agentPrints(t, "base", "what every daemon takes", filepath.Join(agentDir, "test", "stubs"))
+}
+
 // agentPrints runs agent/test/<name>.uc and holds what it prints to
-// <name>.out beside it.
-func agentPrints(t *testing.T, name, what string) {
+// <name>.out beside it. stubs are directories of modules that stand in
+// for ones the ucode at hand has not.
+func agentPrints(t *testing.T, name, what string, stubs ...string) {
 	t.Helper()
 	ucode, err := exec.LookPath("ucode")
 	if err != nil {
@@ -832,7 +979,16 @@ func agentPrints(t *testing.T, name, what string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(ucode, "-L", modules, filepath.Join(agentDir, "test", name+".uc"))
+	args := []string{"-L", modules}
+	for _, dir := range stubs {
+		// Absolute, as the modules' own path is.
+		abs, err := filepath.Abs(filepath.Join(dir, "*.uc"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		args = append(args, "-L", abs)
+	}
+	cmd := exec.Command(ucode, append(args, filepath.Join(agentDir, "test", name+".uc"))...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
@@ -890,12 +1046,7 @@ func TestPassphrasesFromRADIUSCheck(t *testing.T) {
 // agent, on every state report, where ports_state had a local uplink).
 func TestAgentHidesNoModule(t *testing.T) {
 	imp := regexp.MustCompile(`^import \* as ([A-Za-z_][A-Za-z0-9_]*) from`)
-	files := []string{"files/usr/sbin/aeolus-agent", "files/usr/sbin/aeolus-prober", "files/usr/sbin/aeolus-rrm", "files/usr/sbin/aeolus-journey", "files/usr/sbin/aeolus-steer", "files/usr/sbin/aeolus-live", "files/usr/sbin/aeolus-ble", "files/usr/sbin/aeolus-capture", "files/usr/sbin/aeolus-clienttest", "files/usr/libexec/aeolus-gi", "files/usr/libexec/aeolus-power"}
-	mods, _ := filepath.Glob(filepath.Join(agentDir, "files", "usr", "share", "ucode", "aeolus", "*.uc"))
-	for _, m := range mods {
-		rel, _ := filepath.Rel(agentDir, m)
-		files = append(files, filepath.ToSlash(rel))
-	}
+	files := agentUcode(t)
 	for _, f := range files {
 		raw, err := os.ReadFile(filepath.Join(agentDir, f))
 		if err != nil {

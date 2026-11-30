@@ -31,6 +31,7 @@ export function flash(text, seconds = 90) {
 	note = { text, until: Date.now() + seconds * 1000 };
 }
 
+// currentFlash is the note being shown, or null once its time is up.
 export function currentFlash() {
 	return note && Date.now() < note.until ? note.text : null;
 }

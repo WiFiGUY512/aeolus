@@ -8,6 +8,8 @@ import { when } from '../format.js';
 
 const TREE = { locations: 'Locations', services: 'Services' };
 
+// registerPage is the page an invite's link opens (0336): it reads the
+// invite, then shows the form to join by it.
 export function registerPage(code, done) {
 	const box = h('div', { class: 'signin-box' });
 	box.append(h('div', { class: 'signin' }, h('p', null, 'Reading the invite…')));
@@ -27,6 +29,8 @@ function gives(iv) {
 	return out;
 }
 
+// joinForm asks one who was invited for an account, a name and a password,
+// twice, and makes the account.
 function joinForm(code, iv, done) {
 	const account = h('input', { type: 'text', autocomplete: 'username', spellcheck: 'false', autocapitalize: 'none', maxlength: 32, 'aria-label': 'Account', placeholder: 'your account: jsmith' });
 	const name = h('input', { type: 'text', autocomplete: 'name', maxlength: 64, 'aria-label': 'Name', placeholder: 'your name: Jane Smith' });

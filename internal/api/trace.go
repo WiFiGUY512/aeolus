@@ -286,15 +286,6 @@ func (s *Server) setTraceHeader(w http.ResponseWriter) {
 	w.Header().Set(TraceHeader, strings.Join(macs, ","))
 }
 
-// traceMAC is the client a trace is of, as its path names it.
-func traceMAC(r *http.Request) (string, error) {
-	mac := strings.ToLower(r.PathValue("mac"))
-	if !macRE.MatchString(mac) {
-		return "", badRequest("a client is named by its MAC, such as aa:bb:cc:00:11:22")
-	}
-	return mac, nil
-}
-
 // operates says whether the caller holds the clients right on some AP:
 // who may ask the APs to trace a client, or to stop. A trace is as deep as
 // an operator goes; a capture is an admin's (0177).
@@ -324,6 +315,10 @@ type traceView struct {
 	Live []traceLine `json:"live"`
 }
 
+// traceSaid is a client's trace as the caller may see it: whether it is
+// traced, by whom and until when; its events after a sequence number, on
+// the APs the caller may view; and those APs' lines. Next is how far the
+// look got, whether or not the caller may see each event.
 func (s *Server) traceSaid(c call, mac string, after int64) traceView {
 	v := traceView{MAC: mac, Next: after, Events: []traceEvent{}}
 	t := c.state.Org.Locations
@@ -361,7 +356,7 @@ func (s *Server) traceSaid(c call, mac string, after int64) traceView {
 // /v1/clients/{mac}/trace. Whoever may operate an AP may ask. Four
 // clients can be traced at once.
 func (s *Server) traceStart(w http.ResponseWriter, r *http.Request, c call) error {
-	mac, err := traceMAC(r)
+	mac, err := clientMAC(r)
 	if err != nil {
 		return err
 	}
@@ -386,7 +381,7 @@ func (s *Server) traceStart(w http.ResponseWriter, r *http.Request, c call) erro
 
 // traceStop ends a client's trace: DELETE /v1/clients/{mac}/trace.
 func (s *Server) traceStop(w http.ResponseWriter, r *http.Request, c call) error {
-	mac, err := traceMAC(r)
+	mac, err := clientMAC(r)
 	if err != nil {
 		return err
 	}
@@ -405,7 +400,7 @@ func (s *Server) traceStop(w http.ResponseWriter, r *http.Request, c call) error
 // ?after=, at most 500, oldest first; next is what to ask after the next
 // time: GET /v1/clients/{mac}/trace.
 func (s *Server) traceRead(w http.ResponseWriter, r *http.Request, c call) error {
-	mac, err := traceMAC(r)
+	mac, err := clientMAC(r)
 	if err != nil {
 		return err
 	}
@@ -450,7 +445,7 @@ var traceStages = map[string]bool{
 // an empty object every ten seconds between, so that a caller knows the
 // line lives. ?after= is where a look before left off.
 func (s *Server) traceLive(w http.ResponseWriter, r *http.Request, c call) error {
-	mac, err := traceMAC(r)
+	mac, err := clientMAC(r)
 	if err != nil {
 		return err
 	}

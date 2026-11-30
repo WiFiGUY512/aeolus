@@ -4,8 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -104,16 +104,12 @@ func (s *Server) apActivity(w http.ResponseWriter, r *http.Request, c call) erro
 		}
 		before = t
 	}
-	limit := 20
-	if v := q.Get("limit"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 || n > 200 {
-			return badRequest("limit: from 1 to 200")
-		}
-		limit = n
+	limit, err := intParam(r, "limit", 20, 200)
+	if err != nil {
+		return err
 	}
 	only := q.Get("only")
-	if only != "" && !contains(activityGroups, only) {
+	if only != "" && !slices.Contains(activityGroups, only) {
 		return badRequest("only: one of %s", strings.Join(activityGroups, ", "))
 	}
 	// Each source reads some more than a page, so lines at the last's time
@@ -122,7 +118,7 @@ func (s *Server) apActivity(w http.ResponseWriter, r *http.Request, c call) erro
 	var all []activityLine
 	more := false
 	for _, src := range activitySources {
-		if only != "" && !contains(src.groups, only) {
+		if only != "" && !slices.Contains(src.groups, only) {
 			continue
 		}
 		got, err := src.read(s, c, id, before, only, n)
@@ -153,15 +149,6 @@ func (s *Server) apActivity(w http.ResponseWriter, r *http.Request, c call) erro
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"lines": all, "more": more, "groups": activityGroups})
 	return nil
-}
-
-func contains(list []string, x string) bool {
-	for _, v := range list {
-		if v == x {
-			return true
-		}
-	}
-	return false
 }
 
 // activityEvents is what changed between its reports (0119, 0338).
@@ -206,14 +193,32 @@ func (s *Server) activityApplies(c call, ap hierarchy.NodeID, before time.Time, 
 	out := make([]activityLine, 0, len(applies))
 	for i, a := range applies {
 		l := activityLine{ID: fmt.Sprintf("c%d", ids[i]), At: a.At, Group: "config", Kind: "config", Detail: a}
-		if a.OK {
-			l.Text = fmt.Sprintf("applied config version %d", a.Version)
-		} else {
-			l.Text, l.Severity = fmt.Sprintf("could not apply config version %d: %s", a.Version, a.Error), "warning"
-		}
+		l.Text, l.Severity = applySaid(a)
 		out = append(out, l)
 	}
 	return out, nil
+}
+
+// applySaid is an apply in words, and "warning" where it failed.
+func applySaid(a conditions.Apply) (text, severity string) {
+	if a.OK {
+		return fmt.Sprintf("applied config version %d", a.Version), ""
+	}
+	return fmt.Sprintf("could not apply config version %d: %s", a.Version, a.Error), "warning"
+}
+
+// actionSaid is an action in words: who asked the AP to do what, how that
+// stands, and what came of it.
+func actionSaid(a conditions.Action) string {
+	text := fmt.Sprintf("%s asked it to %s", a.Actor, a.Kind)
+	if a.Target != "" {
+		text += " " + a.Target
+	}
+	text += ": " + a.State
+	if a.Result != "" {
+		text += ", " + a.Result
+	}
+	return text
 }
 
 // activityActions is what it was asked to do once, but its client tests,
@@ -225,15 +230,7 @@ func (s *Server) activityActions(c call, ap hierarchy.NodeID, before time.Time, 
 	}
 	out := make([]activityLine, 0, len(acts))
 	for _, a := range acts {
-		text := fmt.Sprintf("%s asked it to %s", a.Actor, a.Kind)
-		if a.Target != "" {
-			text += " " + a.Target
-		}
-		text += ": " + a.State
-		if a.Result != "" {
-			text += ", " + a.Result
-		}
-		l := activityLine{ID: fmt.Sprintf("a%d", a.ID), At: a.At, Group: "config", Kind: "action", Text: text,
+		l := activityLine{ID: fmt.Sprintf("a%d", a.ID), At: a.At, Group: "config", Kind: "action", Text: actionSaid(a),
 			Detail: map[string]any{"action": a.ID, "kind": a.Kind, "actor": a.Actor, "target": a.Target, "state": a.State, "result": a.Result, "done_at": a.DoneAt}}
 		if a.State == "failed" || a.State == "expired" {
 			l.Severity = "warning"
@@ -288,6 +285,9 @@ var powerWhy = map[string]string{
 	"distress-seen": "its clients took the step down badly; it did not step back",
 }
 
+// powerSaid is a step of power control in words (0206): the band, the power
+// it went from and to, in dBm, and why, as powerWhy words it; the reason as
+// the AP gave it where it has no words.
 func powerSaid(e conditions.APCEvent) string {
 	name := radio.BandName(e.Band)
 	why := powerWhy[e.Why]
@@ -328,16 +328,22 @@ func (s *Server) activitySteer(c call, ap hierarchy.NodeID, before time.Time, on
 // The ways of steering, what each asked, and what came of it, in words,
 // as the network's Steering says them (0139, 0289).
 var (
-	steerWay       = map[string]string{"suggest": "Suggest", "hold": "Hold back", "sticky": "Sticky", "keep": "Keep on 6 GHz"}
+	steerWay       = map[string]string{"suggest": "Suggest", "hold": "Hold back", "sticky": "Sticky", "keep": "Keep on 6 GHz", "balance": "Balance"}
 	steerAskedSaid = map[string]string{"btm": "asked it to move", "held": "held it off", "kick": "put it off", "none": "asked nothing"}
 	steerCame      = map[string]map[string]string{
 		"suggest": {"moved": "it moved up", "refused": "it said no", "stayed": "it stayed", "left": "it left", "back": "it came back down"},
 		"hold":    {"moved": "it joined a higher band", "joined": "it joined 2.4 GHz all the same", "left": "it did not join here", "back": "it came back down"},
 		"sticky":  {"moved": "it moved to a better band here", "left": "it left", "back": "it came back", "recovered": "it was heard well again", "stayed": "it stayed"},
 		"keep":    {"stayed": "it was kept, and let go on 6 GHz", "left": "it was kept until it left"},
+		"balance": {"left": "it went", "moved": "it moved to another band here", "refused": "it said no", "stayed": "it stayed"},
 	}
 )
 
+// steerSaid is what steering asked of a client in words (0139): which way
+// of steering, with the AP that heard it better where sticky moved it for
+// that; the band it was on and how it was heard; how it was asked, what it
+// answered, and what came of it. A word the tables do not have is said as
+// the AP gave it.
 func steerSaid(e conditions.SteerEvent, t *hierarchy.Tree) string {
 	way := steerWay[e.Method]
 	if way == "" {
@@ -347,6 +353,12 @@ func steerSaid(e conditions.SteerEvent, t *hierarchy.Tree) string {
 		way = "Sticky, heard better"
 		if n, ok := t.Node(hierarchy.NodeID(e.Better)); ok {
 			way += " by " + n.Name
+		}
+	}
+	// Asked to a less full AP (0381), named where it is known.
+	if e.Method == "balance" {
+		if n, ok := t.Node(hierarchy.NodeID(e.Better)); ok {
+			way += ", to " + n.Name + " with fewer clients"
 		}
 	}
 	asked := steerAskedSaid[e.Asked]
@@ -507,9 +519,10 @@ func reportChanges(prevAt, now time.Time, old, cur *stateReport, fresh bool, nam
 var moveWhy = map[string]string{
 	"start": "the radio had just started", "shared": "a neighbour uses its channel", "better": "another rates better",
 	"interference": "interference on its channel", "own": "too near its own 5 GHz", "radar": "radar was found on its channel",
-	"wide": "widened to the width it is set to",
+	"wide": "widened to the width it is set to", "keep": "to the channel it keeps for a client",
 }
 
+// moveKey is what makes two of RRM's moves the same one.
 func moveKey(m rrmMove) string {
 	return fmt.Sprintf("%s|%d|%d|%s|%s|%d|%s", m.Band, m.From, m.To, m.Why, m.State, m.At, m.AP)
 }
@@ -657,6 +670,7 @@ func neighboursChanged(old, cur *rrmState, name func(hierarchy.NodeID) string,
 	return out
 }
 
+// joinNames says names as a sentence does: "a", "a and b", "a, b and c".
 func joinNames(names []string) string {
 	switch len(names) {
 	case 0:
@@ -840,6 +854,7 @@ func hourSaid(hour time.Time, p conditions.HealthPoint, reports int, first time.
 	return conditions.APEvent{At: hour.Add(time.Hour), Kind: "hour", Text: "the hour: " + strings.Join(parts, "; "), Detail: mustJSON(d)}
 }
 
+// plural is the "s" a count other than one takes.
 func plural(n int) string {
 	if n == 1 {
 		return ""

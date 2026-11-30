@@ -51,6 +51,7 @@ type subnet struct {
 // trickle.
 type counter map[int64]int
 
+// add counts one at a time, by its second.
 func (c counter) add(t time.Time) {
 	c[t.Unix()]++
 }
@@ -216,6 +217,7 @@ func (b *Book) Knocked(h Hello) error {
 	return nil
 }
 
+// tlsVersion is a TLS version as people write it.
 func tlsVersion(v uint16) string {
 	switch v {
 	case tls.VersionTLS10:

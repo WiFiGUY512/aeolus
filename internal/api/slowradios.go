@@ -177,7 +177,7 @@ func slowRadiosOf(list []testRecord, now time.Time, name func(hierarchy.NodeID) 
 			here = append(here, t)
 		}
 		var run []alerts.SlowTest
-		var oldest time.Time
+		var oldest, newest time.Time
 		by := map[hierarchy.NodeID]bool{}
 		for _, t := range here {
 			st, ok := judge(t)
@@ -189,6 +189,9 @@ func slowRadiosOf(list []testRecord, now time.Time, name func(hierarchy.NodeID) 
 			}
 			if !slow(st) {
 				break
+			}
+			if len(run) == 0 {
+				newest = t.at
 			}
 			run, oldest = append(run, st), t.at
 			by[t.tester] = true
@@ -238,7 +241,7 @@ func slowRadiosOf(list []testRecord, now time.Time, name func(hierarchy.NodeID) 
 			continue
 		}
 		since := oldest
-		out[k.on] = append(out[k.on], alerts.SlowRadio{Band: k.band, Tests: run, Since: &since})
+		out[k.on] = append(out[k.on], alerts.SlowRadio{Band: k.band, Tests: run, Since: &since, Last: &newest})
 	}
 	for _, list := range out {
 		sort.Slice(list, func(i, j int) bool { return list[i].Band < list[j].Band })

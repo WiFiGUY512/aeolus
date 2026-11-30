@@ -1,0 +1,33 @@
+first look:
+  { "port": "lan2", "mac": "02:00:00:00:0a:21", "vlan": 30, "ago": 1 }
+  { "port": "lan2", "mac": "02:00:00:00:0a:20", "vlan": 30, "ago": 45 }
+  { "port": "lan3", "mac": "02:00:00:00:0a:30", "vlan": 1, "ago": 0 }
+  { "port": "lan3", "mac": "02:00:00:00:0a:32", "vlan": 1, "ago": 0 }
+  { "port": "lan4", "mac": "02:00:00:00:0a:40", "vlan": 0, "ago": 0 }
+news: lan2=02:00:00:00:0a:20/30,02:00:00:00:0a:21/30 lan3=02:00:00:00:0a:30/1,02:00:00:00:0a:32/1 lan4=02:00:00:00:0a:40/0
+the camera quiet, 300 s on: [ { "port": "lan2", "mac": "02:00:00:00:0a:20", "vlan": 30, "ago": 345 } ]
+news is the same: yes
+a second before HOLD: [ { "port": "lan2", "mac": "02:00:00:00:0a:20", "vlan": 30, "ago": 899 } ]
+at HOLD: [ ]
+news without it: lan2=02:00:00:00:0a:21/30 lan3=02:00:00:00:0a:30/1,02:00:00:00:0a:32/1 lan4=02:00:00:00:0a:40/0
+lan2 unplugged: lan3=02:00:00:00:0a:30/1,02:00:00:00:0a:32/1 lan4=02:00:00:00:0a:40/0
+moved to lan3: [ { "port": "lan3", "mac": "02:00:00:00:0a:21", "vlan": 30, "ago": 0 } ]
+an older entry elsewhere: [ { "port": "lan3", "mac": "02:00:00:00:0a:21", "vlan": 30, "ago": 10 } ]
+on two VLANs: 2 hosts
+behind a switch: 64 listed of 74, first 02:00:00:00:0b:00 (0 s), last 02:00:00:00:0b:3f (63 s)
+news: lan2=many lan3=02:00:00:00:0a:30/1
+five fewer behind it is no news: yes
+NEWS_MOST on a port are told: yes
+lan2 (DEVTYPE=dsa INTERFACE=lan2 IFINDEX=5): a port
+eth1 (INTERFACE=eth1 IFINDEX=3): a port
+eth1 (no uevent): a port
+bond0 (DEVTYPE=bond INTERFACE=bond0): a port
+aeolus_b9003 (DEVTYPE=vxlan INTERFACE=aeolus_b9003 IFINDEX=31): not a port
+aeolus_port_x (INTERFACE=aeolus_port_x): not a port
+vx-own (INTERFACE=vx-own DEVTYPE=vxlan): not a port
+gre4t-site (DEVTYPE=gretap): not a port
+phy0-ap0 (DEVTYPE=wlan INTERFACE=phy0-ap0): not a port
+lan9 (NOTDEVTYPE=vxlan): a port
+(null) (): not a port
+no ports: [ ], ""
+nothing learned: [ ]

@@ -1,6 +1,6 @@
 # 0155. More of each client in the list
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-13
 - Proposed by: Griff: "now we are down to the little things, Im trying to be information rich right now, and we can pare down or graph, incorporate into visually appealing structures later"; asked "can you think of things?"; and of a device's own name under one he gave it, "'Calls itself' is unnecessary, just print it". The list of what to add is Claude's
 - Refines: 0066, 0118, 0143, 0153, 0154

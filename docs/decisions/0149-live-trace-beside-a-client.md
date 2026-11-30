@@ -1,6 +1,6 @@
 # 0149. Live Trace beside a client, in a window of its own
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-13
 - Proposed by: Griff, of the client list: "I feel like live trace should be here to the left of reconnect, because I would likely be using reconnect often to test this directly, rather than near the client history inside the client link, also it should do a pop out window rather than open up at the top of the page as that jump becomes visually jarring". Written up by Claude
 - Refines: 0144, 0148, 0107

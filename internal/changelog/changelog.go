@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -58,10 +59,12 @@ type APBreakError struct {
 	Err error
 }
 
+// Error says which AP would no longer resolve, and why.
 func (e *APBreakError) Error() string {
 	return fmt.Sprintf("refused: AP %s would no longer resolve: %v", e.AP, e.Err)
 }
 
+// Unwrap is why.
 func (e *APBreakError) Unwrap() error { return e.Err }
 
 // Entry is one row of the change log.
@@ -135,6 +138,8 @@ func dsn(path string) string {
 	return "file:" + p + "?_pragma=busy_timeout(5000)&_pragma=locking_mode(exclusive)&_pragma=journal_mode(wal)&_txlock=immediate"
 }
 
+// migrate makes a new change log's tables. A log at this manager's schema
+// is left as it is, and any other is refused.
 func (l *Log) migrate() error {
 	var v int
 	if err := l.db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
@@ -160,6 +165,9 @@ func (l *Log) migrate() error {
 	return fmt.Errorf("change log schema version %d is newer than this manager (%d)", v, schemaVersion)
 }
 
+// replay makes the state the log's changes come to, each run in order from
+// the first, as it was run when it was made: where every AP's version and
+// what ends itself come from when the manager starts.
 func (l *Log) replay() error {
 	entries, err := l.Entries(0, 0)
 	if err != nil {
@@ -185,6 +193,58 @@ func (l *Log) replay() error {
 
 // Close closes the database.
 func (l *Log) Close() error { return l.db.Close() }
+
+// InUse says whether another process has the log at path open (0374): a
+// running manager keeps everyone else out of it. A path with nothing at it
+// is not in use.
+func InUse(path string) bool {
+	if _, err := os.Stat(path); err != nil {
+		return false
+	}
+	p := filepath.ToSlash(path)
+	db, err := sql.Open("sqlite3", "file:"+(&url.URL{Path: p}).EscapedPath()+"?_pragma=busy_timeout(300)&_txlock=immediate")
+	if err != nil {
+		return false
+	}
+	defer db.Close()
+	tx, err := db.Begin()
+	if err != nil {
+		return strings.Contains(err.Error(), "locked") || strings.Contains(err.Error(), "busy")
+	}
+	tx.Rollback()
+	return false
+}
+
+// RestoreGap is how far past its last change a log put back from a backup
+// numbers its next one (0374).
+const RestoreGap = 100000
+
+// Skip has the log at path, which no process has open, number its next
+// change by more than its last (0374). An AP's config version is the number
+// of the change that last altered it, and an AP may hold the version of a
+// change made after the backup was, which the log put back knows nothing
+// of: a new change given that number would be taken by the AP for the
+// config it already runs. Past the gap, no number is given twice.
+func Skip(path string, by int64) error {
+	p := (&url.URL{Path: filepath.ToSlash(path)}).EscapedPath()
+	db, err := sql.Open("sqlite3", "file:"+p+"?_pragma=busy_timeout(5000)&_txlock=immediate")
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	// The row is there once the log has a change: a log with none has
+	// handed no number out.
+	_, err = db.Exec(`UPDATE sqlite_sequence SET seq = seq + ? WHERE name = 'changes'`, by)
+	return err
+}
+
+// CopyTo writes a whole copy of the log, as it stands at one moment, to a
+// path there is nothing at, while the log goes on being used (0374): the
+// log keeps everyone else out of its file, so only it can make one.
+func (l *Log) CopyTo(path string) error {
+	_, err := l.db.Exec(`VACUUM INTO ?`, path)
+	return err
+}
 
 // Commit validates a change against the current state, records it and applies
 // it. A refused change leaves both the log and the state untouched.
@@ -251,6 +311,7 @@ func (l *Log) Preview(actor string, op change.Op) (*change.State, change.Effect,
 	return run(l.state.Clone(), op)
 }
 
+// insert writes one entry, and gives its sequence number.
 func (l *Log) insert(e Entry) (int64, error) {
 	op, err := json.Marshal(e.Op)
 	if err != nil {
@@ -459,6 +520,8 @@ type libraryUse struct {
 	Port, MTU                    int
 }
 
+// uses is what a transport that names a concentrator and a VNI takes from
+// the library, at a node with this ancestry.
 func uses(s *change.State, concentrator, vni any, ancestry []hierarchy.NodeID) libraryUse {
 	id, _ := concentrator.(string)
 	k, ok := s.Library.Get(id)

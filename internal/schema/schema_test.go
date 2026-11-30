@@ -5,6 +5,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
+	"sort"
 	"strings"
 	"testing"
 
@@ -179,8 +181,9 @@ func TestLeaves(t *testing.T) {
 			t.Errorf("unexpected leaf %s", l)
 		}
 		// A name that fits each place: a VLAN for a tunnel port's VNI (0058),
-		// a client's MAC for where it belongs (0319).
-		name := strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(l, "vxlan.*", "vxlan.50"), "homes.*", "homes.02:00:00:00:00:0a"), "*", "x")
+		// a client's MAC for where it belongs (0319), a BSSID for a known
+		// network (0417).
+		name := strings.NewReplacer("vxlan.*", "vxlan.50", "homes.*", "homes.02:00:00:00:00:0a", "rogues.named.*", "rogues.named.02:00:00:00:00:0b", "*", "x").Replace(l)
 		if f, err := sch.Field(hierarchy.Path(name)); err != nil && !strings.HasPrefix(l, "concentrators.") {
 			t.Errorf("%s is not a field: %v", l, err)
 		} else if err == nil && f.Path == "" {
@@ -595,5 +598,44 @@ func must(t *testing.T, err error) {
 	t.Helper()
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A setting another took the place of says which (0365): the forms do not
+// offer it, and show it, where it is still set, with the one to set
+// instead. The one named is a field, is not itself replaced, and both are
+// of one tree; the old one's description names the new.
+func TestReplacedFieldsNameWhatTookTheirPlace(t *testing.T) {
+	sch, err := V1()
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := sch.Describe()
+	var marked []string
+	for path, f := range d.Fields {
+		by, ok := f["x-aeolus-replaced-by"].(string)
+		if !ok {
+			continue
+		}
+		marked = append(marked, path)
+		now := d.Fields[by]
+		if now == nil {
+			t.Errorf("%s is replaced by %s, which is no field", path, by)
+			continue
+		}
+		if _, again := now["x-aeolus-replaced-by"]; again {
+			t.Errorf("%s is replaced by %s, which is replaced itself", path, by)
+		}
+		if f["x-aeolus-tree"] != now["x-aeolus-tree"] {
+			t.Errorf("%s is of %v and %s of %v", path, f["x-aeolus-tree"], by, now["x-aeolus-tree"])
+		}
+		name := by[strings.LastIndex(by, ".")+1:]
+		if desc, _ := f["description"].(string); !strings.Contains(desc, "Set "+name+" instead") {
+			t.Errorf("%s does not say to set %s instead: %q", path, name, desc)
+		}
+	}
+	sort.Strings(marked)
+	if want := []string{"assurance.tests.window", "assurance.tests.wire"}; !slices.Equal(marked, want) {
+		t.Errorf("replaced: %v, want %v", marked, want)
 	}
 }

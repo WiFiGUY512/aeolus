@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/WiFiGUY512/aeolus/internal/access"
 	"github.com/WiFiGUY512/aeolus/internal/alerts"
 	"github.com/WiFiGUY512/aeolus/internal/change"
 	"github.com/WiFiGUY512/aeolus/internal/conditions"
@@ -113,10 +112,13 @@ type joinTally struct {
 	bad        int
 }
 
+// newTally is a tally of nothing yet.
 func newTally() *joinTally {
 	return &joinTally{on: map[string]time.Time{}, failed: map[string]time.Time{}, tried: map[string]bool{}}
 }
 
+// add counts a client's attempts into the tally: that it tried, how many
+// times and how many failed, and when it last got on and last failed.
 func (t *joinTally) add(j conditions.Join) {
 	t.tried[j.MAC] = true
 	t.attempts += j.Attempts
@@ -270,9 +272,11 @@ func (s *Server) rejoining(state *change.State, now time.Time) map[hierarchy.Nod
 	// Where else each that comes back did so, or stayed, from its attempts
 	// of the hour, all of them: one that did not come online says it had
 	// left where it was.
+	// How many times is too many is each AP's own line (0368).
+	bars := barsBy(state)
 	var macs []string
 	for _, k := range order {
-		if tallies[k].times >= rejoinsFewest && !slices.Contains(macs, k.mac) {
+		if tallies[k].times >= bars(k.ap).Rejoins && !slices.Contains(macs, k.mac) {
 			macs = append(macs, k.mac)
 		}
 	}
@@ -285,16 +289,11 @@ func (s *Server) rejoining(state *change.State, now time.Time) map[hierarchy.Nod
 			ons[mac] = append(ons[mac], journey.Online{AP: a.AP, At: a.Started, Tried: a.Outcome != "online" && a.Outcome != "connected", Signal: a.Signal()})
 		}
 	}
-	name := func(id hierarchy.NodeID) string {
-		if n, ok := state.Org.Locations.Node(id); ok {
-			return n.Name
-		}
-		return string(id)
-	}
+	name := namer(state.Org.Locations)
 	fared := map[string]map[hierarchy.NodeID]string{}
 	for _, k := range order {
 		t := tallies[k]
-		if t.times < rejoinsFewest {
+		if t.times < bars(k.ap).Rejoins {
 			continue
 		}
 		who := k.mac
@@ -304,11 +303,11 @@ func (s *Server) rejoining(state *change.State, now time.Time) map[hierarchy.Nod
 			who = c.Host + " (" + k.mac + ")"
 		}
 		if fared[k.mac] == nil {
-			fared[k.mac] = journey.Fared(ons[k.mac], rejoinsFewest, now)
+			fared[k.mac] = journey.Fared(ons[k.mac], bars(k.ap).Rejoins, now)
 		}
 		same, stays := journey.Elsewhere(fared[k.mac], k.ap, name)
-		since := t.first
-		out[k.ap] = append(out[k.ap], alerts.Rejoining{MAC: k.mac, Who: who, Times: t.times, Every: t.last.Sub(t.first) / time.Duration(t.times-1), Since: &since,
+		since, last := t.first, t.last
+		out[k.ap] = append(out[k.ap], alerts.Rejoining{MAC: k.mac, Who: who, Times: t.times, Every: t.last.Sub(t.first) / time.Duration(t.times-1), Since: &since, Last: &last,
 			Same: same, Stays: stays, Heard: journey.SignalsOf(journey.Heard(ons[k.mac]), k.ap, name)})
 	}
 	return out
@@ -365,11 +364,15 @@ func (s *Server) failingJoins(state *change.State, now time.Time) map[hierarchy.
 		}
 		mine := []conditions.JoinStop{}
 		var since []time.Time
+		var last time.Time // when the latest of them last got no further (0401)
 		for mac, st := range latest {
 			if !afterLetOn[st.Stage] {
 				continue
 			}
 			mine = append(mine, st)
+			if st.Last.After(last) {
+				last = st.Last
+			}
 			// Since its first failure after it was last on, as near as the
 			// stops say: the first of this kind, where that was after.
 			at := st.Last
@@ -390,6 +393,7 @@ func (s *Server) failingJoins(state *change.State, now time.Time) map[hierarchy.
 		// It became so when the last of the fewest it takes got no further.
 		slices.SortFunc(since, func(a, b time.Time) int { return a.Compare(b) })
 		f.Since = &since[joinsFewest-1]
+		f.Last = &last
 		out[k.ap] = append(out[k.ap], f)
 	}
 	return out
@@ -401,13 +405,7 @@ func (s *Server) failingJoins(state *change.State, now time.Time) map[hierarchy.
 func (s *Server) joinsView(c call, under hierarchy.NodeID, from, now time.Time) ([]joinsNetwork, error) {
 	t := c.state.Org.Locations
 	shown := map[hierarchy.NodeID]bool{}
-	for _, id := range t.APs() {
-		if !may(c, change.Locations, t, id, access.View) {
-			continue
-		}
-		if under != "" && under != id && !slices.Contains(t.Ancestry(id), under) {
-			continue
-		}
+	for _, id := range mayView(c, under) {
 		shown[id] = true
 	}
 	joins, stops, err := s.joined(c.state, from)
@@ -423,12 +421,7 @@ func (s *Server) joinsView(c call, under hierarchy.NodeID, from, now time.Time) 
 		}
 		return false
 	}
-	name := func(id hierarchy.NodeID) string {
-		if n, ok := t.Node(id); ok {
-			return n.Name
-		}
-		return string(id)
-	}
+	name := namer(t)
 	type apKey struct {
 		net string
 		ap  hierarchy.NodeID

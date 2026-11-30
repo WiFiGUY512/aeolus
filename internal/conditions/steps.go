@@ -119,6 +119,9 @@ func (s *Store) AddStepsOnce(name string, all []StepsAt) (bool, error) {
 	return true, tx.Commit()
 }
 
+// addSteps counts what an AP timed into the hour it was timed in (0141), by
+// network and step: once more, its time added and its slowest kept; or, with
+// no time, once more that no answer came.
 func addSteps(tx *sql.Tx, ap hierarchy.NodeID, at time.Time, steps []StepTime) error {
 	for _, st := range steps {
 		n, ms, failed := 1, 0.0, 0
@@ -148,12 +151,11 @@ func (s *Store) StepsSince(since time.Time, fn func(StepHour) error) error {
 	defer rows.Close()
 	for rows.Next() {
 		var h StepHour
-		var ap string
 		var hour int64
-		if err := rows.Scan(&ap, &h.Network, &h.Step, &hour, &h.N, &h.MS, &h.Most, &h.Failed); err != nil {
+		if err := rows.Scan(&h.AP, &h.Network, &h.Step, &hour, &h.N, &h.MS, &h.Most, &h.Failed); err != nil {
 			return err
 		}
-		h.AP, h.At = hierarchy.NodeID(ap), time.Unix(hour, 0).UTC()
+		h.At = time.Unix(hour, 0).UTC()
 		if err := fn(h); err != nil {
 			return err
 		}

@@ -1,0 +1,30 @@
+table bridge aeolus_traffic
+delete table bridge aeolus_traffic
+table bridge aeolus_traffic {
+	set up_be5cd {
+		type ether_addr
+		size 8192
+		flags dynamic,timeout
+		timeout 10m
+	}
+	set down_be5cd {
+		type ether_addr
+		size 8192
+		flags dynamic,timeout
+		timeout 10m
+	}
+	chain forward {
+		type filter hook forward priority 10; policy accept;
+		iifname "aw861e1r*" ip dscp set ef
+		iifname "aw861e1r*" ip6 dscp set ef
+		oifname "aw861e1r*" ip dscp set ef
+		oifname "aw861e1r*" ip6 dscp set ef
+		iifname "awbe5cdr*" ip dscp set cs1
+		iifname "awbe5cdr*" ip6 dscp set cs1
+		oifname "awbe5cdr*" ip dscp set cs1
+		oifname "awbe5cdr*" ip6 dscp set cs1
+		iifname "awbe5cdr*" update @up_be5cd { ether saddr limit rate over 125000 bytes/second burst 125000 bytes } drop
+		oifname "awbe5cdr*" ether daddr & 01:00:00:00:00:00 == 00:00:00:00:00:00 update @down_be5cd { ether daddr limit rate over 625000 bytes/second burst 625000 bytes } drop
+		oifname "awbe5cdr*" limit rate over 2500000 bytes/second burst 2500000 bytes drop
+	}
+}

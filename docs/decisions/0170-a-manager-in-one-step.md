@@ -1,6 +1,6 @@
 # 0170. A manager in one step
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-16
 - Proposed by: Griff: "ultimately we also need to put together an aeolus server build package or script install or helper script". Written up by Claude
 - Refines: 0011, 0083

@@ -1,6 +1,6 @@
 # 0153. A name a person gives a client
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-13
 - Proposed by: Griff: "I want the ability to add a name to clients, like for instance my bambu printer comes up FN net ... it doesnt appear to have a hostname and I cant give it one easily. How do I add a name in clients tab". Written up by Claude
 - Refines: 0066, 0067, 0118

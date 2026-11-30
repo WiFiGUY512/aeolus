@@ -55,17 +55,15 @@ type termSession struct {
 	out  chan []byte   // what the shell prints, for the browser
 	done chan struct{} // closed when the terminal ends
 
-	mu      sync.Mutex
-	why     string // why it ended
-	ended   time.Time
-	last    time.Time // when someone last typed, or it last printed
-	ap1     bool      // the AP has opened its side
-	reading bool      // a browser reads it now
-	sess    *ssh.Session
-	stdin   io.WriteCloser
-	client  *ssh.Client
-	cols    int
-	rows    int
+	mu     sync.Mutex
+	why    string    // why it ended
+	last   time.Time // when someone last typed, or it last printed
+	ap1    bool      // the AP has opened its side
+	sess   *ssh.Session
+	stdin  io.WriteCloser
+	client *ssh.Client
+	cols   int
+	rows   int
 }
 
 // terms is the terminals open, by ID.
@@ -74,12 +72,14 @@ type terms struct {
 	m  map[string]*termSession
 }
 
+// get is the session of an ID, or nil where there is none.
 func (t *terms) get(id string) *termSession {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.m[id]
 }
 
+// put keeps a session under its ID.
 func (t *terms) put(s *termSession) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -89,6 +89,7 @@ func (t *terms) put(s *termSession) {
 	t.m[s.id] = s
 }
 
+// drop forgets the session of an ID.
 func (t *terms) drop(id string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -102,7 +103,7 @@ func (t *termSession) end(why string) {
 		t.mu.Unlock()
 		return
 	}
-	t.why, t.ended = why, time.Now()
+	t.why = why
 	stdin, sess, client := t.stdin, t.sess, t.client
 	close(t.done)
 	t.mu.Unlock()
@@ -119,6 +120,7 @@ func (t *termSession) end(why string) {
 	}
 }
 
+// isClosed says whether a channel is closed, without waiting on it.
 func isClosed(c chan struct{}) bool {
 	select {
 	case <-c:
@@ -128,6 +130,7 @@ func isClosed(c chan struct{}) bool {
 	}
 }
 
+// touch notes that the session was used just now.
 func (t *termSession) touch() {
 	t.mu.Lock()
 	t.last = time.Now()
@@ -138,8 +141,11 @@ func (t *termSession) touch() {
 // in the AP's POSTs; what it writes goes out on the AP's GET.
 type apConn struct{ t *termSession }
 
+// Read reads what the AP posted.
 func (c apConn) Read(b []byte) (int, error) { return c.t.apR.Read(b) }
 
+// Write hands a copy of b to the AP's next GET. Once the session has ended
+// it fails as a closed connection does.
 func (c apConn) Write(b []byte) (int, error) {
 	p := append([]byte(nil), b...)
 	select {
@@ -150,6 +156,8 @@ func (c apConn) Write(b []byte) (int, error) {
 	}
 }
 
+// The rest of a net.Conn: closing it ends the session, its addresses are
+// names, and it keeps no deadlines.
 func (c apConn) Close() error                       { c.t.end("closed"); return nil }
 func (c apConn) LocalAddr() net.Addr                { return termAddr("manager") }
 func (c apConn) RemoteAddr() net.Addr               { return termAddr(c.t.ap) }
@@ -159,6 +167,7 @@ func (c apConn) SetWriteDeadline(t time.Time) error { return nil }
 
 type termAddr string
 
+// Network and String make a name a net.Addr.
 func (a termAddr) Network() string { return "aeolus-terminal" }
 func (a termAddr) String() string  { return string(a) }
 
@@ -174,8 +183,8 @@ type liveShell struct {
 func (s *Server) termOpen(w http.ResponseWriter, r *http.Request, c call) error {
 	id := hierarchy.NodeID(r.PathValue("ap"))
 	t := c.state.Org.Locations
-	if n, ok := t.Node(id); !ok || n.Kind != hierarchy.KindAP || !may(c, change.Locations, t, id, access.View) {
-		return errNotFound
+	if err := apNode(c, id); err != nil {
+		return err
 	}
 	if !may(c, change.Locations, t, id, access.Shell) {
 		return &apiError{http.StatusForbidden, "a terminal is a shell on the AP as root, which needs the shell right on it: an admin's (0198)"}

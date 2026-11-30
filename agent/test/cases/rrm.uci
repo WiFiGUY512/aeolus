@@ -300,6 +300,10 @@ config rrm 'aeolus_rrm'
 	option apc_clients 'ask'
 	option apc_client_floor '-80'
 	option apc_hold '24'
+	list keep '2g 1'
+	list keep_for '02:00:00:00:00:0d 2g 1'
+	list keep_for '02:00:00:00:00:0e 2g 6'
+	list keep_for '02:00:00:00:00:0f 2g 11'
 
 package usteer
 
@@ -409,3 +413,5 @@ config odhcpd 'odhcpd'
 	option leasefile '/tmp/odhcpd.leases'
 	option leasetrigger '/usr/sbin/odhcpd-update'
 	option loglevel '4'
+
+package iot-radio

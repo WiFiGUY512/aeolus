@@ -1,6 +1,6 @@
 # 0301. A radio being set up again
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-11-04
 - Proposed by: Griff, from porting's B43, closed as by design on 2026-11-03: "decide per caller what a pending radio should mean". Written up by Claude
 - Refines: 0039 (the state report), 0057 (the apply check), 0065 (the DHCP watch), 0073 (radio resource management), 0089 (guard intervals), 0118 (client connections), 0138 (steering), 0148 (captures), 0201 (off the air when lost), 0207 (telemetry by the minute), 0209 (the AP's address on its own Wi-Fi), 0224 (802.11r key holders), 0253 (facts wait for a radio's networks)

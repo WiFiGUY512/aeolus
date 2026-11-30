@@ -1,6 +1,6 @@
 # 0146. A failure's frames from hostapd's own rings
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-13
 - Proposed by: Griff, when the C-360's monitor interfaces were tied to its crashes: "can we capture it on demand and have that demand be triggered by every association attempt?", and then "doesnt the radio already have the bits we are interested in in the ring buffer?" Written up by Claude
 - Refines: 0135, 0118, 0144

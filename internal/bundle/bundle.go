@@ -20,6 +20,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/WiFiGUY512/aeolus/internal/wholefile"
 )
 
 // File is one of a bundle's files.
@@ -142,6 +144,7 @@ func Open(dir string, keep int) (*Store, error) {
 
 var versionRE = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
 
+// manifest is where a release's manifest is kept.
 func (s *Store) manifest(version string) string {
 	return filepath.Join(s.dir, "manifests", version+".json")
 }
@@ -165,7 +168,7 @@ func (s *Store) Put(b Bundle, contents map[string][]byte, now time.Time) (Bundle
 		if !ok {
 			return Bundle{}, fmt.Errorf("bundle %s: no contents for %s", b.Version, f.Path)
 		}
-		if err := writeAtomic(filepath.Join(s.dir, "files", f.SHA256), data); err != nil {
+		if err := wholefile.Write(filepath.Join(s.dir, "files", f.SHA256), data, 0o644); err != nil {
 			return Bundle{}, err
 		}
 	}
@@ -173,20 +176,13 @@ func (s *Store) Put(b Bundle, contents map[string][]byte, now time.Time) (Bundle
 	if err != nil {
 		return Bundle{}, err
 	}
-	if err := writeAtomic(s.manifest(b.Version), raw); err != nil {
+	if err := wholefile.Write(s.manifest(b.Version), raw, 0o644); err != nil {
 		return Bundle{}, err
 	}
 	return b, s.prune()
 }
 
-func writeAtomic(p string, data []byte) error {
-	tmp := p + ".new"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, p)
-}
-
+// read is the bundle of a release, from its manifest.
 func (s *Store) read(version string) (Bundle, error) {
 	raw, err := os.ReadFile(s.manifest(version))
 	if err != nil {

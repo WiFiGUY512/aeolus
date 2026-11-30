@@ -425,9 +425,6 @@ type clientTest struct {
 	Way []wayPoint `json:"way,omitempty"`
 }
 
-// testWire is where a test over the wire was made (0128): the device, the
-// uplink's port or a tunnel's own; the VLAN, and whether the port carries
-// it tagged; or the tunnel's VNI.
 // testRoam is one roam a test made (0225): to which BSSID, on which band,
 // heard how strongly; whether it was let on there, in how many ms from its
 // first authentication there, as the roaming page times a client's, and
@@ -455,6 +452,9 @@ type testRoam struct {
 // page has them (0136).
 var testRoamKinds = map[string]bool{"ft": true, "cached": true, "keys": true, "full": true}
 
+// testWire is where a test over the wire was made (0128): the device, the
+// uplink's port or a tunnel's own; the VLAN, and whether the port carries
+// it tagged; or the tunnel's VNI.
 type testWire struct {
 	Device string `json:"device"`
 	VLAN   int    `json:"vlan,omitempty"`
@@ -578,6 +578,9 @@ type testScanning struct {
 
 var testStages = map[string]bool{"find": true, "auth": true, "assoc": true, "signin": true, "key": true, "dhcp": true, "gateway": true, "dns": true, "speed": true, "path": true, "roam": true}
 
+// check refuses a client test's detail that is not well formed: its words
+// short and printable, its addresses addresses, and its times, rates and
+// speeds within what a test can come to.
 func (t *clientTest) check() error {
 	bad := func(format string, args ...any) error {
 		return badRequest("detail: "+format, args...)

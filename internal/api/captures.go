@@ -15,6 +15,7 @@ import (
 	"github.com/WiFiGUY512/aeolus/internal/access"
 	"github.com/WiFiGUY512/aeolus/internal/change"
 	"github.com/WiFiGUY512/aeolus/internal/conditions"
+	"github.com/WiFiGUY512/aeolus/internal/hierarchy"
 )
 
 // Captures (0135): of each attempt to come online that fails, its AP keeps
@@ -156,6 +157,45 @@ func fileName(s string) string {
 	return strings.Trim(s, "-.")
 }
 
+// captureKept is the capture kept of the attempt a request names by its
+// ID, with the attempt: a 404 where there is no such attempt, the caller
+// may not capture on its AP, or no capture is kept of it.
+func (s *Server) captureKept(r *http.Request, c call) (conditions.Connection, *conditions.Capture, error) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id < 1 {
+		return conditions.Connection{}, nil, errNotFound
+	}
+	cn, k, ok, err := s.conds.CaptureOf(id)
+	if err != nil {
+		return cn, nil, err
+	}
+	if !ok || !may(c, change.Locations, c.state.Org.Locations, cn.AP, access.Capture) {
+		return cn, nil, errNotFound
+	}
+	if k == nil {
+		return cn, nil, &apiError{http.StatusNotFound, "no capture is kept of this attempt"}
+	}
+	return cn, k, nil
+}
+
+// apFileName is an AP's name as part of a file's: its ID where its name has
+// nothing a file name can hold, or it is gone.
+func apFileName(t *hierarchy.Tree, ap hierarchy.NodeID) string {
+	if n, ok := t.Node(ap); ok && fileName(n.Name) != "" {
+		return fileName(n.Name)
+	}
+	return string(ap)
+}
+
+// pcapngFile says a pcapng file follows, to be saved under name: not kept
+// by anything between, and not taken for anything else.
+func pcapngFile(w http.ResponseWriter, name string) {
+	w.Header().Set("Content-Type", "application/x-pcapng")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+}
+
 // connectionCapture is the capture kept of one attempt (0135), as a file
 // Wireshark opens: GET /v1/connections/{id}/capture, id being the
 // attempt's, as a client's attempts give it. Whoever may view the attempt's
@@ -164,32 +204,14 @@ func fileName(s string) string {
 // at off the network. 404 where no capture is kept of it: it did not fail,
 // nothing was heard of it, its AP keeps none, or newer ones took its place.
 func (s *Server) connectionCapture(w http.ResponseWriter, r *http.Request, c call) error {
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil || id < 1 {
-		return errNotFound
-	}
-	cn, k, ok, err := s.conds.CaptureOf(id)
+	cn, k, err := s.captureKept(r, c)
 	if err != nil {
 		return err
 	}
-	t := c.state.Org.Locations
-	if !ok || !may(c, change.Locations, t, cn.AP, access.Capture) {
-		return errNotFound
-	}
-	if k == nil {
-		return &apiError{http.StatusNotFound, "no capture is kept of this attempt"}
-	}
-	name := string(cn.AP)
-	if n, ok := t.Node(cn.AP); ok && fileName(n.Name) != "" {
-		name = fileName(n.Name)
-	}
-	name = fmt.Sprintf("aeolus-%s-%s-%s.pcapng", name, strings.ReplaceAll(cn.MAC, ":", ""), cn.Started.UTC().Format("20060102-150405Z"))
+	name := fmt.Sprintf("aeolus-%s-%s-%s.pcapng", apFileName(c.state.Org.Locations, cn.AP), strings.ReplaceAll(cn.MAC, ":", ""), cn.Started.UTC().Format("20060102-150405Z"))
 	slog.Info("capture read", "ap", cn.AP, "client", cn.MAC, "attempt", cn.ID, "by", c.actor)
-	w.Header().Set("Content-Type", "application/x-pcapng")
-	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+	pcapngFile(w, name)
 	w.Header().Set("Content-Length", strconv.Itoa(len(k.File)))
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
 	_, err = w.Write(k.File)
 	if err != nil {
 		slog.Warn("capture read: writing it", "err", err)

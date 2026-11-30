@@ -180,3 +180,103 @@ func TestReadAnOldSwitch(t *testing.T) {
 		t.Errorf("no TLS: %v", err)
 	}
 }
+
+// The ports of "show interfaces" (0357): the Ethernet ports alone, in the
+// switch's order, each with its link and its counters; and the ports a
+// switch's default route leaves by.
+func TestParsePorts(t *testing.T) {
+	raw, err := os.ReadFile("testdata/interfaces.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ports, err := ParsePorts(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, p := range ports {
+		names = append(names, p.Name)
+	}
+	// Not the port channel, the VLAN, the management port or the loopback;
+	// nor Ethernet4, which has no counters.
+	if got, want := strings.Join(names, " "), "Ethernet1 Ethernet2 Ethernet3/1 Ethernet10"; got != want {
+		t.Fatalf("ports = %s, want %s", got, want)
+	}
+	if p := ports[0]; !p.Up || p.Speed != 2500 || !p.Full || p.Description != "an AP" || p.InBytes != 5000000 || p.OutBytes != 9000000 ||
+		p.InErrors != 7 || p.OutErrors != 1 || p.InDiscards != 2 || p.OutDiscards != 0 || p.Changes != 5 {
+		t.Errorf("Ethernet1 = %+v", p)
+	}
+	// Without a link, no speed.
+	if p := ports[1]; p.Up || p.Speed != 0 {
+		t.Errorf("Ethernet2 = %+v", p)
+	}
+	if p := ports[2]; !p.Up || p.Speed != 100 || p.Full {
+		t.Errorf("Ethernet3/1 = %+v", p)
+	}
+	if p := ports[3]; p.Speed != 10000 || p.InBytes != 987654321012 || p.OutDiscards != 42 {
+		t.Errorf("Ethernet10 = %+v", p)
+	}
+	if _, err := ParsePorts([]byte(`[1]`)); err == nil {
+		t.Error("what is no answer was taken")
+	}
+	for _, c := range [][2]string{{"Ethernet2", "Ethernet10"}, {"Ethernet3/1", "Ethernet3/10"}, {"Ethernet3/2", "Ethernet10"}, {"Ethernet9", "Ethernet09a"}, {"Ethernet1", "Ethernet1/1"}} {
+		if !portLess(c[0], c[1]) || portLess(c[1], c[0]) {
+			t.Errorf("%s does not come before %s", c[0], c[1])
+		}
+	}
+
+	// The way out: behind a VLAN, the port its ARP has the router on.
+	for name, want := range map[string]string{"homelab": "Ethernet28", "tower-switch": "Ethernet1"} {
+		sw, err := Parse(name, fixture(t, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Join(sw.GatewayPorts(), " "); got != want {
+			t.Errorf("%s leaves by %q, want %q", name, got, want)
+		}
+	}
+	// A port channel's members; a routed port itself; a router not learned
+	// by its ARP, by the MAC table; one not learned at all, none.
+	sw := &Switch{Channels: map[string][]string{"Port-Channel7": {"Ethernet10", "Ethernet9"}},
+		Default: []NextHop{{Address: "10.0.0.1", Interface: "Vlan2"}, {Address: "10.0.0.2", Interface: "Ethernet5"}, {Address: "10.0.0.3", Interface: "Vlan3"}, {Address: "10.0.0.4", Interface: "Vlan4"}},
+		ARP:     []ARP{{Address: "10.0.0.1", MAC: "02:00:00:00:00:01", Interface: "Vlan2", Port: "Port-Channel7"}, {Address: "10.0.0.3", MAC: "02:00:00:00:00:03", Interface: "Vlan3"}, {Address: "10.0.0.4", MAC: "02:00:00:00:00:04", Interface: "Vlan4"}},
+		Learned: []Learned{{VLAN: 3, MAC: "02:00:00:00:00:03", Port: "Ethernet2"}}}
+	if got, want := strings.Join(sw.GatewayPorts(), " "), "Ethernet2 Ethernet5 Ethernet9 Ethernet10"; got != want {
+		t.Errorf("leaves by %q, want %q", got, want)
+	}
+}
+
+// ReadAll asks a switch its ports too, in the one request (0357).
+func TestReadAll(t *testing.T) {
+	answers := fixture(t, "homelab")
+	ports, err := os.ReadFile("testdata/interfaces.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Params struct {
+				Cmds []string `json:"cmds"`
+			} `json:"params"`
+		}
+		json.NewDecoder(r.Body).Decode(&req)
+		res := append([]json.RawMessage{}, answers...)
+		if n := len(req.Params.Cmds); n == len(Commands)+1 && req.Params.Cmds[n-1] == "show interfaces" {
+			res = append(res, ports)
+		}
+		json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": "aeolus", "result": res})
+	}))
+	defer srv.Close()
+	host := strings.TrimPrefix(srv.URL, "https://")
+	sw, err := ReadAll(context.Background(), NewHTTP(5*time.Second), host, "aeolus", "right")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sw.Hostname != "homelab" || len(sw.Ports) != 4 || sw.Ports[3].Name != "Ethernet10" || sw.At.IsZero() {
+		t.Errorf("switch = %s, ports %+v, at %v", sw.Hostname, sw.Ports, sw.At)
+	}
+	// Read alone asks for none, and has none.
+	if sw, err := Read(context.Background(), NewHTTP(5*time.Second), host, "aeolus", "right"); err != nil || len(sw.Ports) != 0 {
+		t.Errorf("Read: %v, ports %+v", err, sw)
+	}
+}

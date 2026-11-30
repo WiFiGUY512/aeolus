@@ -32,7 +32,7 @@ function depths(t) {
 
 // offers reads what each Services folder offers, as its page resolves it,
 // what it inherits included: by folder, its networks, each { id, ssid }.
-export async function offers(ctx) {
+async function offers(ctx) {
 	const folders = ctx.trees.services.list;
 	const pages = await Promise.allSettled(folders.map((f) => get(`/v1/trees/services/nodes/${encodeURIComponent(f.id)}`)));
 	const out = new Map();
@@ -51,7 +51,7 @@ export async function offers(ctx) {
 // reach is the networks a list of service folders offers, by ID, each with
 // its SSID and the folder it comes from; clash, where two of them offer one
 // network, says which.
-export function reach(list, have, name) {
+function reach(list, have, name) {
 	const nets = new Map();
 	let clash = null;
 	for (const f of list)

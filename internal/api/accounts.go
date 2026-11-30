@@ -140,6 +140,8 @@ func accountView(c call, acc access.Account, last map[string]time.Time) accountS
 	return v
 }
 
+// lastSignIns is when each account last signed in; none where the manager
+// keeps no sessions.
 func (s *Server) lastSignIns() map[string]time.Time {
 	if s.sessions == nil {
 		return nil
@@ -371,13 +373,9 @@ func (s *Server) signIns(w http.ResponseWriter, r *http.Request, c call) error {
 		return nil
 	}
 	q := r.URL.Query()
-	limit := 200
-	if v := q.Get("limit"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 || n > 1000 {
-			return badRequest("limit is 1 to 1000")
-		}
-		limit = n
+	limit, err := intParam(r, "limit", 200, 1000)
+	if err != nil {
+		return err
 	}
 	var want *bool
 	if v := q.Get("ok"); v != "" {

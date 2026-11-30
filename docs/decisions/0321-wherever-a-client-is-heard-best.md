@@ -1,6 +1,6 @@
 # 0321. Wherever a client is heard best
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-11-05
 - Proposed by: Griff, of the TV's rule (0319): "it needs to be dynamic, i want the tv steered to whatever AP is RF nearest, not a particular AP", and "the APs should be able to see the TV and compare between them". Written up by Claude
 - Refines: 0289 (sticky by what the other APs hear), 0319 (where a client belongs)

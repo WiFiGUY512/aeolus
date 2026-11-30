@@ -1,6 +1,6 @@
 # 0156. An AP's Bluetooth radio, lent to Home Assistant
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-13
 - Proposed by: Griff: "how can we attach Home Assistant (hestia) to the BLE radio in these APs"; and, to an ESPHome-compatible Bluetooth proxy on the AP, "perfect!! please start the process". Written up by Claude
 - Refines: 0081, 0119, 0126

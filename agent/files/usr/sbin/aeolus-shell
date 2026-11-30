@@ -35,14 +35,17 @@ for (let i = 1; i < length(ARGV); i++) {
 
 openlog('aeolus-shell', LOG_PID, LOG_DAEMON);
 
+// log says a thing in the system log, written out as printf would write it.
 function log(fmt, ...args) {
 	syslog(LOG_INFO, sprintf(fmt, ...args));
 }
 
+// note says it as a warning.
 function note(fmt, ...args) {
 	syslog(LOG_WARNING, sprintf(fmt, ...args));
 }
 
+// read is a file's text, trimmed, or null where it cannot be read.
 function read(path) {
 	let v = fs.readfile(path);
 	return v == null ? null : trim(v);
@@ -71,8 +74,10 @@ let db = null, db_handle = null;   // dropbear, on this AP
 let down = null;                   // the GET: what goes to dropbear
 let up = null;                     // the POSTs: what dropbear says
 let up_busy = false, up_wait = '';
+let up_head = false;               // the answer's header has come: without it, a connection that is over has answered nothing (0397)
 let base = null, token = null;
 
+// quit ends the terminal, once: it logs why, and lets go of what it holds open.
 function quit(why) {
 	if (ended)
 		return;
@@ -91,6 +96,8 @@ function quit(why) {
 	uloop.end();
 }
 
+// client is a connection to the manager for a path, trusting only its
+// certificate where one is given; null where it cannot be made.
 function client(path, cb) {
 	let uc = uclient.new(base + path, null, cb);
 	if (!uc)
@@ -122,14 +129,22 @@ up_go = function() {
 	if (!up) {
 		let uc;
 		uc = client('/v1/ap/terminal/' + id, {
-			header_done: function() {},
+			header_done: function() {
+				if (uc == up)
+					up_head = true;
+			},
 			data_read: function() {
 				while (length(uc.read() ?? ''))
 					;
 			},
+			// Over, which is not answered: a connection the manager closed
+			// while nothing was on it ends the next request at once, and its
+			// status is still that of the answer before (0397). This takes
+			// in none of the agent's own files, a terminal being what is
+			// left when they are broken, so it is written out here.
 			data_eof: function() {
 				if (uc == up)
-					up_done(uc.status()?.status ?? 0);
+					up_done(up_head ? uc.status()?.status ?? 0 : 0);
 			},
 			error: function(cb, code) {
 				if (uc == up && up_busy)
@@ -142,6 +157,7 @@ up_go = function() {
 		up = uc;
 	}
 	up_busy = true;
+	up_head = false;
 	if (!up.connect() || !up.request('POST', {
 		headers: { 'User-Agent': 'aeolus-shell', 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/octet-stream' },
 		post_data: body,
@@ -160,6 +176,7 @@ function on_db() {
 	up_go();
 }
 
+// main runs one terminal, by its ID, until it ends.
 function main() {
 	if (!match(id ?? '', /^[0-9a-f]{32}$/)) {
 		warn('usage: aeolus-shell <terminal ID> [-u <manager URL>] [-t <token file>] [-c <certificate, or none>]\n');

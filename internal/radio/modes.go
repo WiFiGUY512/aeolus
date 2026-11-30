@@ -106,3 +106,12 @@ var GI = map[int]string{800: "0.8", 1600: "1.6", 3200: "3.2"}
 
 // BandName is a band as people read it: 2.4 GHz, 5 GHz or 6 GHz.
 func BandName(band string) string { return bandName(band) }
+
+// BandSaid is BandName, or the band as it was given where it is none of
+// those: for a sentence, which says something of a band it does not know.
+func BandSaid(band string) string {
+	if name := bandName(band); name != "" {
+		return name
+	}
+	return band
+}

@@ -160,3 +160,24 @@ func get2(t *testing.T, f *fixture, path string) map[string]any {
 	}
 	return v
 }
+
+// Minutes the manager could not keep are not taken (0402): where its store
+// does not take them the AP is answered 503, so that it keeps what it sent
+// and sends it again; with the store well again the same minutes are kept.
+func TestMinutesNotKeptAreNotTaken(t *testing.T) {
+	f := newFixture(t)
+	_, token, _ := f.adopted()
+	at := (time.Now().Unix()/60 - 2) * 60
+	said := map[string]any{"sent": float64(time.Now().UnixMilli()), "minutes": []any{map[string]any{"at": at, "radios": []any{
+		map[string]any{"radio": "radio0", "band": "5g", "channel": 36, "width": 80, "power": 17, "busy": 20.0, "busy_max": 40.0, "rx": 5.5, "tx": 3.0, "noise": -95,
+			"clients": 1.0, "clients_max": 1, "tx_packets": 10, "tx_retries": 1, "tx_failed": 0, "rx_packets": 9, "tx_bytes": 1234, "rx_bytes": 654}}}}}
+	if code, _, b := f.apDo("POST", "/v1/ap/live", token, said, nil); code != 200 || b["minutes"] != float64(1) {
+		t.Fatalf("kept: %d %v", code, b)
+	}
+	// The store gone from under it: nothing is taken, and the AP is told.
+	must(t, f.conds.Close())
+	said["minutes"].([]any)[0].(map[string]any)["at"] = at + 60
+	if code, _, b := f.apDo("POST", "/v1/ap/live", token, said, nil); code != 503 {
+		t.Fatalf("with no store: %d %v, want 503", code, b)
+	}
+}

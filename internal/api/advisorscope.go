@@ -77,22 +77,6 @@ func advisorScopes(state *change.State) []hierarchy.NodeID {
 	return out
 }
 
-// scopeOf is the folder whose advisor reviews node (0212): the nearest at
-// or above it with a key of its own, or "" where none is.
-func scopeOf(state *change.State, node hierarchy.NodeID) hierarchy.NodeID {
-	scopes := map[hierarchy.NodeID]bool{}
-	for _, s := range advisorScopes(state) {
-		scopes[s] = true
-	}
-	chain := state.Org.Locations.Ancestry(node)
-	for i := len(chain) - 1; i >= 0; i-- {
-		if scopes[chain[i]] {
-			return chain[i]
-		}
-	}
-	return ""
-}
-
 // holdOf is what the advisor of the folder node reads (0212): node
 // and below, but the folders below with their own advisor; and the service
 // folders the APs there are given, with their ancestors, whose settings

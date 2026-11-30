@@ -126,7 +126,7 @@ func TestToolsActAsTheCaller(t *testing.T) {
 		names = append(names, tool.Name)
 	}
 	sort.Strings(names)
-	want := "ap_action ask_assurance_round end_change get_advice get_ap_config get_ap_history get_assurance get_client_connections get_client_journey get_compatibility get_leaving get_library get_minutes get_network get_node get_power get_recording get_relayed_dhcp get_roaming get_steering get_usage list_airspace list_alert_history list_alerts list_changes list_clients list_detected list_ends list_keys list_recordings list_suggestions list_threats list_tree make_change name_client preview_change set_finding trace_client whoami"
+	want := "ap_action ask_assurance_round end_change end_portal_guest flash_ap get_advice get_ap_config get_ap_history get_assurance get_certificate get_client_connections get_client_health get_client_journey get_compatibility get_leaving get_library get_minutes get_network get_node get_power get_recording get_relayed_dhcp get_roaming get_soak get_steering get_usage list_airspace list_alert_history list_alerts list_backups list_changes list_clients list_detected list_ends list_firmware list_keys list_portal_guests list_recordings list_suggestions list_threats list_tree list_vouchers list_wired make_backup make_change make_vouchers name_client preview_change revoke_voucher set_finding trace_client whoami"
 	if strings.Join(names, " ") != want {
 		t.Fatalf("tools = %v", names)
 	}
@@ -290,5 +290,24 @@ func TestTraceAClient(t *testing.T) {
 	}
 	if res, text := call(t, s, "trace_client", map[string]any{"mac": "not a mac"}); !res.IsError || !strings.Contains(text, "MAC") {
 		t.Errorf("no MAC: %v %s", res.IsError, text)
+	}
+}
+
+// The query of a list that is paged through names only what was given,
+// as list_clients and list_wired each wrote it out before.
+func TestPageQuery(t *testing.T) {
+	for _, c := range []struct {
+		under, find   string
+		limit, offset int
+		want          string
+	}{
+		{"", "", 0, 0, ""},
+		{"office", "", 0, 0, "under=office"},
+		{"", "kitchen plug", 50, 0, "limit=50&q=kitchen+plug"},
+		{"ap-020000000001", "02:00", 500, 1500, "limit=500&offset=1500&q=02%3A00&under=ap-020000000001"},
+	} {
+		if got := pageQuery(c.under, c.find, c.limit, c.offset).Encode(); got != c.want {
+			t.Errorf("%+v: %q, want %q", c, got, c.want)
+		}
 	}
 }

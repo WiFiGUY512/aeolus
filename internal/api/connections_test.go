@@ -248,3 +248,70 @@ func TestArrivalsAreAMillisecondApart(t *testing.T) {
 		t.Fatalf("later, %v; another AP, %v; first %v", third, other, first)
 	}
 }
+
+// GET /v1/connections (0409): every client's attempts on the APs the caller
+// may view, as a client's own list says them: the failures of a span, each
+// with whose it was, as a bar of the Clients chart counts them.
+func TestConnectionsIn(t *testing.T) {
+	f := newFixture(t)
+	ap, token, _ := f.adopted()
+	now := time.Now().UnixMilli()
+	attempt := func(mac string, minutesAgo int64, outcome, stage, reason string) map[string]any {
+		return map[string]any{"mac": mac, "bss": "phy0-ap0", "network": "sweet", "ssid": "Home Wi-Fi", "band": "2g",
+			"started": now - minutesAgo*60000, "took_ms": 900, "outcome": outcome, "stage": stage, "reason": reason,
+			"events": []any{map[string]any{"t": 0, "stage": "auth", "what": "authenticated", "ok": true}}}
+	}
+	if code, _, body := f.apDo("POST", "/v1/ap/connections", token, map[string]any{"connections": []any{
+		attempt("aa:bb:cc:00:00:01", 20, "failed", "dhcp", "no DHCP server gave it an address"),
+		attempt("aa:bb:cc:00:00:02", 19, "failed", "key", "wrong passphrase"),
+		attempt("aa:bb:cc:00:00:03", 18, "online", "internet", ""),
+		attempt("aa:bb:cc:00:00:01", 5, "failed", "dhcp", "no DHCP server gave it an address"),
+	}}, nil); code != 200 || body["recorded"] != float64(4) {
+		t.Fatalf("four attempts: %d %v", code, body)
+	}
+	span := func(fromAgo, toAgo int64) string {
+		at := func(ago int64) string {
+			return url.QueryEscape(time.UnixMilli(now - ago*60000).UTC().Format(time.RFC3339Nano))
+		}
+		return "since=" + at(fromAgo) + "&before=" + at(toAgo)
+	}
+	listed := func(query string) []map[string]any {
+		t.Helper()
+		code, got := f.do("GET", "/v1/connections?"+query, "griff", nil)
+		if code != 200 {
+			t.Fatalf("%s: %d %v", query, code, got)
+		}
+		var out []map[string]any
+		for _, c := range got["connections"].([]any) {
+			out = append(out, c.(map[string]any))
+		}
+		return out
+	}
+	// The failures of a quarter hour: two clients', the latest first; not
+	// the one that came online in it, nor the failure after it.
+	l := listed("outcome=failed&" + span(25, 10) + "&under=" + ap)
+	if len(l) != 2 || l[0]["mac"] != "aa:bb:cc:00:00:02" || l[0]["stage"] != "key" || l[0]["reason"] != "wrong passphrase" ||
+		l[1]["mac"] != "aa:bb:cc:00:00:01" || l[1]["stage"] != "dhcp" || l[1]["ap"] != ap || l[1]["ap_name"] == "" || l[1]["way"] == nil || l[1]["record"] == nil {
+		t.Fatalf("the failures of the span: %v", l)
+	}
+	// Every attempt of the span, and every failure the manager keeps.
+	if l := listed(span(25, 10)); len(l) != 3 {
+		t.Fatalf("the span's attempts: %v", l)
+	}
+	if l := listed("outcome=failed"); len(l) != 3 || l[0]["mac"] != "aa:bb:cc:00:00:01" {
+		t.Fatalf("every failure: %v", l)
+	}
+	if l := listed("outcome=failed&limit=1"); len(l) != 1 {
+		t.Fatalf("at most one: %v", l)
+	}
+	// What a client's own list takes, refused the same.
+	for _, bad := range []string{"outcome=bad", "since=yesterday", "before=soon", "limit=0"} {
+		if code, _ := f.do("GET", "/v1/connections?"+bad, "griff", nil); code != 400 {
+			t.Errorf("%s: %d", bad, code)
+		}
+	}
+	// Signed out: nothing.
+	if code, _ := f.do("GET", "/v1/connections?outcome=failed", "", nil); code != 401 {
+		t.Errorf("signed out: %d", code)
+	}
+}

@@ -69,7 +69,7 @@ func TestBluetoothIsLentOnlyWhereAsked(t *testing.T) {
 // the directory it is in.
 func TestBluetoothDaemonIsInstalled(t *testing.T) {
 	for file, want := range map[string]string{
-		"files/etc/init.d/aeolus":         "procd_set_param command /usr/sbin/aeolus-ble",
+		"files/etc/init.d/aeolus":         "instance ble /usr/sbin/aeolus-ble\n",
 		"files/lib/upgrade/keep.d/aeolus": "/usr/sbin/aeolus-ble\n",
 		"install.sh":                      "find usr/sbin usr/libexec etc/init.d -type f",
 		"openwrt/aeolus-agent/Makefile":   "find $(1)/usr/sbin $(1)/usr/libexec $(1)/etc/init.d -type f -exec chmod 0755",

@@ -9,6 +9,7 @@ import { get } from '../api.js';
 
 const val = (v) => (v && typeof v === 'object' && v.sealed ? '(sealed)' : JSON.stringify(v));
 
+// libraryPage is the library's page: the AP templates (0085).
 export async function libraryPage(ctx) {
 	const { templates } = await get('/v1/library');
 	return {

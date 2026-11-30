@@ -1,6 +1,6 @@
 # 0114. Whether the RADIUS server answers
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-11
 - Proposed by: Griff, "are you putting in corresponding sections into aeolus for these?". Written up by Claude
 - Refines: 0059, 0098, 0099, 0112

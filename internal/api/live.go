@@ -364,7 +364,9 @@ func (s *Server) apLive(w http.ResponseWriter, r *http.Request, c apCall) error 
 // minutes, at most 10, are what its minutes came to (0207), and news
 // what its daemons handed aeolus-live, at most 200, such as clients joining
 // and leaving (0252): minutes says how many of its radios' minutes were
-// kept.
+// kept. Where the manager could not keep its minutes it answers 503 and
+// takes nothing of what was sent with them (0402): the AP keeps it all and
+// sends it again.
 func (s *Server) apLiveSaid(w http.ResponseWriter, r *http.Request, c apCall) error {
 	var body struct {
 		Sent    float64           `json:"sent"`
@@ -404,10 +406,15 @@ func (s *Server) apLiveSaid(w http.ResponseWriter, r *http.Request, c apCall) er
 		// wrong by the time it took on the way.
 		offset = msOf(got) - body.Sent
 	}
+	// What its minutes came to, and its news (0207): first, since what
+	// the store does not take is answered as not taken, with nothing else
+	// of this taken either, and is sent again whole (0402).
+	minutes, err := s.keepMinutes(c.ap, body.Minutes, body.News, got)
+	if err != nil {
+		return &apiError{http.StatusServiceUnavailable, "the manager could not keep the minutes: send them again"}
+	}
 	events, macs := s.traceEvents(c.ap, body.Events, got, offset, known)
 	kept := s.traces.add(got, events, macs)
-	// What its minutes came to, and its news (0207).
-	minutes := s.keepMinutes(c.ap, body.Minutes, body.News, got)
 	// What its last 5-second stretches came to, while it is watched (0207
 	// part 2): kept in memory, for whoever watches.
 	pts := pointsOf(c.ap, body.Points, got)

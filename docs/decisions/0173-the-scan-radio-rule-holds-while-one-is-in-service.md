@@ -1,6 +1,6 @@
 # 0173. The scan radio rule holds while one is in service
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-17
 - Proposed by: Griff (2026-10-17): "the access radios shall only be used for access as long as a multifunctional radio for scanning exists, lest they default to normal radio behaviours". Written up by Claude
 - Refines: 0081, 0116

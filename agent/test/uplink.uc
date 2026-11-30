@@ -27,6 +27,12 @@ printf('bridge %J\n', uplink.on_air(['lan1', 'lan2', 'phy0-ap2', 'phy1-ap2'], wi
 printf('hidden %J\n', uplink.on_air(['phy2-ap0:u*', null, 5], { 'phy2-ap0': '' }));
 printf('nothing %J %J\n', uplink.on_air(null, wifi), uplink.on_air(['phy0-ap1:*'], null));
 
+// A counter as sysfs says it: a whole number, or none. One a driver took
+// below nothing, as a C-460's uplink said of its tx_errors, is none; nor is
+// what is not digits alone.
+printf('count %J %J %J; none: %J %J %J %J %J\n', uplink.count('0'), uplink.count('316834568'), uplink.count('999999999999999999'),
+	uplink.count('18446744073709551614'), uplink.count('-2'), uplink.count("12\n34"), uplink.count(''), uplink.count(null));
+
 // Whether the management interface moved under the config (0210): C360-AP,
 // moved by hand from vlan20 to lan, once two looks agree; not on the first
 // look, not before a first render, not while there is none, and not where it

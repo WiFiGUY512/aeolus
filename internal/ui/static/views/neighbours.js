@@ -299,7 +299,7 @@ const dur = (s) => (s < 120 ? `${s} s` : s < 7200 ? `${Math.round(s / 60)} min` 
 // whose channels are all rated, as good as its worst channel, used where
 // any of its channels is; elsewhere each channel alone. A block with a
 // channel only remembered (0332) is remembered, as old as its oldest.
-export function judged(list, band, width) {
+function judged(list, band, width) {
 	const one = (x) => ({ members: [x.channel], cost: x.cost, now: x.now ?? x.cost, own: !!x.own, best: !!x.best, blotted_by: x.blotted_by || [], worst: x, xs: [x], floor: floorOf(x), stale: !!x.stale, ago: x.ago });
 	if (band !== '5g' || !(width > 20) || !BLOCKS5[width]) return list.map(one);
 	const by = new Map(list.map((x) => [x.channel, x]));
@@ -324,7 +324,7 @@ export function judged(list, band, width) {
 // hue is a rating's colour, from green, a clear channel (0), through
 // yellow, to red at 80 and over: 100 is a channel others keep busy all the
 // time (rrm.uc cost).
-export const hue = (cost) => Math.round(120 * (1 - Math.min(Math.max(cost, 0), 80) / 80));
+const hue = (cost) => Math.round(120 * (1 - Math.min(Math.max(cost, 0), 80) / 80));
 
 // busySaid is how busy a channel was, and by what: the scan radio's
 // spectral sweep, where it swept (0245).
@@ -506,6 +506,7 @@ const WHY = {
 	start: 'the radio had just started', shared: 'a neighbour uses its channel',
 	better: 'another rates better', interference: 'interference on its channel', own: 'too near its own 5 GHz',
 	radar: 'radar was found on its channel', wide: 'widened to the width it is set to',
+	keep: 'to the channel it keeps for a client',
 };
 // checking: on a DFS channel, listening for radar before it sends (0120).
 const CAME = { announced: 'warn', checking: 'warn', moved: 'ok', yielded: 'idle', withdrawn: 'idle', failed: 'bad' };

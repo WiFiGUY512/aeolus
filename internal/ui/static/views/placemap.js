@@ -22,6 +22,7 @@ function px(lat, lon, z) {
 	const r = Math.max(-85.0511, Math.min(85.0511, lat)) * Math.PI / 180;
 	return [(lon + 180) / 360 * s, (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * s];
 }
+// ll is the latitude and longitude of a point of the world's pixels at a zoom.
 function ll(x, y, z) {
 	const s = TILE * 2 ** z;
 	const n = Math.PI - 2 * Math.PI * y / s;
@@ -34,6 +35,8 @@ const lonOf = (lon) => ((((lon + 180) % 360) + 360) % 360) - 180;
 // with its token, as an image tag cannot. A tile on its way tells each map
 // that asked for it; one that did not come is asked again a while later.
 const tiles = new Map();
+// tile is a map tile's picture: from those kept where it is among them, and
+// asked for where it is not, ready being called when it comes.
 function tile(z, x, y, ready) {
 	const key = `${z}/${x}/${y}`;
 	let t = tiles.get(key);
@@ -252,6 +255,7 @@ function pinsOf(places, status, here, pending) {
 	return out;
 }
 
+// pin is a place as the map draws it: where, what kind, its state and its title.
 function pin(p, status, here) {
 	const st = p.kind === 'ap' ? status.get(p.node) : null;
 	return {

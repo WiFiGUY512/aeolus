@@ -1,6 +1,6 @@
 # 0123. Service assurance: client tests on a schedule
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-11
 - Proposed by: Griff, asked what should follow the client test (0121): tests on a schedule with an alert, and "a service assurance module tab in Aeolus", to be put right together after. Written up by Claude
 - Refines: 0099, 0104, 0121

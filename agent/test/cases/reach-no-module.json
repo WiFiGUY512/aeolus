@@ -1,0 +1,56 @@
+{
+	"about": "ShedAP without kmod-nft-bridge, with a network whose clients are to reach the internet alone (0370): nothing would hold them, so the network is refused, and its interfaces keep OpenWrt's names.",
+	"current": "shed-current.json",
+	"facts": {
+		"uplink": "wan",
+		"radios": {
+			"radio0": {
+				"htmodes": [
+					"HT20",
+					"HT40",
+					"VHT20",
+					"VHT40",
+					"VHT80",
+					"VHT80+80",
+					"VHT160"
+				]
+			},
+			"radio1": {
+				"htmodes": [
+					"HT20",
+					"HT40"
+				]
+			}
+		},
+		"nft_bridge": false
+	},
+	"intent": {
+		"system": {
+			"country": "US",
+			"poll": 60
+		},
+		"network": {
+			"guest": {
+				"ssid": "Guests",
+				"security": "wpa2-psk",
+				"passphrase": "fixture-passphrase-2",
+				"reach": "internet",
+				"reach_also": [
+					"192.168.20.50",
+					"192.168.20.60:tcp/631",
+					"10.9.0.0/16"
+				],
+				"transport": {
+					"primary": {
+						"type": "vlan",
+						"vlan": 30
+					}
+				}
+			}
+		}
+	},
+	"errors": [
+		"network.guest: its clients are to reach the internet alone, which takes kmod-nft-bridge, not installed on this AP"
+	],
+	"refused": true
+}

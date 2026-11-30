@@ -1,6 +1,6 @@
 # 0152. A fresh bridge is made to filter VLANs
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-13
 - Proposed by: Griff, of a second C-360 that joined by itself and, adopted, would not take its config ("this AP cannot render it: bridge br-lan does not filter VLANs; 802.1Q devices on the uplink are not rendered yet"): "please fix that". Written up by Claude
 - Refines: 0040, 0053, 0151

@@ -74,6 +74,9 @@ printf('port sample %J\n', minutes.port_sample({ carrier: '1', speed: '2500', du
 	rx_bytes: '80524384720', tx_bytes: '16165091524', rx_errors: '0', tx_errors: '2' }));
 printf('port sample, no link %J\n', minutes.port_sample({ carrier: '0', speed: null, duplex: 'unknown', carrier_changes: '4', rx_bytes: '10', tx_bytes: 'x' }));
 printf('port sample, nothing %J\n', minutes.port_sample(null));
+// A count a driver took below nothing is none.
+printf('port sample, a count below nothing %J\n', minutes.port_sample({ carrier: '1', speed: '1000', duplex: 'full', carrier_changes: '1', rx_bytes: '10', tx_bytes: '20',
+	rx_errors: '0', tx_errors: '18446744073709551614' }));
 let ps = (at, rx, tx, e, ch) => ({ at: at, rx_bytes: rx, tx_bytes: tx, rx_errors: e, tx_errors: 0, changes: ch, up: true, speed: 2500, full: true });
 let ub = ps(1792627200, 1000000000, 2000000000, 5, 3);
 let us = [
@@ -88,3 +91,110 @@ printf('uplink, nothing %J\n', minutes.uplink(ub, []));
 printf('wire grew %J %J %J %J\n', minutes.wire_grew(10, 6250000010), minutes.wire_grew(4294967290, 10), minutes.wire_grew(5000000000, 10), minutes.wire_grew(null, 1));
 printf('minute with its uplink %J\n', minutes.minute(1792627200, {}, { lan1: { base: ub, samples: us }, lan2: { base: null, samples: [] } }));
 printf('minute without %J\n', minutes.minute(1792627200, {}).uplink);
+
+// From one run of the daemon to the next (0395). A minute on a radio with
+// one client, and on the uplink's port: the daemon's state after its first
+// n samples, as it keeps it when stopped then; all 12 are the minute whole.
+let T = 1792627200, M = T / 60;
+let rsm = (i) => ({ at: T + i * 5, time: 1000000 + i * 5000, busy: 200000 + i * 1000, rx: 100000 + i * 500, tx: 50000 + i * 200, noise: -95, power: 17, channel: 36, width: 80, clients: 1 });
+let csm = (i) => ({ at: T + i * 5, signal: -60 - i % 3, tx_rate: 86.7, rx_rate: 130, tx_packets: 1000 + i * 100, tx_retries: 10 + i, tx_failed: 1,
+	rx_packets: 900 + i * 90, tx_bytes: 100000 + i * 10000, rx_bytes: 50000 + i * 5000, connected: 300 + i * 5 });
+let psm = (i) => ps(T + i * 5, 1000000000 + i * 62500000, 2000000000 + i * 6250000, 5, 3);
+let upto = (f, a, n) => {
+	let out = [];
+	for (let i = a; i <= n; i++)
+		push(out, f(i));
+	return out;
+};
+let state = (n) => ({
+	radios: { radio1: { band: '5g', base: rsm(0), samples: upto(rsm, 1, n), clients: { 'aa:bb:cc:00:00:02': { ssid: 'Lab', base: csm(0), samples: upto(csm, 1, n) } } } },
+	ports: { lan1: { base: psm(0), samples: upto(psm, 1, n) } },
+});
+// file is what a daemon stopped after n samples keeps, as the next reads it.
+let file = (n, at, unsent) => json(sprintf('%J', minutes.kept(at, M, state(n).radios, state(n).ports, unsent ?? [])));
+// brief says what was taken up: the minute, each radio's, client's and
+// port's base and samples by their seconds into the minute, and the starts
+// of the minutes to send.
+let secs = (b, list) => [b ? b.at - T : null, ...map(list, s => s.at - T)];
+let brief = (r) => {
+	let out = { minute: r.minute != null ? r.minute - M : null, unsent: map(r.unsent, m => m.at - T) };
+	for (let name, x in r.radios) {
+		out[name] = secs(x.base, x.samples);
+		for (let mac, c in x.clients)
+			out[mac] = secs(c.base, c.samples);
+	}
+	for (let name, x in r.ports)
+		out[name] = secs(x.base, x.samples);
+	return out;
+};
+// went_on is the minute a daemon closes that took r up and then took the
+// samples from the a-th to the 12th itself.
+let went_on = (r, a) => {
+	push(r.radios.radio1.samples, ...upto(rsm, a, 12));
+	push(r.radios.radio1.clients['aa:bb:cc:00:00:02'].samples, ...upto(csm, a, 12));
+	push(r.ports.lan1.samples, ...upto(psm, a, 12));
+	return minutes.minute(T, r.radios, r.ports);
+};
+let whole_minute = sprintf('%J', minutes.minute(T, state(12).radios, state(12).ports));
+printf('kept %J\n', brief(file(7, T + 36)));
+let many = minutes.kept(T, M, {}, {}, upto(i => ({ at: i }), 1, 70)).unsent;
+printf('kept, of 70 unsent the last %d, from the %dth\n', length(many), many[0].at);
+// Stopped after the sample at 35 s and started again in time for the one
+// at 40: the minute goes on, and comes to what it would have.
+let r = minutes.restore(file(7, T + 36), T + 40);
+printf('restore, the same minute %J\n', brief(r));
+printf('  it comes to the minute whole: %J\n', sprintf('%J', went_on(r, 8)) == whole_minute);
+// The sample at 40 missed: the counts are the minute's all the same, and
+// the client is said there 55 s of it.
+r = minutes.restore(file(7, T + 36), T + 45);
+let missed = went_on(r, 9), was = json(whole_minute);
+printf('restore, a sample missed: counts as whole %J, secs %d, busy %J and %J\n',
+	missed.radios[0].tx_bytes == was.radios[0].tx_bytes && missed.uplink[0].rx_bytes == was.uplink[0].rx_bytes, missed.clients[0].secs, missed.radios[0].busy, was.radios[0].busy);
+// Started again so soon that its first sample is at the time of the last
+// one kept: that one gives way to the daemon's own.
+printf('restore, at the time of the last sample kept %J\n', brief(minutes.restore(file(7, T + 36), T + 35)));
+printf('restore, at the time of the only sample kept %J\n', brief(minutes.restore(file(1, T + 6), T + 5)));
+// Stopped after the minute's last sample, at 60 s, before the one at 65
+// that closes it, which is how a minute was lost: the next daemon closes it
+// whole, at its first sample.
+r = minutes.restore(file(12, T + 64), T + 65);
+printf('restore, the minute ended at the stop %J\n', brief(r));
+printf('  it comes to the minute whole: %J\n', sprintf('%J', minutes.minute(T, r.radios, r.ports)) == whole_minute);
+// Stopped before the sample at 60 and started after it, or a little
+// longer: the minute goes on, to be closed with what it has.
+printf('restore, stopped across the end %J\n', brief(minutes.restore(file(11, T + 58), T + 65)));
+printf('restore, its last sample 15 s before the end %J\n', brief(minutes.restore(file(9, T + 46), T + 115)));
+// Stopped for longer: the minute is said as far as it got, and the daemon
+// begins afresh.
+r = minutes.restore(file(8, T + 41), T + 70);
+printf('restore, its last sample 20 s before the end %J, %d s of its client\n', brief(r), r.unsent[0].clients[0].secs);
+printf('restore, stopped for ten minutes %J\n', brief(minutes.restore(file(12, T + 61), T + 665)));
+printf('restore, an hour back, and beyond %J %J\n', brief(minutes.restore(file(12, T + 61), T + 60 * 60 + 60)), brief(minutes.restore(file(12, T + 61), T + 61 * 60 + 5)));
+printf('restore, from a clock since set back %J\n', brief(minutes.restore(file(7, T + 36), T - 20)));
+// The minutes not sent: those that can still be, each once, the oldest
+// first. One that is no minute, not on a minute, the minute being sampled
+// or later, said twice, or more than an hour back, is passed over.
+let mn = (at) => ({ at: at, radios: [], clients: [] });
+let unsent = [mn(T - 61 * 60), mn(T - 60 * 60), mn(T - 180), 'x', null, { at: 'x', radios: [], clients: [] }, mn(T - 150), { at: T - 120, radios: {}, clients: [] }, { at: T - 120, radios: [] },
+	mn(T - 120), mn(T - 120), mn(T - 60), mn(T), mn(T + 60)];
+printf('restore, its unsent %J\n', brief(minutes.restore(file(7, T + 36, unsent), T + 40)));
+printf('restore, its unsent with no minute to go on %J\n', brief(minutes.restore({ at: T, unsent: unsent }, T + 40)));
+printf('restore, of 70 unsent %d\n', length(minutes.restore({ unsent: upto(i => mn(T - i * 60), 1, 70) }, T + 40).unsent));
+// A file that is not what a daemon keeps: nothing is gone on from, and
+// what in one is not as it should be is passed over.
+for (let k in [['nothing', null], ['a word', 'x'], ['a list', [1]], ['an empty one', {}], ['a minute that is no number', { minute: 'x', radios: state(3).radios }],
+	['radios and ports that are none', { minute: M, radios: [], ports: 'x' }], ['a minute and a half', { minute: M + 0.5, radios: state(3).radios }]])
+	printf('restore, %s: %J\n', k[0], brief(minutes.restore(k[1], T + 40)));
+printf('restore, no time %J\n', brief(minutes.restore(file(7, T + 36), null)));
+let odd = file(7, T + 36);
+odd.radios.radio0 = { band: '4g', base: rsm(0), samples: upto(rsm, 1, 3) };
+odd.radios.radio2 = { band: '2g', base: rsm(1), samples: [rsm(3), rsm(2), rsm(3), { time: 1 }, 'x', rsm(4), rsm(13), rsm(5)], clients: {
+	"aa:bb:cc:00:00\n:0": { ssid: 'Lab', base: null, samples: upto(csm, 1, 2) }, 'AA:BB:CC:00:00:03': { ssid: 'Lab', base: null, samples: upto(csm, 1, 2) },
+	'aa:bb:cc:00:00:04': 'x', 'aa:bb:cc:00:00:05': { ssid: 5, base: 'x', samples: upto(csm, 2, 3) }, 'aa:bb:cc:00:00:06': { ssid: 'Lab', base: null, samples: [] } } };
+odd.radios.radio3 = 'x';
+odd.radios.radio4 = { band: '6g', base: null, samples: 'x', clients: [] };
+odd.ports.lan2 = { base: null, samples: [psm(2), psm(2), psm(1)] };
+odd.ports['a-name-too-long-for-a-port'] = { base: psm(0), samples: upto(psm, 1, 2) };
+odd.ports.lan3 = null;
+r = minutes.restore(odd, T + 40);
+printf('restore, odd things in it %J, ssid %J\n', brief(r), r.radios.radio2.clients['aa:bb:cc:00:00:05'].ssid);

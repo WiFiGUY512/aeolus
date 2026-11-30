@@ -1,6 +1,6 @@
 # 0112. MAC authentication, for devices that cannot sign in
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-10
 - Proposed by: Griff, "a radius server and maybe opennac to get this thing up to enterprise snuff". Written up by Claude
 - Refines: 0098, 0100, 0111

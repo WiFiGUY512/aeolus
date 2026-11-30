@@ -1,6 +1,6 @@
 # 0099. Alerts: what needs attention, across the fleet
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-10
 - Proposed by: Claude, as one of the features Wi-Fi managers commonly have that Aeolus lacked (Griff, "create features common in these systems"); a first step toward the client journey Griff wants
 - Refines: 0039, 0040, 0057, 0059, 0061, 0064, 0065, 0079

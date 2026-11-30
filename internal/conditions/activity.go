@@ -28,25 +28,17 @@ func (s *Store) EventsBefore(ap hierarchy.NodeID, before time.Time, kinds []stri
 		args = append(args, string(raw))
 	}
 	rows, err := s.db.Query(q+` ORDER BY at DESC, id DESC LIMIT ?`, append(args, limit)...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []APEvent{}
-	for rows.Next() {
+	return collect(rows, err, func(rows *sql.Rows) (APEvent, error) {
 		var e APEvent
-		var at int64
 		var detail string
-		if err := rows.Scan(&e.ID, &at, &e.Kind, &e.Text, &detail); err != nil {
-			return nil, err
+		if err := rows.Scan(&e.ID, msOf(&e.At), &e.Kind, &e.Text, &detail); err != nil {
+			return e, err
 		}
-		e.At = time.UnixMilli(at).UTC()
 		if detail != "" {
 			e.Detail = json.RawMessage(detail)
 		}
-		out = append(out, e)
-	}
-	return out, rows.Err()
+		return e, nil
+	})
 }
 
 // AppliedBefore is an AP's applies before before, with their IDs. An apply
@@ -62,11 +54,7 @@ func (s *Store) AppliedBefore(ap hierarchy.NodeID, before time.Time, limit int) 
 	for rows.Next() {
 		var a Apply
 		var id int64
-		var at string
-		if err := rows.Scan(&id, &at, &a.Version, &a.Hash, &a.OK, &a.Error, &a.Checked); err != nil {
-			return nil, nil, err
-		}
-		if a.At, err = time.Parse(time.RFC3339Nano, at); err != nil {
+		if err := rows.Scan(&id, stampOf(&a.At), &a.Version, &a.Hash, &a.OK, &a.Error, &a.Checked); err != nil {
 			return nil, nil, err
 		}
 		ids = append(ids, id)
@@ -78,12 +66,12 @@ func (s *Store) AppliedBefore(ap hierarchy.NodeID, before time.Time, limit int) 
 // AlertsBegunBefore is an AP's alerts that began before before; and
 // AlertsEndedBefore, those that ended before it, by when they ended.
 func (s *Store) AlertsBegunBefore(ap hierarchy.NodeID, before time.Time, limit int) ([]LoggedAlert, error) {
-	return s.loggedAlerts(`SELECT id, ap, key, kind, severity, short, message, began, ended FROM alert_log
+	return s.loggedAlerts(`SELECT `+alertLogCols+` FROM alert_log
 		WHERE ap = ? AND began < ? ORDER BY began DESC, id DESC LIMIT ?`, string(ap), stamp(before), limit)
 }
 
 func (s *Store) AlertsEndedBefore(ap hierarchy.NodeID, before time.Time, limit int) ([]LoggedAlert, error) {
-	return s.loggedAlerts(`SELECT id, ap, key, kind, severity, short, message, began, ended FROM alert_log
+	return s.loggedAlerts(`SELECT `+alertLogCols+` FROM alert_log
 		WHERE ap = ? AND ended IS NOT NULL AND ended < ? ORDER BY ended DESC, id DESC LIMIT ?`, string(ap), stamp(before), limit)
 }
 
@@ -124,14 +112,11 @@ func (s *Store) APCBefore(ap hierarchy.NodeID, before time.Time, limit int) ([]i
 	for rows.Next() {
 		var e APCEvent
 		var id int64
-		var at, ratio string
-		if err := rows.Scan(&id, &at, &e.Band, &e.From, &e.To, &e.Why, &e.Scanning, &e.Left, &ratio); err != nil {
+		var ratio string
+		if err := rows.Scan(&id, stampOf(&e.At), &e.Band, &e.From, &e.To, &e.Why, &e.Scanning, &e.Left, &ratio); err != nil {
 			return nil, nil, err
 		}
 		e.AP = ap
-		if e.At, err = time.Parse(time.RFC3339Nano, at); err != nil {
-			return nil, nil, err
-		}
 		if ratio != "" {
 			json.Unmarshal([]byte(ratio), &e.Ratio)
 		}

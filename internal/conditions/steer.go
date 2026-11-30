@@ -153,6 +153,8 @@ func (s *Store) AddSteer(ap hierarchy.NodeID, events []SteerEvent) (int, error) 
 // as attempts are (ConnectionsSince).
 const steerWhere = ` FROM steer_events WHERE at >= ? AND +ap IN (SELECT value FROM json_each(?)) AND mac NOT IN (SELECT value FROM json_each(?))`
 
+// steerArgs are steerWhere's arguments: since when, the APs, and the
+// clients left out, each list as JSON.
 func steerArgs(since time.Time, aps []hierarchy.NodeID, not []string) ([]any, error) {
 	ids, err := json.Marshal(aps)
 	if err != nil {
@@ -185,26 +187,18 @@ const steerCols = `ap, said, at, mac, network, method, band, bands, asked, answe
 // steers reads askings, of steerCols.
 func (s *Store) steers(q string, args ...any) ([]SteerEvent, error) {
 	rows, err := s.db.Query(q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []SteerEvent{}
-	for rows.Next() {
+	return collect(rows, err, func(rows *sql.Rows) (SteerEvent, error) {
 		var e SteerEvent
-		var ap, bands string
-		var at int64
-		if err := rows.Scan(&ap, &e.Said, &at, &e.MAC, &e.Network, &e.Method, &e.From, &bands, &e.Asked, &e.Answer, &e.Code, &e.Signal, &e.Outcome, &e.TookMS, &e.Run,
+		var bands string
+		if err := rows.Scan(&e.AP, &e.Said, msOf(&e.At), &e.MAC, &e.Network, &e.Method, &e.From, &bands, &e.Asked, &e.Answer, &e.Code, &e.Signal, &e.Outcome, &e.TookMS, &e.Run,
 			&e.Why, &e.Better, &e.BetterS); err != nil {
-			return nil, err
+			return e, err
 		}
-		e.AP, e.At = hierarchy.NodeID(ap), time.UnixMilli(at).UTC()
 		if bands != "" {
 			e.To = strings.Split(bands, ",")
 		}
-		out = append(out, e)
-	}
-	return out, rows.Err()
+		return e, nil
+	})
 }
 
 // SteerCounts counts the askings since a time on aps, but for those of the
@@ -260,29 +254,20 @@ func (s *Store) SteerClients(since time.Time, aps []hierarchy.NodeID, not []stri
 	}
 	rows, err := s.db.Query(`SELECT mac, sum(`+steerAsking+`) AS askings, sum(outcome = 'moved'), sum(outcome = 'refused'), sum(outcome = 'back'), max(CASE WHEN `+steerAsking+` THEN at END) AS last`+steerWhere+`
 		GROUP BY mac HAVING askings > 0 ORDER BY askings DESC, last DESC, mac LIMIT ?`, append(args, limit)...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []SteerClient{}
-	for rows.Next() {
+	return collect(rows, err, func(rows *sql.Rows) (SteerClient, error) {
 		var c SteerClient
-		var last int64
-		if err := rows.Scan(&c.MAC, &c.Asked, &c.Moved, &c.Refused, &c.Back, &last); err != nil {
-			return nil, err
+		if err := rows.Scan(&c.MAC, &c.Asked, &c.Moved, &c.Refused, &c.Back, msOf(&c.Last)); err != nil {
+			return c, err
 		}
-		c.Last = time.UnixMilli(last).UTC()
-		out = append(out, c)
-	}
-	return out, rows.Err()
+		return c, nil
+	})
 }
 
 // Hosts is the host name each of the clients named last gave, of those
 // last seen on one of aps and that gave one.
 func (s *Store) Hosts(macs []string, aps []hierarchy.NodeID) (map[string]string, error) {
-	out := map[string]string{}
 	if len(macs) == 0 {
-		return out, nil
+		return map[string]string{}, nil
 	}
 	of, err := json.Marshal(macs)
 	if err != nil {
@@ -293,18 +278,7 @@ func (s *Store) Hosts(macs []string, aps []hierarchy.NodeID) (map[string]string,
 		return nil, err
 	}
 	rows, err := s.db.Query(`SELECT mac, host FROM clients WHERE host != '' AND mac IN (SELECT value FROM json_each(?)) AND ap IN (SELECT value FROM json_each(?))`, string(of), string(ids))
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var mac, host string
-		if err := rows.Scan(&mac, &host); err != nil {
-			return nil, err
-		}
-		out[mac] = host
-	}
-	return out, rows.Err()
+	return pairs(rows, err)
 }
 
 // SteerAfter is where a client was let on next after an asking (0291):
@@ -332,18 +306,17 @@ const minuteLate = 2 * time.Minute
 func (s *Store) SteerAfter(mac string, after, to time.Time) (SteerAfter, bool, error) {
 	var a SteerAfter
 	var ap string
-	var at int64
 	var sig sql.NullFloat64
 	err := s.db.QueryRow(`SELECT ap, band, at, json_extract(record, '$.signal') FROM connections
 		WHERE mac = ? AND at > ? AND at <= ? AND `+letOn+`
-		ORDER BY at, id LIMIT 1`, mac, after.UnixMilli(), to.UnixMilli()).Scan(&ap, &a.Band, &at, &sig)
+		ORDER BY at, id LIMIT 1`, mac, after.UnixMilli(), to.UnixMilli()).Scan(&ap, &a.Band, msOf(&a.At), &sig)
 	if err == sql.ErrNoRows {
 		return SteerAfter{}, false, nil
 	}
 	if err != nil {
 		return SteerAfter{}, false, err
 	}
-	a.AP, a.At = hierarchy.NodeID(ap), time.UnixMilli(at).UTC()
+	a.AP = hierarchy.NodeID(ap)
 	heard := func(v float64) *int {
 		n := int(math.Round(v))
 		if n < -127 || n >= 0 {

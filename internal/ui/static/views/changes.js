@@ -1,11 +1,13 @@
 // The change log, newest first (0009): who changed what, when and why.
 
 import { h } from '../dom.js';
-import { get, health } from '../api.js';
+import { get, post, health } from '../api.js';
+import { flash, hurry, redrawNow } from '../refresh.js';
 import { when } from '../format.js';
 
 const PAGE = 50;
 
+// changesPage is the change log, newest first, PAGE entries at a time.
 export async function changesPage(ctx) {
 	const { seq } = await health();
 	const list = h('div');
@@ -26,11 +28,68 @@ export async function changesPage(ctx) {
 				h('div', null,
 					h('h1', null, 'Changes'),
 					h('div', { class: 'sub' }, `${seq} changes. Each one is logged with who made it and when, and none can be edited or removed.`))),
+			await openNow(ctx),
 			h('section', { class: 'panel' }, list, more),
 		],
 	};
 }
 
+// openNow is what is open now (0419): the changes that end themselves and
+// have not ended (0345), the soonest first, as test windows, a test AP
+// known for a while or a speed test paused are: who made each, what it
+// touches, its end and the time left, with 1 h more and End now. None, or
+// none the person may read, and it is left out.
+async function openNow(ctx) {
+	let ends;
+	try {
+		({ ends } = await get('/v1/ends'));
+	} catch {
+		return null;
+	}
+	if (!ends?.length) return null;
+	const box = h('div');
+	const left = (t) => {
+		const m = Math.max(0, Math.round((new Date(t) - Date.now()) / 60000));
+		return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min left` : `${m} min left`;
+	};
+	const act = (e, body, said) => async (ev) => {
+		ev.currentTarget.disabled = true;
+		try {
+			await post(`/v1/ends/${e.seq}`, body);
+			hurry(150);
+			flash(said);
+			redrawNow();
+		} catch (err) {
+			ev.currentTarget.disabled = false;
+			box.replaceChildren(h('div', { class: 'error' }, `#${e.seq}: ${err.message}`));
+		}
+	};
+	return h('section', { class: 'panel' },
+		h('h2', null, 'Open now', h('span', { class: 'note' }, 'changes that end themselves, the soonest first: each puts back what it set at its end')),
+		h('table', { class: 'ends' },
+			h('tbody', null, ends.map((e) => {
+				const where = [...new Set(e.steps.map((s) => ctx.name(s.tree, s.node) || s.node))];
+				const later = new Date(Math.max(new Date(e.until).getTime(), Date.now()) + 60 * 60000);
+				// A test window's maintenance.until moves with its end, as the
+				// AP ends the window by its own clock (0344): to the minute.
+				const mu = e.steps.find((s) => s.tree === 'locations' && s.path === 'maintenance.until');
+				const more = { until: later.toISOString(), reason: 'one hour longer' };
+				if (mu) Object.assign(more, { tree: 'locations', node: mu.node, values: { 'maintenance.until': `${new Date(Math.ceil(later / 60000) * 60000).toISOString().slice(0, 16)}Z` } });
+				return h('tr', null,
+					h('td', { class: 'mono' }, `#${e.seq}`),
+					h('td', null, h('strong', null, e.actor), h('div', { class: 'sub' }, when(e.at))),
+					h('td', null, where.join(', '), h('div', { class: 'sub' }, `${e.steps.length} setting${e.steps.length === 1 ? '' : 's'} put back at its end`),
+						e.reason && h('div', { class: 'sub why' }, e.reason.length > 160 ? `${e.reason.slice(0, 157)}…` : e.reason)),
+					h('td', { class: 'nowrap' }, when(e.until), h('div', { class: 'sub' }, left(e.until))),
+					h('td', { class: 'nowrap' },
+						h('button', { type: 'button', class: 'button small', onclick: act(e, more, `#${e.seq} now ends ${when(later)}.`) }, '1 h more'), ' ',
+						h('button', { type: 'button', class: 'button small', onclick: act(e, { reason: 'ended from Open now' }, `#${e.seq} is over: what it set is put back.`) }, 'End now')));
+			}))),
+		box);
+}
+
+// entry is one change's line: its number, when it was made, who made it,
+// what it changed, when it ends itself where it does, and the reason given.
 function entry(ctx, c) {
 	return h('div', { class: 'change' },
 		h('span', { class: 'seq' }, '#' + c.seq),

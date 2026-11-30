@@ -191,7 +191,7 @@ func TestNotifierMaintenance(t *testing.T) {
 	if got := events(n.Step(now.Add(14*time.Minute), nil, to)); got != "resolved:offline" {
 		t.Fatalf("one sent, ended in maintenance: %s", got)
 	}
-	if (Target{Webhook: "x", Maintenance: true}).Wants(Critical) {
+	if (Target{Webhook: "x", Maintenance: true}).Takes(Alert{Severity: Critical}) {
 		t.Fatal("a target in maintenance wants an alert")
 	}
 }
@@ -225,5 +225,38 @@ func TestNotifierSameEpisodeNotSentAgain(t *testing.T) {
 	n.Step(t0.Add(90*time.Minute), []Alert{anew}, to)
 	if got := events(n.Step(t0.Add(93*time.Minute), []Alert{anew}, to)); got != "alert:client-test:enterprise:2g:Garage" {
 		t.Fatalf("a new episode: %s", got)
+	}
+}
+
+// An alert that says it happened in maintenance that is over (0398) is not
+// sent, however long it stands, and its end is not said; when more of it
+// happens, and it says so no longer, it is sent after the hold as any is.
+func TestNotifierOfMaintenanceOver(t *testing.T) {
+	n := NewNotifier()
+	to := func(Alert) Target {
+		return Target{Ntfy: "https://ntfy.example/topic", Least: Warning, Resolved: true}
+	}
+	live := Alert{AP: "ap-1", Severity: Warning, Kind: "rejoins", Key: "rejoins:aa:bb:cc:00:11:22"}
+	of := live
+	of.Maintenance = "happened in a test window that ended 2026-10-10 00:58 UTC, and not since"
+	n.Step(now, nil, to)
+	for m := 1; m <= 10; m++ {
+		if got := events(n.Step(now.Add(time.Duration(m)*time.Minute), []Alert{of}, to)); got != "" {
+			t.Fatalf("minute %d, of maintenance that is over: %s", m, got)
+		}
+	}
+	if got := events(n.Step(now.Add(11*time.Minute), nil, to)); got != "" {
+		t.Fatalf("never sent, ended: %s", got)
+	}
+	n.Step(now.Add(12*time.Minute), []Alert{of}, to)
+	n.Step(now.Add(13*time.Minute), []Alert{live}, to)
+	if got := events(n.Step(now.Add(14*time.Minute), []Alert{live}, to)); got != "" {
+		t.Fatalf("more of it, a minute on: %s", got)
+	}
+	if got := events(n.Step(now.Add(15*time.Minute), []Alert{live}, to)); got != "alert:rejoins:aa:bb:cc:00:11:22" {
+		t.Fatalf("more of it, after the hold: %s", got)
+	}
+	if (Target{Webhook: "x"}).Takes(Alert{Severity: Critical, Maintenance: "happened in maintenance"}) {
+		t.Fatal("a target wants an alert of maintenance that is over")
 	}
 }

@@ -1,6 +1,6 @@
 # 0148. Captures people start
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-13
 - Proposed by: Griff: "we want to work on explicit captures, inline wired and wireless, with ssid and vlan selection"; inline being "in the APs path, I want 3 options, wireless only, wired only or wired and wireless together in the same pcap"; "I want to directly click on a client to cap just that clients traffic, I want to be able to work directly on the AP to collect all ssid or vlan traffic ... A Captures tab should be there and hold historic captures"; and of who may, "anyone with access can". Written up by Claude
 - Refines: 0104, 0135, 0145, 0147

@@ -1,0 +1,58 @@
+== A probe request, read
+  for a network by name: { "mac": "02:00:00:00:00:0a", "ssid": "Home_Wi-Fi_IoT", "freq": 2412, "signal": -55 }
+  a name of other bytes, kept as they are: 5
+  for any network: { "mac": "02:00:00:00:00:0a", "ssid": "", "freq": 2412, "signal": -55 }
+  from a group address: null
+  another frame (an authentication): null
+  one the AP sent: null
+  cut short: null
+  a signal no radio says: null
+
+== Channels and bands
+  2412: channel 1, "2g"
+  2437: channel 6, "2g"
+  2462: channel 11, "2g"
+  2484: channel 14, "2g"
+  5180: channel 36, "5g"
+  5745: channel 149, "5g"
+  5935: channel 2, "6g"
+  5955: channel 1, "6g"
+  6115: channel 33, "6g"
+  7115: channel 233, "6g"
+  2413: channel null, "2g"
+  4900: channel null, null
+  null: channel null, null
+
+== Kept, whatever it asks for
+  the first: true
+  handed up again for the radio's next network, 2 ms on: false
+  the same, heard by another radio: true
+  a network not of this AP: true
+  a network of the AP's not of Aeolus: true
+  any network: true
+  a frequency of no band: false
+  after twenty minutes: { "network": "home-wi-fi-iot", "names": { }, "any": false, "first": 1795600000000, "last": 1795601199000, "count": 1092, "band": "2g", "channel": 1, "signal": -55, "best": -55 }
+  the one that asked for two other names: { "network": null, "names": { "Neighbours": true, "Theirs": true }, "any": false, "first": 1795600000000, "last": 1795600000100, "count": 2, "band": "2g", "channel": 1, "signal": -60, "best": -60 }
+
+== At most so many other names a client asks for
+  [ "four", "one", "three", "two" ]
+
+== A client heard again after a gap begins a new asking
+  { "network": "sweet", "names": { }, "any": false, "first": 1795600120001, "last": 1795600120001, "count": 1, "band": "2g", "channel": 6, "signal": -50, "best": -50 }
+
+== What is said: of a network of this AP's (0410), and every one heard (0413)
+  of this AP's, the longest asking first: [ [ "02:00:00:00:00:0a", "home-wi-fi-iot", "2g", 1, 1092, 1199000 ], [ "02:00:00:00:00:0c", "sweet", "5g", 36, 1, 0 ] ]
+  heard, by name first, then the strongest:
+    02:00:00:00:00:0a network "home-wi-fi-iot" names [ ] any false best -55
+    02:00:00:00:00:0b network "" names [ "Neighbours", "Theirs" ] any false best -60
+    02:00:00:00:00:0c network "sweet" names [ ] any false best -62
+    02:00:00:00:00:0e network "" names [ "caf??" ] any false best -80
+    02:00:00:00:00:0d network "" names [ ] any true best -40
+
+== Let go: the clients that are on, and those heard too long ago
+  B on, the rest but A last heard twenty minutes ago: [ "02:00:00:00:00:0a" ]
+  ten minutes after the last: [ ] [ ]
+  the same probe again is a new one then: true
+
+== At most so many kept, those heard last the longest ago let go
+  256 kept, from 02:00:00:00:00:0a; 32 said, 64 heard

@@ -4,10 +4,12 @@
 // the AP on the way out is what matters to the client, and is otherwise
 // only reckoned from it (0206). A client that takes beacon requests (its
 // RM Enabled Capabilities say beacon measurement) is asked, now and then,
-// to measure the beacons of the AP it is on and say how strongly it hears
-// them: hostapd sends the request (rrm_beacon_req) and says the report on
-// its control socket, BEACON-RESP-RX, to whoever is attached. This module
-// is the judgement and nothing else: what to ask, and what was said.
+// how strongly it hears the beacons of the AP it is on: from its table of
+// what it heard last where it keeps one, which asks no measurement of it,
+// else by measuring them (0399). hostapd sends the request
+// (rrm_beacon_req) and says the report on its control socket,
+// BEACON-RESP-RX, to whoever is attached. This module is the judgement and
+// nothing else: what to ask, and what was said.
 
 'use strict';
 
@@ -27,6 +29,25 @@ function mode(rrm) {
 	if (type(b) != 'int')
 		return null;
 	return (b & 0x10) ? 0 : (b & 0x20) ? 1 : (b & 0x40) ? 2 : null;
+}
+
+// own is how a client is asked what it hears of the BSS it is on (0399):
+// [mode, the time to listen in TU], or null where it takes no request. From
+// its table where it keeps one: the beacons of its own AP are what it hears
+// all the time, so its table has them as they came, and saying so costs it
+// nothing; a client asked to measure stops what it is sending while it
+// listens (a laptop sending as fast as it could lost a tenth to nearly half
+// of a second or two each time, 2026-11-21). measured says its table said
+// nothing when it was last asked: then it is asked to measure, where it
+// can, as mode has it.
+function own(rrm, measured) {
+	let b = type(rrm) == 'array' ? rrm[0] : null;
+	if (type(b) != 'int')
+		return null;
+	if ((b & 0x40) && !measured)
+		return [2, 0];
+	let m = mode(rrm);
+	return m == null ? null : [m, m == 2 ? 0 : DURATION];
 }
 
 // op_class is the global operating class of a 20 MHz channel (802.11-2020
@@ -128,4 +149,4 @@ function hears(said, now, power, bssid) {
 	return d >= 0 ? int(d + 0.5) : -int(-d + 0.5);
 }
 
-export { EVERY, FRESH, DURATION, PER_MINUTE, mode, op_class, report, notified, due, hears };
+export { EVERY, FRESH, DURATION, PER_MINUTE, mode, own, op_class, report, notified, due, hears };

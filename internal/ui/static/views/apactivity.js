@@ -11,7 +11,7 @@
 
 import { h, link } from '../dom.js';
 import { get } from '../api.js';
-import { bandName, ago } from '../format.js';
+import { bandName, ago, clockTime, dateTimeSecs } from '../format.js';
 import { clientLink } from './journey.js';
 import { called } from '../names.js';
 import { testOpened } from './clienttest.js';
@@ -34,9 +34,6 @@ const KIND = {
 const SEVERITY = { critical: 'bad', warning: 'warn', info: 'idle' };
 // A kind that is good news, where no trouble is said.
 const GOOD = new Set(['hour', 'config']);
-
-const when = (t) => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' });
-const hourOf = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
 // What is kept of each AP's Activity, by its AP and group, over the page's
 // redraws: the older lines read, where its window was scrolled, and the
@@ -64,7 +61,7 @@ const MORE = {
 		const d = l.detail || {};
 		const nb = d.neighbours || {};
 		return facts([
-			d.hour && ['Hour', `${hourOf(d.hour)} to ${hourOf(new Date(d.hour).getTime() + 3600e3)}`],
+			d.hour && ['Hour', `${clockTime(d.hour)} to ${clockTime(new Date(d.hour).getTime() + 3600e3)}`],
 			['Reports', `${d.reports} of the ${d.expected} due, one every five minutes`],
 			nb.up && ['Hellos both ways', nb.up.length ? h('span', null, nb.up.flatMap((id, i) => [i > 0 && ', ', apLink(id, name, '/radios/neighbours')])) : 'none'],
 			(nb.one_way?.length || nb.down?.length) && ['Hellos not both ways', h('span', null, [...(nb.one_way || []), ...(nb.down || [])].flatMap((id, i) => [i > 0 && ', ', apLink(id, name, '/radios/neighbours')]))],
@@ -93,8 +90,8 @@ const MORE = {
 	], link('/changes', 'The change log')),
 	alert: (l) => facts([
 		['Severity', l.detail?.severity],
-		l.detail?.began && ['Began', when(l.detail.began)],
-		['Ended', l.detail?.ended ? when(l.detail.ended) : 'not yet'],
+		l.detail?.began && ['Began', dateTimeSecs(l.detail.began)],
+		['Ended', l.detail?.ended ? dateTimeSecs(l.detail.ended) : 'not yet'],
 	]),
 	steer: (l, base, name) => facts([
 		['Client', clientLink(l.mac, called(l.mac) || l.mac)],
@@ -109,6 +106,8 @@ const MORE = {
 	radius: (l, base) => verdict(l, base),
 };
 
+// verdict is what a line about a network's transport opens to: what its
+// verdict was and is, the peer, VLAN and server, and a link to the networks.
 function verdict(l, base) {
 	return facts([
 		l.detail?.was && ['Was', l.detail.was],
@@ -119,6 +118,7 @@ function verdict(l, base) {
 	], link(`${base}/networks`, 'Its networks and their transports'));
 }
 
+// apLink is a link to an AP's page, or to a part of it, by the AP's name.
 function apLink(id, name, part = '') {
 	return link(`/aps/${encodeURIComponent(id)}${part}`, name(id) || id);
 }
@@ -170,7 +170,7 @@ function lineRows(base, name) {
 				if (now) fill();
 			},
 		},
-		h('td', { class: 'mono nowrap', title: ago(l.at) }, when(l.at)),
+		h('td', { class: 'mono nowrap', title: ago(l.at) }, dateTimeSecs(l.at)),
 		h('td', null, h('span', { class: `chip ${sev}` }, KIND[l.kind] || l.kind)),
 		h('td', { class: 'said' }, l.mac && [clientLink(l.mac, called(l.mac) || l.mac), ': '], l.text));
 		return [line, detail];

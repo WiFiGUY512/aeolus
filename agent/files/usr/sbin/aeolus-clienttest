@@ -53,7 +53,8 @@ import * as socket from 'socket';
 import * as math from 'math';
 import { cursor } from 'uci';
 import { connect } from 'ubus';
-import { openlog, syslog, LOG_PID, LOG_DAEMON, LOG_INFO, LOG_WARNING } from 'log';
+import { openlog, LOG_PID, LOG_DAEMON } from 'log';
+import { log, note, now } from 'aeolus.base';   // what every daemon needs, written once
 import * as ct from 'aeolus.clienttest';
 import * as wt from 'aeolus.wiretest';
 import * as uplinks from 'aeolus.uplink';   // not uplink: a local of that name would hide it
@@ -68,6 +69,8 @@ const ROAM_WAIT = 8;       // seconds a roam has to be let on at the AP it goes 
 const SPEED_SECONDS = 5;   // seconds measured each way, after one to warm up
 const STREAMS = 3;         // connections at once each way
 const SPEED_CONNECT = 5;   // seconds a speed server has to take a connection
+const SPEED_ASIDE = 2;     // and one the network's own DNS did not name, which the network may be kept from (0403)
+const RESOLV = '/tmp/resolv.conf.d/resolv.conf.auto';   // the AP's own DNS servers, its uplink's, as netifd writes them
 const SPEED_SERVED = 65536; // bytes a connection gave before the server closed it, for it to have been served
 const LOAN = 120;          // seconds the radio is asked of an airscan that lends it
 const HEAR_WAIT = 30;      // seconds airscan is given, the radio back, to hear the air again
@@ -87,14 +90,6 @@ openlog('aeolus-clienttest', LOG_PID, LOG_DAEMON);
 let t0 = 0;
 let steps = [];
 
-function log(fmt, ...args) {
-	syslog(LOG_INFO, fmt, ...args);
-}
-
-function note(fmt, ...args) {
-	syslog(LOG_WARNING, fmt, ...args);
-}
-
 // within is how long a wait may be: what it asks for, cut to what is left
 // of the time the whole test has. A wait takes it once, as it begins. Every wait after another, at its longest,
 // comes to more than the agent gives the test before it takes it for dead;
@@ -107,11 +102,7 @@ function within(secs) {
 	return left < secs ? (left > 0 ? left : 0) : secs;
 }
 
-function now() {
-	let c = clock(true);
-	return c[0] + c[1] / 1e9;
-}
-
+// since is how long the test has run, in ms.
 function since() {
 	return int((now() - t0) * 1000);
 }
@@ -141,10 +132,12 @@ function step(stage, what, ok, ms, k) {
 	push(steps, s);
 }
 
+// run runs a command, and says whether it ended well.
 function run(...args) {
 	return system(args) == 0;
 }
 
+// output is what a command prints, its errors left out.
 function output(cmd) {
 	let p = fs.popen(cmd + ' 2>/dev/null');
 	if (!p)
@@ -398,9 +391,11 @@ function ctl_open() {
 }
 
 // lookup asks a DNS server for a name's address, twice at most, and says
-// what it answered and how long that took; null where it did not.
-function lookup(server, name) {
-	let s = bound(socket.SOCK_DGRAM);
+// what it answered and how long that took; null where it did not. As the
+// test's client, from its address, unless s is given: a socket of the AP's
+// own to ask from.
+function lookup(server, name, s) {
+	s ??= bound(socket.SOCK_DGRAM);
 	if (!s)
 		return null;
 	let id = 0x4165, out = null, started = now();
@@ -418,13 +413,26 @@ function lookup(server, name) {
 	return out;
 }
 
+// own_address is a name's address as the AP's own DNS gives it (0403): its
+// uplink's servers, asked from the AP itself and not through the network
+// under test, the first that has one. null where none has.
+function own_address(name) {
+	for (let server in slice(ct.nameservers(fs.readfile(RESOLV)), 0, 2)) {
+		let a = lookup(server, name, socket.create(socket.AF_INET, socket.SOCK_DGRAM, 0));
+		if (a && a.rcode == 0 && a.answers > 0 && a.address)
+			return a.address;
+	}
+	return null;
+}
+
 // speed moves bytes from or to a speed server, over a few connections at
 // once, and says how fast, in Mbit/s, after a second to warm up. The
 // server is any that gives bytes for a GET of how.down and takes them for a
 // POST to how.up, how.body bytes a time: an OpenSpeedTest server, as the
 // local one is, or a public one (0134). addr is its address, and name the
-// host it is asked for by.
-function speed(addr, name, port, dir, how) {
+// host it is asked for by; wait, how many seconds it has to take a
+// connection, SPEED_CONNECT unless said.
+function speed(addr, name, port, dir, how, wait) {
 	name += port == 80 ? '' : ':' + port;
 	const BODY = how.body;
 	let req = '', chunk = '';
@@ -472,7 +480,7 @@ function speed(addr, name, port, dir, how) {
 		return { s: s, left: BODY, out: dir == 'down' ? req : head, moved: 0, bodies: 0, said: null, first: '' };
 	};
 	for (let i = 0; i < STREAMS; i++) {
-		let x = open(SPEED_CONNECT);
+		let x = open(wait ?? SPEED_CONNECT);
 		if (!x) {
 			shut();
 			return { error: why };
@@ -906,9 +914,13 @@ function measure(res, want) {
 
 	// A name looked up, as any client's would be (0244): the one the manager
 	// names for it, whatever the speed server is called. The speed server's
-	// own name is looked up after, of the same server: a site's name its
-	// public DNS does not know leaves the speed unmeasured, and the network
-	// is no worse for it.
+	// own name is looked up after, of the same server. A site's name that
+	// DNS does not know, as a tunnelled network's public one, is asked of
+	// the AP's own DNS (0403), and the speed measured by the address that
+	// gives, where the network reaches it: the speed is the radio's, and
+	// the name was only the way to its server. The network is no worse for
+	// a speed left unmeasured either way.
+	let aside = false;   // the speed server's address is the AP's own DNS's
 	let host = want.speed?.host;
 	let named = host && length(iptoarr(host) ?? []) != 4;
 	let name = want.dns_name;
@@ -921,8 +933,12 @@ function measure(res, want) {
 		if (named) {
 			let s = lookup(lease.dns[0], host);
 			let known = s && s.rcode == 0 && s.answers > 0;
-			step('speed', known ? `${lease.dns[0]} answers ${host}: ${s.address ?? s.answers + ' records'}` : `${lease.dns[0]} has no address for ${host}, the speed server`, !!known, s?.ms);
-			host = known ? s.address : null;
+			let own = known ? null : own_address(host);
+			step('speed', known ? `${lease.dns[0]} answers ${host}: ${s.address ?? s.answers + ' records'}`
+				: own ? `${lease.dns[0]} has no address for ${host}, the speed server; the AP's own DNS gives ${own}`
+				: `${lease.dns[0]} has no address for ${host}, the speed server`, !!(known || own), s?.ms);
+			host = known ? s.address : own;
+			aside = !known && own != null;
 		}
 	} else {
 		step('dns', 'DHCP gave it no DNS server', false);
@@ -936,7 +952,7 @@ function measure(res, want) {
 		if (!host)
 			res.speed.error = 'its name was not found';
 		else {
-			let down = speed(host, want.speed.host, want.speed.port, 'down', ct.OPENSPEEDTEST);
+			let down = speed(host, want.speed.host, want.speed.port, 'down', ct.OPENSPEEDTEST, aside ? SPEED_ASIDE : null);
 			step('speed', down.error ? `download: ${down.error}` : `down ${down.mbps} Mbit/s`, !down.error);
 			res.speed.down = down.mbps;
 			res.speed.error = down.error;
@@ -1129,6 +1145,7 @@ function wire_open(w, src) {
 	return s;
 }
 
+// wire_tx sends a frame on the wire, tagged for the test's VLAN where it has one.
 function wire_tx(frame) {
 	return wire.sock.send(wt.with_tag(frame, wire.vlan, wire.tagged));
 }
@@ -1288,6 +1305,8 @@ function wire_query(server, hop, name) {
 	return a;
 }
 
+// wire_dns asks the DNS server the lease named for a name, over the wire:
+// a step that fails where the lease gave no server.
 function wire_dns(res, name, gw) {
 	let server = wire.lease.dns[0];
 	if (!server) {
@@ -1438,6 +1457,7 @@ function wire_main(want) {
 	return res;
 }
 
+// main makes the test it was asked for, and prints what came of it.
 function main() {
 	let res = { v: 1, outcome: 'failed', stage: 'find', reason: '' };
 	let stop = (stage, why) => {

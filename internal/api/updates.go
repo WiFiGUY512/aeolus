@@ -358,16 +358,7 @@ func (s *Server) Updates(ctx context.Context, every time.Duration) {
 	if !s.updatable() {
 		return
 	}
-	t := time.NewTicker(every)
-	defer t.Stop()
-	for {
-		s.updateOnce(time.Now())
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-		}
-	}
+	nowAndEvery(ctx, every, func() { s.updateOnce(time.Now()) })
 }
 
 // updateOnce asks what is due at now, if nothing waits already.

@@ -171,10 +171,8 @@ func TestCapturesOfFailedAttempts(t *testing.T) {
 		if got, want := said("tenant")[0], fmt.Sprintf("failed: 9 frames, %d bytes, may false", len(file)); got != want {
 			t.Errorf("as %s the attempt = %q, want %q", role, got, want)
 		}
-		for _, path := range []string{"/v1/connections/%d/capture", "/v1/connections/%d/capture/frames"} {
-			if code, _, body := f.file(fmt.Sprintf(path, id), "tenant"); code != 404 {
-				t.Errorf("%s reading %s: %d %s", role, path, code, body)
-			}
+		if code, _, body := f.file(fmt.Sprintf("/v1/connections/%d/capture", id), "tenant"); code != 404 {
+			t.Errorf("%s reading it: %d %s", role, code, body)
 		}
 		grant["kind"] = "revoke"
 		if code, b := f.change("griff", grant); code != 200 {
@@ -190,16 +188,15 @@ func TestCapturesOfFailedAttempts(t *testing.T) {
 	if code, _, body := f.file(fmt.Sprintf("/v1/connections/%d/capture", id), "tenant"); code != 200 || !bytes.Equal(body, file) {
 		t.Errorf("an admin of the AP reading it: %d, %d bytes", code, len(body))
 	}
-	if code, got := f.do("GET", fmt.Sprintf("/v1/connections/%d/capture/frames", id), "tenant", nil); code != 200 || len(got["frames"].([]any)) != 9 {
-		t.Errorf("an admin of the AP reading its frames: %d %v", code, got)
+	if code, _, body := f.file(fmt.Sprintf("/v1/connections/%d/capture", id), "office"); code != 404 {
+		t.Errorf("one with no role on the AP reading it: %d %s", code, body)
 	}
-	for _, path := range []string{"/v1/connections/%d/capture", "/v1/connections/%d/capture/frames"} {
-		if code, _, body := f.file(fmt.Sprintf(path, id), "office"); code != 404 {
-			t.Errorf("one with no role on the AP reading %s: %d %s", path, code, body)
-		}
+	if code, _, body := f.file(fmt.Sprintf("/v1/connections/%d/capture", other), "griff"); code != 404 {
+		t.Errorf("the capture of an attempt with none: %d %s", code, body)
 	}
-	if code, _, body := f.file(fmt.Sprintf("/v1/connections/%d/capture/frames", other), "griff"); code != 404 {
-		t.Errorf("the frames of an attempt with no capture: %d %s", code, body)
+	// The frames in words are no longer the manager's to give (0359).
+	if code, _, body := f.file(fmt.Sprintf("/v1/connections/%d/capture/frames", id), "tenant"); code != 404 {
+		t.Errorf("the route that is gone: %d %s", code, body)
 	}
 
 	// Few are kept. Of one client that fails over and over, the latest

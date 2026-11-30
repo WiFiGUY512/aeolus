@@ -1,6 +1,6 @@
 # 0296. A dark page, and a light
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-11-03
 - Proposed by: Griff: "lets explore a dark and light theme" (2026-11-03, about 14:35 CST). Written up by Claude, to be looked at before it is merged
 - Refines: 0042, 0284, 0294, 0295

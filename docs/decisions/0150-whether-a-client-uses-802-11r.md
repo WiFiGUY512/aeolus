@@ -1,6 +1,6 @@
 # 0150. Whether a client uses 802.11r
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-13
 - Proposed by: Griff, of the client list: "why is there a ? next to r under the features". Written up by Claude
 - Refines: 0067, 0113

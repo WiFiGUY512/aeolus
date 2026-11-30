@@ -1,6 +1,6 @@
 # 0140. Trends: what the reports came to, kept by the hour
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-12
 - Proposed by: Griff, who asked whether Aeolus should take in InfluxDB or another time-series database, and chose this in its place. Written up by Claude
 - Refines: 0108, 0110, 0119, 0039

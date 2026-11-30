@@ -1,6 +1,6 @@
 # 0106. The networks the APs hear, and rogues marked known
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-10
 - Proposed by: Claude, as one of the features Wi-Fi managers commonly have that Aeolus lacked (Griff, "create features common in these systems")
 - Refines: 0073, 0105

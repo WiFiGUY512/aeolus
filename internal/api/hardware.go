@@ -45,6 +45,9 @@ type bandView struct {
 	Ahead  bool        `json:"ahead,omitempty"` // no AP here has a radio for it yet: it is set ahead of them
 	Widths []widthView `json:"widths"`
 	Modes  []modeView  `json:"modes"`
+	// Map is the band's channels, blocks and marks, which the channel map
+	// draws (0416), from the manager's own tables.
+	Map radio.Map `json:"map"`
 }
 
 // modeView is an 802.11 generation of a band (0089): whether every AP
@@ -165,6 +168,10 @@ func reach(t *hierarchy.Tree, node hierarchy.NodeID) []hierarchy.NodeID {
 	return out
 }
 
+// hardware is what the APs at and below node can do: the APs, those that
+// never said what radios they have, and for each band the widths, each
+// judged by which of the APs can use it. A folder with no AP in it yet gets
+// the kinds of AP the Org has instead, to be set up ahead of them (0092).
 func (s *Server) hardware(state *change.State, node hierarchy.NodeID) (*hardwareView, error) {
 	t := state.Org.Locations
 	self, _ := t.Node(node)
@@ -212,7 +219,7 @@ func (s *Server) hardware(state *change.State, node hierarchy.NodeID) (*hardware
 		if len(have) == 0 && alone {
 			continue
 		}
-		bv := bandView{Band: band, APs: len(have), Ahead: len(have) == 0, Widths: []widthView{}}
+		bv := bandView{Band: band, APs: len(have), Ahead: len(have) == 0, Widths: []widthView{}, Map: radio.MapOf(band)}
 		lockedBy := channelLock(t, node, band)
 		avoid := dfsSet(t, node, band)
 		for _, w := range radio.Widths[band] {
@@ -313,11 +320,14 @@ func judge(band string, w int, aps []apRadios, alone bool, lockedBy string, avoi
 	return v
 }
 
+// fits says whether a channel of a band can carry a width.
 func fits(band string, channel, w int) bool {
 	ok, _ := radio.Fits(band, channel, w)
 	return ok
 }
 
+// names says a list in a sentence: one, two joined by "and", or the first
+// and how many more.
 func names(list []string) string {
 	if len(list) <= 2 {
 		return strings.Join(list, " and ")
@@ -325,6 +335,7 @@ func names(list []string) string {
 	return list[0] + more(len(list)-1)
 }
 
+// more says how many more there are, or nothing for none.
 func more(n int) string {
 	if n == 0 {
 		return ""

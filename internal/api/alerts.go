@@ -7,15 +7,14 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
-	"slices"
 	"sort"
 	"strings"
 	"time"
 
-	"github.com/WiFiGUY512/aeolus/internal/access"
 	"github.com/WiFiGUY512/aeolus/internal/alerts"
 	"github.com/WiFiGUY512/aeolus/internal/change"
 	"github.com/WiFiGUY512/aeolus/internal/compose"
+	"github.com/WiFiGUY512/aeolus/internal/conditions"
 	"github.com/WiFiGUY512/aeolus/internal/hierarchy"
 )
 
@@ -83,15 +82,28 @@ type fleetWide struct {
 	tests     map[hierarchy.NodeID][]alerts.FailingTest
 	joins     map[hierarchy.NodeID][]alerts.FailingJoins
 	rejoins   map[hierarchy.NodeID][]alerts.Rejoining
+	stuck     map[hierarchy.NodeID][]alerts.Stuck
 	struggles map[hierarchy.NodeID][]alerts.Struggling
 	slow      map[hierarchy.NodeID][]alerts.SlowRadio
 	onRogue   map[hierarchy.NodeID][]alerts.OnRogue
+	attacks   map[hierarchy.NodeID][]alerts.Attack
 	bleSilent map[hierarchy.NodeID][]alerts.BLESilent
+	// How each AP stands in its folders' firmware rollout, where that is
+	// not as it should be (0367).
+	firmware map[hierarchy.NodeID]*alerts.Firmware
+	// The APs' own test clients, by MAC (0393): what they ask a DHCP
+	// server is no client's request.
+	testers map[string]hierarchy.NodeID
 }
 
+// fleetWide works out, once for all the APs, what their alerts take from
+// every AP's records: the tests and joins that fail, the clients that come
+// back again and again or struggle, the radios that run slowly, the clients
+// heard on rogues, and the Bluetooth radios that hear nothing.
 func (s *Server) fleetWide(state *change.State, now time.Time) fleetWide {
-	return fleetWide{tests: s.failingTests(state, now), joins: s.failingJoins(state, now), rejoins: s.rejoining(state, now),
-		struggles: s.struggling(state, now), slow: s.slowRadios(state, now), onRogue: s.onRogues(state, now), bleSilent: s.bleSilent(now)}
+	return fleetWide{tests: s.failingTests(state, now), joins: s.failingJoins(state, now), rejoins: s.rejoining(state, now), stuck: s.stuckClients(state, now), attacks: s.attacks(state, now),
+		struggles: s.struggling(state, now), slow: s.slowRadios(state, now), onRogue: s.onRogues(state, now), bleSilent: s.bleSilent(now),
+		firmware: s.firmwareStandings(state, now), testers: testClients(state)}
 }
 
 // bleSilent is, by the AP that heard each last, the Bluetooth devices
@@ -124,7 +136,7 @@ func (s *Server) onRogues(state *change.State, now time.Time) map[hierarchy.Node
 	}
 	own := testClients(state)
 	fleet := s.fleetBSSIDs(state)
-	known := map[hierarchy.NodeID]map[string]bool{}
+	known := map[hierarchy.NodeID]alerts.KnownSet{}
 	who := map[string]string{} // by MAC: how a client of the APs' is called; "" for one that is not
 	for _, row := range rows {
 		mac, bssid := strings.ToLower(row.MAC), strings.ToLower(row.BSSID)
@@ -135,9 +147,9 @@ func (s *Server) onRogues(state *change.State, now time.Time) map[hierarchy.Node
 			continue
 		}
 		if known[row.AP] == nil {
-			known[row.AP] = knownRogues(state, row.AP)
+			known[row.AP] = knownRogues(state, row.AP, now)
 		}
-		if known[row.AP][bssid] {
+		if known[row.AP].Has(bssid) {
 			continue
 		}
 		w, seen := who[mac]
@@ -155,8 +167,8 @@ func (s *Server) onRogues(state *change.State, now time.Time) map[hierarchy.Node
 		if w == "" {
 			continue
 		}
-		first := row.FirstAt
-		out[row.AP] = append(out[row.AP], alerts.OnRogue{MAC: mac, Who: w, BSSID: bssid, SSID: row.SSID, Since: &first})
+		first, last := row.FirstAt, row.LastAt
+		out[row.AP] = append(out[row.AP], alerts.OnRogue{MAC: mac, Who: w, BSSID: bssid, SSID: row.SSID, Since: &first, Last: &last})
 	}
 	return out
 }
@@ -190,29 +202,120 @@ func dhcpServers(state *change.State, id hierarchy.NodeID) map[string][]string {
 	return out
 }
 
-// knownRogues is the BSSIDs an AP's folders say are no rogues, by
-// rogues.known (0106), in lower case as the APs report them.
-func knownRogues(state *change.State, id hierarchy.NodeID) map[string]bool {
-	out := map[string]bool{}
+// attacks is what the tries to join that failed in the last ten minutes
+// look like an attack of, an AP at a time (0377): a passphrase guessed at,
+// a flood of joins. The APs' own test clients are left out.
+func (s *Server) attacks(state *change.State, now time.Time) map[hierarchy.NodeID][]alerts.Attack {
+	rows, err := s.conds.FailedJoins(now.Add(-alerts.AttackWindow))
+	if err != nil {
+		slog.Warn("alerts: the failed joins not looked up", "err", err)
+		return nil
+	}
+	own := testClients(state)
+	return alerts.Attacks(rows, func(mac string) bool {
+		_, test := own[mac]
+		return test
+	})
+}
+
+// knownGrace is how long a network known until a time stays known past it
+// (0417): the scan radios hold a network they heard for a few minutes after
+// it goes, until they next look on its channel, and a test AP taken away
+// at its window's end would otherwise be called a rogue on the wire.
+const knownGrace = 10 * time.Minute
+
+// knownRogues is the BSSIDs an AP's folders say are no rogues at now, in
+// lower case as the APs report them: each whole, or the first bytes of
+// those it covers (0377). Those of rogues.known (0106), and of
+// rogues.named (0417) each one with no until, or whose until, with
+// knownGrace, has not come.
+func knownRogues(state *change.State, id hierarchy.NodeID, now time.Time) alerts.KnownSet {
+	out := alerts.KnownSet{}
 	cfg, err := state.Org.ResolveAP(id)
 	if err != nil {
 		return out
 	}
-	r, ok := cfg.Location["rogues.known"]
-	if !ok {
-		return out
-	}
-	switch v := r.Value.(type) {
-	case []any:
-		for _, b := range v {
-			if s, ok := b.(string); ok {
-				out[strings.ToLower(s)] = true
+	if r, ok := cfg.Location["rogues.known"]; ok {
+		switch v := r.Value.(type) {
+		case []any:
+			for _, b := range v {
+				if s, ok := b.(string); ok {
+					out[strings.ToLower(s)] = true
+				}
+			}
+		case []string:
+			for _, b := range v {
+				out[strings.ToLower(b)] = true
 			}
 		}
-	case []string:
-		for _, b := range v {
-			out[strings.ToLower(b)] = true
+	}
+	for b, n := range namedRogues(cfg.Location) {
+		if n.Until.IsZero() || now.Before(n.Until.Add(knownGrace)) {
+			out[b] = true
 		}
+	}
+	return out
+}
+
+// knownNamed is rogues.named as an AP's folders say it (0417), by BSSID or
+// its first bytes, in lower case.
+func knownNamed(state *change.State, id hierarchy.NodeID) map[string]namedRogue {
+	cfg, err := state.Org.ResolveAP(id)
+	if err != nil {
+		return nil
+	}
+	return namedRogues(cfg.Location)
+}
+
+// namedOf is the rogues.named entry that names a BSSID, whole or by its
+// first five, four or three bytes, as KnownSet.Has finds it.
+func namedOf(named map[string]namedRogue, bssid string) (namedRogue, bool) {
+	if n, ok := named[bssid]; ok {
+		return n, true
+	}
+	for _, k := range []int{14, 11, 8} {
+		if len(bssid) > k {
+			if n, ok := named[bssid[:k]]; ok {
+				return n, true
+			}
+		}
+	}
+	return namedRogue{}, false
+}
+
+// namedRogue is a network rogues.named says is known (0417): what it is,
+// and until when, zero for good.
+type namedRogue struct {
+	Name  string
+	Until time.Time
+}
+
+// namedRogues reads rogues.named from an AP's resolved settings, by BSSID
+// or its first bytes, in lower case: each entry's fields are set as
+// rogues.named.<bssid>.name and .until.
+func namedRogues(loc map[hierarchy.Path]hierarchy.Resolved) map[string]namedRogue {
+	const prefix = "rogues.named."
+	out := map[string]namedRogue{}
+	for p, r := range loc {
+		rest, ok := strings.CutPrefix(string(p), prefix)
+		if !ok {
+			continue
+		}
+		dot := strings.LastIndexByte(rest, '.')
+		if dot < 0 {
+			continue
+		}
+		b, field := strings.ToLower(rest[:dot]), rest[dot+1:]
+		n := out[b]
+		switch field {
+		case "name":
+			n.Name, _ = r.Value.(string)
+		case "until":
+			if s, _ := r.Value.(string); s != "" {
+				n.Until, _ = compose.ParseUntil(s)
+			}
+		}
+		out[b] = n
 	}
 	return out
 }
@@ -245,8 +348,9 @@ func (s *Server) alertsOf(state *change.State, id hierarchy.NodeID, now time.Tim
 	in := alerts.Input{
 		AP: id, Name: n.Name, Now: now, Poll: poll, Unassigned: res.Unassigned,
 		Version: version, Since: s.log.VersionSince(id), WantsAgent: wants, Problems: res.Problems, Latest: l, Fleet: fleet,
-		Known: knownRogues(state, id), Tests: w.tests[id], Joins: w.joins[id], Rejoins: w.rejoins[id], Struggles: w.struggles[id], SlowRadios: w.slow[id], OnRogue: w.onRogue[id], BLESilent: w.bleSilent[id],
-		DHCPServers: dhcpServers(state, id), Again: againFrom(state, id), Reports: s.reports.of(id, now),
+		Known: knownRogues(state, id, now), Tests: w.tests[id], Joins: w.joins[id], Rejoins: w.rejoins[id], Stuck: w.stuck[id], Struggles: w.struggles[id], SlowRadios: w.slow[id], OnRogue: w.onRogue[id], Attacks: w.attacks[id], BLESilent: w.bleSilent[id],
+		DHCPServers: dhcpServers(state, id), Again: againFrom(state, id), Reports: s.reports.of(id, now), Firmware: w.firmware[id],
+		Testers: func(mac string) bool { _, is := w.testers[mac]; return is },
 	}
 	in.Zone, in.OnClock, in.ByZone = s.localTimes(state, id)
 	// When its radios' newest minutes began (0311).
@@ -263,11 +367,24 @@ func (s *Server) alertsOf(state *change.State, id hierarchy.NodeID, now time.Tim
 	} else {
 		in.Beacons = b
 	}
+	// What its radios' minutes came to over the last quarter hour: the
+	// power each said it sent at (0408).
+	rm, rerr := s.conds.RadioMinutes(now.Add(-max(alerts.RadioMinutesWindow, alerts.UplinkBusyWindow)), []hierarchy.NodeID{id}, "")
+	if rerr != nil {
+		slog.Warn("alerts: radio minutes not looked up", "ap", id, "err", rerr)
+	} else {
+		in.RadioMinutes = rm
+	}
 	// What its uplink ports' minutes came to over the last hour (0351).
 	if u, err := s.conds.UplinkMinutes(id, now.Add(-alerts.UplinkLossWindow), uplinkMinutesMost); err != nil {
 		slog.Warn("alerts: uplink minutes not looked up", "ap", id, "err", err)
 	} else {
 		in.Uplink = u
+		// Whose traffic it was where it ran full (0404): what its Wi-Fi
+		// clients moved in those minutes, worked out only then.
+		if rerr == nil && alerts.UplinkRanFull(u, now) {
+			in.Air = airOf(rm)
+		}
 	}
 	as := alerts.For(in)
 	s.nameClients(as)
@@ -275,8 +392,151 @@ func (s *Server) alertsOf(state *change.State, id hierarchy.NodeID, now time.Tim
 		for i := range as {
 			as[i].Maintenance = said
 		}
+	} else {
+		s.ofSpells(id, as)
 	}
 	return as, nil
+}
+
+// airOf is what an AP's Wi-Fi clients were sent and sent, all its radios
+// together, a minute at a time (0404), of its radios' minutes: the oldest
+// first.
+func airOf(rm []conditions.RadioMinute) []alerts.AirMinute {
+	by := map[int64]*alerts.AirMinute{}
+	var out []alerts.AirMinute
+	for _, m := range rm {
+		a := by[m.At.Unix()]
+		if a == nil {
+			out = append(out, alerts.AirMinute{At: m.At})
+			by[m.At.Unix()] = &out[len(out)-1]
+			a = by[m.At.Unix()]
+		}
+		a.In += m.TxBytes
+		a.Out += m.RxBytes
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].At.Before(out[j].At) })
+	return out
+}
+
+// spellSlack is how far outside a spell of maintenance, as the manager saw
+// it begin and end, a thing may have happened and be of it still: it looks
+// once a minute, and an AP's clock is not the manager's.
+const spellSlack = 90 * time.Second
+
+// ofSpells marks the alerts of an AP that is in no maintenance now, and
+// that stand on what happened while it was in one (0398): each says when
+// the last of what it says happened (Last), and where that was in a spell
+// that has ended, nothing of it has happened since. It is the
+// maintenance's doing, as a client that rejoined at each restart of a radio
+// in a test window: listed and kept, and not counted or sent. More of it
+// after the spell moves its Last out, and it is an alert as any.
+//
+// One the alert log has from before the spell was there without it, and is
+// not its doing, whatever more of it happened in the spell (0400): a network
+// that has failed its tests for days, last tested in a window, has failed
+// them for days.
+func (s *Server) ofSpells(id hierarchy.NodeID, as []alerts.Alert) {
+	var began map[string]time.Time // when the alert log has each of the AP's open alerts begun, by key: read once, where one is asked of
+	for i := range as {
+		if as[i].Last == nil {
+			continue
+		}
+		sp, ok, err := s.conds.SpellAt(id, *as[i].Last, spellSlack)
+		if err != nil {
+			slog.Warn("alerts: the AP's maintenance not looked up", "ap", id, "err", err)
+			return
+		}
+		if !ok || sp.Ended == nil {
+			continue
+		}
+		if began == nil {
+			open, err := s.conds.OpenAlerts()
+			if err != nil {
+				slog.Warn("alerts: the alert log not looked up", "ap", id, "err", err)
+				return
+			}
+			began = map[string]time.Time{}
+			for _, a := range open {
+				if a.AP == id {
+					began[a.Key] = a.Began
+				}
+			}
+		}
+		if b, logged := began[as[i].Key]; logged && b.Before(sp.Began.Add(-spellSlack)) {
+			continue
+		}
+		said := "happened in maintenance that ended "
+		if sp.Held {
+			said = "happened in a test window that ended "
+		}
+		said += sp.Ended.UTC().Format("2006-01-02 15:04") + " UTC, and not since"
+		if sp.Why != "" {
+			said += ": " + sp.Why
+		}
+		as[i].Maintenance, as[i].MaintenanceEnded = said, sp.Ended
+	}
+}
+
+// spellKeeper keeps when each AP was in maintenance (0398), from whether it
+// is at each look: one that is and was not has begun, one that was and is
+// not has ended, at its own end where it had one that has come. At its
+// first look it takes up the spells the store has open, so a manager that
+// restarted goes on where it was.
+type spellKeeper struct {
+	started bool
+	open    map[hierarchy.NodeID]openSpell
+}
+
+// openSpell is a spell going on: when it began, and when it ends by itself.
+type openSpell struct{ began, until time.Time }
+
+func newSpellKeeper() *spellKeeper { return &spellKeeper{open: map[hierarchy.NodeID]openSpell{}} }
+
+// keepSpells brings the spells kept to which APs are in maintenance at now.
+func (s *Server) keepSpells(k *spellKeeper, state *change.State, now time.Time) {
+	if !k.started {
+		open, err := s.conds.OpenSpells()
+		if err != nil {
+			slog.Warn("maintenance: cannot read what is open", "err", err)
+			return
+		}
+		for _, sp := range open {
+			k.open[sp.AP] = openSpell{began: sp.Began}
+		}
+		k.started = true
+	}
+	in := map[hierarchy.NodeID]bool{}
+	for _, id := range state.Org.Locations.APs() {
+		m, ok := apMaintenance(state, id)
+		if !ok || !m.In(now) {
+			continue
+		}
+		in[id] = true
+		if o, has := k.open[id]; has {
+			o.until = m.Until
+			k.open[id] = o
+			continue
+		}
+		if err := s.conds.BeginSpell(conditions.Spell{AP: id, Began: now, Held: m.Window(), Why: m.Why}); err != nil {
+			slog.Warn("maintenance: cannot keep that one began", "ap", id, "err", err)
+			continue
+		}
+		k.open[id] = openSpell{began: now, until: m.Until}
+	}
+	for id, o := range k.open {
+		if in[id] {
+			continue
+		}
+		ended := now
+		if !o.until.IsZero() && o.until.Before(now) && o.until.After(o.began) {
+			ended = o.until
+		}
+		if err := s.conds.EndSpell(id, o.began, ended); err != nil {
+			slog.Warn("maintenance: cannot keep that one ended", "ap", id, "err", err)
+			continue
+		}
+		delete(k.open, id)
+	}
 }
 
 // localWindow is a window an AP's config may run by local hours (0262):
@@ -462,24 +722,24 @@ func (s *Server) nameClients(as []alerts.Alert) {
 // worked out on each call from what the manager has, so an alert ends when
 // its cause does.
 func (s *Server) alertsList(w http.ResponseWriter, r *http.Request, c call) error {
-	t := c.state.Org.Locations
 	under := hierarchy.NodeID(r.URL.Query().Get("under"))
 	now := time.Now()
 	fleet := s.fleetOwn(c.state)
 	wide := s.fleetWide(c.state, now)
 	out := []alerts.Alert{}
-	for _, id := range t.APs() {
-		if !may(c, change.Locations, t, id, access.View) {
-			continue
-		}
-		if under != "" && under != id && !slices.Contains(t.Ancestry(id), under) {
-			continue
-		}
+	for _, id := range mayView(c, under) {
 		as, err := s.alertsOf(c.state, id, now, fleet, wide)
 		if err != nil {
 			return err
 		}
 		out = append(out, as...)
+	}
+	// The switches read for those APs (0357): their alerts are the node's
+	// they are set at.
+	out = append(out, s.switchAlerts(c.state, now, switchesShown(c, under))...)
+	// The manager's own (0374), the Org's: an admin's there.
+	if root := c.state.Org.Locations.Root(); (under == "" || under == root) && administers(c) {
+		out = append(out, s.managerAlerts(c.state, now)...)
 	}
 	// Since is when the alert began, where the alert log has it earlier:
 	// what a report says of some causes is when they were last seen, as a
@@ -495,11 +755,17 @@ func (s *Server) alertsList(w http.ResponseWriter, r *http.Request, c call) erro
 			}
 		}
 	}
+	// Those a person has in hand (0369).
+	s.acked(out)
 	rank := map[string]int{alerts.Critical: 0, alerts.Warning: 1, alerts.Info: 2}
 	// Those of APs in maintenance come last, and are counted apart (0218):
-	// they need no one's attention.
+	// they need no one's attention. Those acknowledged come before them,
+	// after the rest, and are counted apart too (0369).
 	sort.SliceStable(out, func(i, j int) bool {
 		if a, b := out[i].Maintenance != "", out[j].Maintenance != ""; a != b {
+			return b
+		}
+		if a, b := out[i].Acknowledged != nil, out[j].Acknowledged != nil; a != b {
 			return b
 		}
 		if a, b := rank[out[i].Severity], rank[out[j].Severity]; a != b {
@@ -507,10 +773,14 @@ func (s *Server) alertsList(w http.ResponseWriter, r *http.Request, c call) erro
 		}
 		return out[i].Name < out[j].Name
 	})
-	counts := map[string]int{alerts.Critical: 0, alerts.Warning: 0, alerts.Info: 0, "maintenance": 0}
+	counts := map[string]int{alerts.Critical: 0, alerts.Warning: 0, alerts.Info: 0, "maintenance": 0, "acknowledged": 0}
 	for _, a := range out {
 		if a.Maintenance != "" {
 			counts["maintenance"]++
+			continue
+		}
+		if a.Acknowledged != nil {
+			counts["acknowledged"]++
 			continue
 		}
 		counts[a.Severity]++
@@ -520,37 +790,18 @@ func (s *Server) alertsList(w http.ResponseWriter, r *http.Request, c call) erro
 }
 
 // notifyTarget is where an AP's alerts go, as the notify.* fields of its
-// folders say, nearest first (0101), the sealed URLs opened.
+// folders say, nearest first (0101, 0369): none while it is in maintenance.
 func (s *Server) notifyTarget(state *change.State, id hierarchy.NodeID) alerts.Target {
-	cfg, err := state.Org.ResolveAP(id)
-	if err != nil {
-		return alerts.Target{}
-	}
-	// The URLs are sealed (0027): opened here, to send, and nowhere else.
-	str := func(path string) string {
-		r, ok := cfg.Location[hierarchy.Path(path)]
-		if !ok {
-			return ""
-		}
-		v, err := s.reveal(path, r.Value)
-		if err != nil {
-			slog.Warn("alerts: a notify setting cannot be opened", "path", path, "err", err)
-			return ""
-		}
-		out, _ := v.(string)
-		return out
-	}
-	_, held := maintenanceOf(state, id, time.Now())
-	t := alerts.Target{Ntfy: str("notify.ntfy"), Webhook: str("notify.webhook"), Resolved: true, Maintenance: held}
-	if r, ok := cfg.Location["notify.severity"]; ok {
-		t.Least, _ = r.Value.(string)
-	}
-	if r, ok := cfg.Location["notify.resolved"]; ok {
-		if b, ok := r.Value.(bool); ok {
-			t.Resolved = b
-		}
-	}
+	t := s.targetAt(state, id)
+	_, t.Maintenance = maintenanceOf(state, id, time.Now())
 	return t
+}
+
+// notifyTargetAt is where the alerts of a Locations node that is no AP go,
+// as a switch's are the node's it is set at (0357): as the notify.* fields
+// say there.
+func (s *Server) notifyTargetAt(state *change.State, node hierarchy.NodeID) alerts.Target {
+	return s.targetAt(state, node)
 }
 
 // Notify sends alerts where each AP's folders say (0101), and keeps the
@@ -559,10 +810,14 @@ func (s *Server) notifyTarget(state *change.State, id hierarchy.NodeID) alerts.T
 func (s *Server) Notify(ctx context.Context, every time.Duration) {
 	n := alerts.NewNotifier()
 	rec := newAlertRecorder()
+	spells := newSpellKeeper()
 	client := &http.Client{Timeout: 10 * time.Second}
 	look := func() {
 		now := time.Now()
 		state := s.log.Snapshot()
+		// Which APs are in maintenance, before their alerts are worked out:
+		// one that has just left it has its spell ended (0398).
+		s.keepSpells(spells, state, now)
 		var all []alerts.Alert
 		targets := map[hierarchy.NodeID]alerts.Target{}
 		fleet := s.fleetOwn(state)
@@ -576,7 +831,23 @@ func (s *Server) Notify(ctx context.Context, every time.Duration) {
 			all = append(all, as...)
 			targets[id] = s.notifyTarget(state, id)
 		}
+		// The switches' (0357), sent where the node they are set at says.
+		for _, a := range s.switchAlerts(state, now, func(switchSite) bool { return true }) {
+			if _, ok := targets[a.AP]; !ok {
+				targets[a.AP] = s.notifyTargetAt(state, a.AP)
+			}
+			all = append(all, a)
+		}
+		// The manager's own (0374), sent where the Org says.
+		for _, a := range s.managerAlerts(state, now) {
+			if _, ok := targets[a.AP]; !ok {
+				targets[a.AP] = s.notifyTargetAt(state, a.AP)
+			}
+			all = append(all, a)
+		}
 		s.recordAlerts(rec, now, all)
+		// Those a person acknowledged (0369) are not sent.
+		s.acked(all)
 		for _, e := range n.Step(now, all, func(a alerts.Alert) alerts.Target { return targets[a.AP] }) {
 			if err := alerts.Send(ctx, client, e); err != nil {
 				slog.Warn("alerts: not sent", "ap", e.Alert.Name, "event", e.Kind, "key", e.Alert.Key, "err", err)
@@ -585,15 +856,5 @@ func (s *Server) Notify(ctx context.Context, every time.Duration) {
 			}
 		}
 	}
-	look()
-	tick := time.NewTicker(every)
-	defer tick.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-tick.C:
-			look()
-		}
-	}
+	nowAndEvery(ctx, every, look)
 }

@@ -1,6 +1,6 @@
 # 0133. The keys, a message at a time
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-11
 - Proposed by: Griff. The keys should be the four messages, each on its own, so it is known where one stalls: at the second, a bad PSK. Written up by Claude
 - Refines: 0118, 0127, 0130

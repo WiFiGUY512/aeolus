@@ -1,0 +1,60 @@
+{
+	"about": "A second RADIUS server with nothing of its own set but its address (0376): its port and its secret are the first's, the network has no accounting so none is written for the second, and with no retry_primary set no line says when the first is tried again: hostapd stays on the second until that one fails.",
+	"current": "c360-current.json",
+	"facts": {
+		"uplink": "eth0",
+		"radios": {
+			"radio0": {
+				"htmodes": [
+					"HE20",
+					"HE40",
+					"HE80",
+					"HE160"
+				]
+			},
+			"radio1": {
+				"htmodes": [
+					"HE20",
+					"HE40"
+				]
+			},
+			"radio3": {
+				"htmodes": [
+					"HE20",
+					"HE40",
+					"HE80",
+					"HE160"
+				]
+			}
+		},
+		"eap": true
+	},
+	"intent": {
+		"system": {
+			"country": "US",
+			"poll": 60
+		},
+		"network": {
+			"corp": {
+				"ssid": "Aeolus Corp",
+				"security": "wpa2-wpa3-enterprise",
+				"radius": {
+					"auth_server": "192.168.20.5",
+					"auth_secret": "fixture-radius-secret",
+					"nas_id": "aeolus-c360",
+					"backup": {
+						"auth_server": "192.168.20.6",
+						"acct_server": "192.168.20.6"
+					}
+				},
+				"transport": {
+					"primary": {
+						"type": "vlan",
+						"vlan": 20
+					}
+				}
+			}
+		}
+	},
+	"errors": []
+}

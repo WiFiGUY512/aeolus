@@ -11,16 +11,26 @@ const SECURITY = {
 	'wpa2-enterprise': 'WPA2-Enterprise', 'wpa3-enterprise': 'WPA3-Enterprise', 'wpa2-wpa3-enterprise': 'WPA2/WPA3-Enterprise',
 };
 
+// The lines the clients' Wi-Fi is judged by (0368).
+const HEALTH = { weak_signal: 'Weak at or under', slow_rate: 'Slow under', resent: 'Sent again past', rejoins: 'Back again and again at' };
+const HEALTH_UNIT = { weak_signal: ' dBm', slow_rate: ' Mbit/s', resent: '%', rejoins: ' times an hour' };
+
 const SYSTEM = {
 	'country': 'Country', 'tz': 'Time zone', 'ntp': 'NTP servers', 'poll': 'Poll interval', 'agent': 'Agent version',
+	'firmware.releases': 'Firmware the APs run', 'firmware.windows': 'Hours to flash in',
+	'mail.host': 'Mail server', 'mail.port': 'Mail server port', 'mail.security': 'Mail security', 'mail.user': 'Mail user', 'mail.password': 'Mail password', 'mail.from': 'Mail from',
 	'syslog': 'Syslog', 'internet': 'Internet check', 'ssh_keys': 'SSH keys', 'speed_server': 'Speed server, local', 'speed_server_remote': 'Speed server, remote',
 	'management.vlan': 'VLAN', 'management.addressing': 'Addressing', 'management.address': 'Address',
 	'management.gateway': 'Gateway', 'management.dns': 'DNS',
 	'captures': 'Capture failed joins',
 	'ble_proxy': 'Bluetooth for Home Assistant',
+	'iot_radio.thread': 'Thread border router', 'iot_radio.thread_rest': 'Thread for a home hub',
+	'iot_radio.zigbee': 'Zigbee coordinator', 'iot_radio.zigbee_tcp': 'Zigbee for a home hub', 'iot_radio.allowed': 'Addresses let in',
+	'iot_radio.backbone_vlan': 'Thread backbone VLAN',
 	'dns_log.url': 'DNS server\'s log', 'dns_log.token': 'Its API token',
 	'switches.addresses': 'Switches', 'switches.user': 'User', 'switches.password': 'Password',
 	'updates.automatic': 'Install a newer release by itself', 'updates.window': 'Between', 'updates.channel': 'Releases from',
+	'backup.every': 'Hours between backups', 'backup.keep': 'How many are kept', 'backup.records': 'With the APs’ records', 'backup.passphrase': 'Passphrase',
 	'advisor.enabled': 'Review on a schedule', 'advisor.key': 'Anthropic API key', 'advisor.model': 'Model',
 	'advisor.every': 'Every, in hours', 'advisor.web': 'May search the web', 'advisor.budget': 'Most a review costs, US$',
 	'place.address': 'Address', 'place.latitude': 'Latitude', 'place.longitude': 'Longitude',
@@ -39,30 +49,43 @@ const SNMP = {
 
 const RADIO = { enabled: 'Radio on', channel: 'Channel', width: 'Width', power: 'Power', min_signal: 'Minimum signal to join', beacon_interval: 'Beacon interval', twt: 'Target wake time', bss_color: 'BSS color', beamformer: 'Beamforming to clients', beamformee: 'Beamforming from clients', mu_mimo: 'MU-MIMO' };
 
-const NOTIFY = { ntfy: 'ntfy topic', webhook: 'Webhook', severity: 'Least severe sent', resolved: 'Say when resolved' };
+const NOTIFY = { ntfy: 'ntfy topic', webhook: 'Webhook', severity: 'Least severe sent', resolved: 'Say when resolved', email: 'Mail to', mute: 'Kinds not sent', off: 'Send none' };
+// The groups of alerts a site may send somewhere of their own (0369).
+const NOTIFY_GROUP = { ap: 'The AP itself', radio: 'Radios', clients: 'Clients', network: 'The wire', security: 'Security', manager: 'The manager' };
 const MAINTENANCE = { on: 'In maintenance', until: 'Until (UTC)', why: 'Why' };
 // Where a client belongs (0319).
-const HOMES = { aps: 'Steer to these APs', bands: 'On these bands', hold: 'Kept off elsewhere for (s)', nearest: 'To the nearest AP' };
+const HOMES = { aps: 'Steer to these APs', bands: 'On these bands', hold: 'Kept off elsewhere for (s)', nearest: 'To the nearest AP', alone: 'Left alone' };
 const UPLINK = { stp: 'Spanning tree', bond: 'Uplink bond' };
-const PORT = { enabled: 'Port on', speed: 'Speed', uplink: 'Uplink', mode: 'Mode', untagged: 'Untagged VLAN', tagged: 'Tagged VLANs', bond: 'LACP bond' };
+const PORT = { enabled: 'Port on', speed: 'Speed', uplink: 'Uplink', mode: 'Mode', untagged: 'Untagged VLAN', tagged: 'Tagged VLANs', bond: 'LACP bond', sign_in: 'Sign-in' };
+// The server a port with sign-in asks (0383).
+const WIRED = { 'radius.auth_server': 'RADIUS server', 'radius.auth_port': 'RADIUS port', 'radius.auth_secret': 'RADIUS secret', 'radius.nas_id': 'NAS identifier' };
 
 const MODE = { access: 'Access', trunk: 'Trunk', native: 'Untagged network', tunnel: 'Tunnel', lacp: 'LACP' };
 
 const NETWORK = {
 	'ssid': 'SSID', 'security': 'Security', 'passphrase': 'Passphrase', 'hidden': 'Hidden',
+	'reach': 'Clients reach', 'reach_also': 'And besides',
+	'keys.vlans': 'VLANs per-user keys may put clients in',
+	'portal': 'Portal', 'portal_title': 'Its heading', 'portal_text': 'What it says', 'portal_session': 'Let on for (minutes)', 'portal_garden': 'Reached before agreeing',
 	'bands': 'Bands', 'isolation': 'Client isolation', 'enabled': 'Broadcast', 'test': 'Test network: on only when switched on, for a while (0179)', 'alert_after': 'Alert after failures running', 'dhcp_servers': 'Its DHCP servers', 'max_clients': 'Most clients a band', 'dtim': 'DTIM period', 'blocked': 'Blocked clients',
 	'replace_own': 'Replaces the APs’ own',
 	'radius.auth_server': 'RADIUS server', 'radius.auth_port': 'RADIUS port', 'radius.auth_secret': 'RADIUS secret',
 	'radius.acct_server': 'Accounting server', 'radius.acct_port': 'Accounting port', 'radius.acct_secret': 'Accounting secret', 'radius.nas_id': 'NAS-Identifier',
+	'radius.backup.auth_server': 'Second RADIUS server', 'radius.backup.auth_port': 'Second server’s port', 'radius.backup.auth_secret': 'Second server’s secret',
+	'radius.backup.acct_server': 'Second accounting server', 'radius.backup.acct_port': 'Second accounting port', 'radius.backup.acct_secret': 'Second accounting secret',
+	'radius.retry_primary': 'Back to the first every (s)',
 	'radius.mac_auth': 'MAC authentication', 'radius.passphrases': 'Passphrases from RADIUS', 'radius.vlans': 'VLANs RADIUS may assign', 'radius.vlan_required': 'Require a VLAN from RADIUS',
 	'radius.das.client': 'Disconnects from (NAC)', 'radius.das.secret': 'Disconnect secret', 'radius.das.port': 'Disconnect port',
 	'radius.test.user': 'Test user', 'radius.test.password': 'Test user’s password', 'radius.test.method': 'Test user signs in by',
 
 	'multicast_to_unicast': 'Multicast to unicast', 'disassoc_low_ack': 'Send off clients that stop acknowledging', 'transition_disable': 'Keep WPA3 clients on WPA3 (Transition Disable)', 'pmf': 'Protected management frames (11w)', 'band_steering': 'Band steering (older name of Suggest a higher band)',
-	'steering.suggest': 'Suggest a higher band', 'steering.community': 'Community sharing', 'steering.keep_6g': 'Keep on 6 GHz', 'steering.hold_back': 'Hold back 2.4 GHz', 'steering.sticky': 'Move sticky clients', 'steering.sticky_signal': 'Weak is under (dBm)',
+	'steering.suggest': 'Suggest a higher band', 'steering.community': 'Community sharing', 'steering.keep_6g': 'Keep on 6 GHz', 'steering.keep_6g_from': 'Keep from (dBm, as at 80 MHz)', 'steering.keep_6g_under': 'Let go under (dBm, as at 80 MHz)', 'steering.hold_back': 'Hold back 2.4 GHz', 'steering.sticky': 'Move sticky clients', 'steering.sticky_signal': 'Weak is under (dBm)',
 	'steering.sticky_margin': 'Heard better elsewhere by (dB)', 'steering.sticky_floor': 'And here under (dBm)', 'steering.sticky_hold_down': 'Hold down (s)', 'steering.sticky_scan': 'Weigh the scan radios too',
+	'steering.balance': 'Balance clients between APs', 'steering.balance_clients': 'Balance from (clients on a radio)', 'steering.balance_by': 'Balance by (clients more than the other AP)',
 	'roaming.ft': 'Fast roaming (11r)', 'roaming.rrm': 'Neighbor reports (11k)', 'roaming.btm': 'Steering (11v)',
-	'rate_limit.down_kbps': 'Download limit', 'rate_limit.up_kbps': 'Upload limit',
+	'rate_limit.down_kbps': 'Each client, down (kbit/s)', 'rate_limit.up_kbps': 'Each client, up (kbit/s)',
+	'rate_limit.total_down_kbps': 'All on an AP, down (kbit/s)', 'rate_limit.total_up_kbps': 'All on an AP, up (kbit/s)',
+	'traffic_class': 'Traffic class', 'min_rate': 'Slowest rate (Mbit/s)',
 	'transport.switching': 'Switching', 'transport.ha': 'HA mode', 'transport.failback': 'Failback', 'transport.holddown': 'Hold-down', 'transport.down_when_lost': 'Off the air when lost',
 };
 
@@ -84,10 +107,46 @@ const HINTS = {
 	'notify.webhook': 'A URL the manager POSTs each alert to, as JSON: for a chat or automation system of your own.',
 	'notify.severity': 'Critical sends only alerts where clients are, or will be, without service; warning adds what a person should look at; info sends everything.',
 	'notify.resolved': 'Also send a message when an alert’s cause is gone.',
+	'notify.email': 'Addresses each alert is mailed to, one a line, through the mail server under Mail server. Send a test from Problems, Alerts.',
+	'notify.mute': 'Kinds of alert not sent from here, one a line, each by its name as an alert says it under Kind: offline, rogue, clock. They are still listed and kept.',
+	'system.mail.host': 'The site’s own mail server, by name or address: mail depends on nothing beyond the site.',
+	'system.mail.port': '587 unless set; 465 is usual with tls, 25 with none.',
+	'system.mail.security': 'starttls, the default: made secure before anything is said, or nothing is sent. tls: secure from the first byte. none: in the clear, for a relay on the site’s own network.',
+	'system.mail.user': 'The user the manager signs in as, where the server asks for one.',
+	'system.mail.password': 'That user’s password. Sealed.',
+	'system.mail.from': 'The address the mail is from, as aeolus@example.com.',
 	'maintenance.on': 'On, the APs here have their alerts listed and kept, and none sent: for an AP off or being worked on, on purpose (0218).',
 	'maintenance.until': 'When it ends, in UTC: a day, as it begins, or a day and a time. Empty, it lasts until switched off.',
 	'maintenance.why': 'What is being done, said with each of its alerts.',
+	'network.*.reach': 'all, unless set: whatever their network reaches. internet: the internet and nothing local, as for guests: not each other on an AP, not the AP, and no private address but for their gateway, DHCP, DNS and the time. Each AP’s own firewall holds them. Setting it restarts the network’s Wi-Fi on each AP, once.',
+	'network.*.radius.backup.auth_server': 'By its IP address. Each AP turns to it when the first server does not answer, after some 45 seconds of sign-ins that fail, and stays on it. It asks both every half minute, so one that is down is known before it is needed.',
+	'network.*.radius.backup.auth_port': 'The first server’s unless set.',
+	'network.*.radius.backup.auth_secret': 'The first server’s unless set. Without spaces.',
+	'network.*.radius.backup.acct_server': 'Where the network has accounting: where it goes when the first accounting server does not answer.',
+	'network.*.radius.retry_primary': 'Empty or 0: an AP on the second server stays on it until that one fails. A number: every so many seconds it goes back to the first by the clock, and where the first is still down, sign-ins fail for some 45 seconds each time.',
+	'network.*.rate_limit.down_kbps': 'The most each client is sent, in kbit/s: 5000 is 5 Mbit/s. Empty or 0 is no limit. Each AP holds it itself; what is over is dropped. Setting a limit or a class restarts the network’s Wi-Fi on each AP, once.',
+	'network.*.rate_limit.up_kbps': 'The most each client sends, in kbit/s.',
+	'network.*.rate_limit.total_down_kbps': 'The most all the network’s clients on one AP are sent together. It is each AP’s own: four APs pass four times it.',
+	'network.*.rate_limit.total_up_kbps': 'The most all the network’s clients on one AP send together.',
+	'network.*.traffic_class': 'as-marked, unless set: each packet as its sender marked it. background: under everything else, as for guests. best-effort: every mark cleared. voice: first, for a network of handsets alone.',
+	'radio.*.min_rate': 'The slowest rate the radio speaks: 6 unless set. 12 or 24 keeps slow and far clients off the air in rooms with many APs. Not with 802.11b allowed.',
+	'network.*.portal': 'Click-through: a client that joins sees the portal’s page, served by the AP itself, and reaches nothing else until it agrees. Voucher: it types a code there instead, one of the vouchers made on the network’s card, and is let on for that voucher’s time. A phone finds the portal by itself and shows it.',
+	'network.*.portal_title': 'The page’s heading, as the place’s name. Welcome, unless set.',
+	'network.*.portal_text': 'What guests agree to, in plain text, a paragraph a line.',
+	'network.*.portal_session': 'How long a client that agreed stays let on before it is shown the portal again: 1440, a day, unless set. A voucher has its own time.',
+	'network.*.portal_garden': 'What a client reaches before it agrees, one a line: an address or a subnet, and a port where one is enough, as 203.0.113.10:tcp/443. Addresses, not names.',
+	'network.*.reach_also': 'Local addresses such clients reach all the same, one a line: an address or a subnet, as 192.168.20.50 or 10.9.0.0/16, and a port where one is enough, as 192.168.20.60:tcp/631 for a printer.',
+	'health.weak_signal': 'In dBm, -80 unless set: a client the AP hears at or under it is weak. A site of thick walls may take -75; a warehouse of scanners, -70.',
+	'health.slow_rate': 'In Mbit/s, 30 unless set: a client on 5 or 6 GHz whose rate is under it is slow.',
+	'health.resent': 'In percent, 20 unless set: more than this of what was sent to a client sent again, while it was busy, is worth a look. Half as much again is trouble, which a named client’s alert goes by.',
+	'health.rejoins': 'Times in an hour, 20 unless set: a client that comes online at one AP this often comes back again and again, which is an alert on that AP.',
+	'system.firmware.releases': 'Each AP here runs the first of these that has an image for its board; one that runs another is flashed by the manager, in the hours below, one AP at a time, the next only once the last is back and well. None ticked, every AP keeps what it runs.',
+	'system.firmware.windows': 'When the manager may flash an AP here, in the AP’s local time, one block a line: 02:00-05:00 every day unless set; or with its days, as sat,sun 01:00-05:00.',
 	'system.updates.automatic': 'Off, the manager says a newer release is out, and you install it with Update now. On, it installs it by itself, in the window below.',
+	'system.backup.every': '24 unless set. 0: the manager makes none by itself.',
+	'system.backup.keep': '7 unless set. The oldest is let go of as one more is made.',
+	'system.backup.records': 'What the manager has recorded of the APs and clients too: gigabytes, and minutes to make. Off, a manager put back has every setting and begins its records again.',
+	'system.backup.passphrase': '12 characters or more. The backups are sealed with it, and one can then be taken away; it is put back with this passphrase and nothing else, so keep it where the manager’s disk is not.',
 	'system.updates.channel': 'stable, the default: only releases that have run a while on testing first. testing: each release as it is made, for a site that tries them.',
 	'system.updates.window': 'When it may, in the Org’s time zone, as 03:00-05:00. The manager restarts for a minute or so; the APs and their Wi-Fi keep running.',
 	'system.advisor.enabled': 'On, a review runs every so many hours, as below. Off, a review runs only when an admin asks for one on the Advisor page.',
@@ -117,13 +176,13 @@ export function fieldLink(path) {
 	return LINKS[path] || null;
 }
 
-// group says which panel a field belongs in, and its label there.
 // Service assurance (0123): client tests on a schedule.
-const ASSURANCE = { 'tests.every': 'A client test', 'tests.over': 'Which tests', 'tests.speed': 'With its local speed', 'tests.speed_remote': 'With its remote speed', 'tests.roam': 'Roaming to the other APs, once on', 'tests.wire': 'Over the wire too (before)',
+const ASSURANCE = { 'tests.every': 'A client test', 'tests.over': 'Which tests', 'tests.speed': 'With its local speed', 'tests.speed_every': 'Its speed measured', 'tests.speed_remote': 'With its remote speed', 'tests.roam': 'Roaming to the other APs, once on', 'tests.wire': 'Over the wire too (before)',
 	// What they join, and when they wait (0180).
 	'tests.paused': 'Paused', 'tests.per_hour': 'At most, tests through the air an hour', 'tests.alert_after': 'Alert after failures running', 'tests.window': 'Only between, its local time', 'tests.windows': 'Only in these blocks, its local time, one a line: 08:00-17:00, mon-fri 08:00-17:00, sat,sun 10:00-12:00', 'tests.until': 'A run that ends', 'tests.bands': 'Only these bands', 'tests.networks': 'Only these networks', 'tests.leave_out': 'Never these networks', 'tests.on': 'Joined on', 'tests.listed': 'The APs listed',
 	'tests.floor': 'Weakest AP heard, dBm', 'tests.max_clients': 'Wait while a radio has more clients than', 'tests.max_busy': 'Wait while the channel is busier than, %' };
 
+// group says which panel a field belongs in, and its label there.
 export function group(path) {
 	const p = path.split('.');
 	// A kind of AP's own (0092): its field's, for that board.
@@ -138,11 +197,14 @@ export function group(path) {
 	// A tunnel port's VNI, by how it is carried: "VLAN 50 tunnel" (0058).
 	if (p[0] === 'ports' && p[2] === 'vxlan') return { key: 'ports.' + p[1], title: 'Port ' + p[1], order: 4, label: `${p[3] === 'untagged' ? 'Untagged' : 'VLAN ' + p[3]} ${PORT_VNI[p[4]] || p[4]}` };
 	if (p[0] === 'ports') return { key: 'ports.' + p[1], title: 'Port ' + p[1], order: 4, label: PORT[p[2]] || p[2] };
+	if (p[0] === 'notify' && p.length === 3) return { key: 'notify', title: 'Alerts', order: 2.9, label: `${NOTIFY_GROUP[p[1]] || p[1]}: ${(NOTIFY[p[2]] || p[2]).toLowerCase()}` };
 	if (p[0] === 'notify') return { key: 'notify', title: 'Alerts', order: 2.9, label: NOTIFY[p[1]] || p[1] };
 	if (p[0] === 'maintenance') return { key: 'maintenance', title: 'Maintenance', order: 2.95, label: MAINTENANCE[p[1]] || p[1] };
+	if (p[0] === 'health') return { key: 'health', title: 'Client health', order: 2.85, label: HEALTH[p[1]] || p[1] };
 	if (p[0] === 'homes') return { key: 'homes.' + p[1], title: 'Client steering for ' + p[1], order: 6.8, label: HOMES[p[2]] || p[2] };
 	if (p[0] === 'assurance') return { key: 'assurance', title: 'Assurance', order: 2.8, label: ASSURANCE[p.slice(1).join('.')] || p.slice(1).join('.') };
 	if (p[0] === 'uplink') return { key: 'uplink', title: 'Uplink', order: 3.9, label: UPLINK[p[1]] || p[1] };
+	if (p[0] === 'wired') return { key: 'wired', title: 'Sign-in on ports', order: 3.95, label: WIRED[p.slice(1).join('.')] || p.slice(1).join('.') };
 	if (p[0] === 'concentrators' && p[2] === 'bridged')
 		return { key: 'concentrators.' + p[1], title: 'Tunnel ' + p[1], order: 4.5, label: `VNI on ${p[3] === 'untagged' ? 'the untagged network' : 'VLAN ' + p[3]} (0335)` };
 	if (p[0] === 'concentrators') return { key: 'concentrators.' + p[1], title: 'Tunnel ' + p[1], order: 4.5, label: TUNNEL[p[2]] || p[2] };
@@ -160,6 +222,15 @@ export function group(path) {
 
 // value writes a field's value for people. Secrets are never readable
 // (0027); the API sends them as {sealed: true}.
+// releaseName is a firmware release's ID as a person reads it (0361): its
+// version, and its revision where the version alone does not tell one build
+// from the next.
+export function releaseName(id) {
+	const m = /^(.*?)-(r[0-9].*)$/.exec(id || '');
+	if (!m) return id || '';
+	return /^[0-9]+\.[0-9]+(\.[0-9]+)?$/.test(m[1]) ? m[1] : `${m[1]} ${m[2]}`;
+}
+
 export function value(path, v, names) {
 	if (v && typeof v === 'object' && v.sealed === true) return h('span', { class: 'sealed' }, 'sealed');
 	if (/(^|\.)uplink\.stp$/.test(path) && typeof v === 'boolean') return v ? 'on, RSTP' : 'off';
@@ -167,6 +238,10 @@ export function value(path, v, names) {
 	if (typeof v === 'boolean') return v ? 'on' : 'off';
 	const last = path.split('.').pop();
 	if (path === 'services' && Array.isArray(v)) return v.map((id) => names(id)).join(' + ') || 'none';
+	// A line the clients' Wi-Fi is judged by, with its unit (0368).
+	if (path.startsWith('health.') && typeof v === 'number') return `${v}${HEALTH_UNIT[last] || ''}`;
+	// Releases, each by its version and revision (0367).
+	if (path === 'system.firmware.releases' && Array.isArray(v)) return v.map(releaseName).join(', ') || 'none: each AP keeps what it runs';
 	if (/^homes\.[^.]+\.aps$/.test(path) && Array.isArray(v)) return v.map((id) => names(id)).join(', ');
 	if (Array.isArray(v)) return v.map((x) => (last === 'bands' ? BANDS[x] || x : String(x))).join(', ');
 	if (last === 'security') return SECURITY[v] || v;
@@ -183,6 +258,8 @@ export function value(path, v, names) {
 	if (path === 'assurance.tests.over') return v === 'wire' ? 'over the wire' : v === 'both' ? 'through the air and over the wire' : 'through the air';
 	if (path === 'assurance.tests.on') return v === 'self' ? 'itself alone' : v === 'listed' ? 'the APs listed' : 'itself and the APs it hears';
 	if (path === 'assurance.tests.every') return v === 0 ? 'never' : v < 60 ? `every ${v} minutes` : v === 60 ? 'every hour' : v < 1440 ? `every ${v / 60} hours` : 'once a day';
+	// How often one AP measures speed (0406), at a time of its own.
+	if (path === 'assurance.tests.speed_every') return v === 0 ? 'with every test' : v === 60 ? 'once an hour' : v < 1440 ? `once every ${v / 60} hours` : 'once a day';
 	if (path === 'rrm.window' || path === 'assurance.tests.window') return `${String(v).replace('-', '–')}, the AP's local time`;
 	if (path === 'assurance.tests.windows') return `${(Array.isArray(v) ? v : [v]).map((b) => String(b).replace(/(\d)-(\d)/, '$1–$2')).join(' · ')}, the AP's local time`;
 	if (path === 'assurance.tests.until') return new Date(v * 1000).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' });
@@ -209,6 +286,7 @@ export function value(path, v, names) {
 	return String(v);
 }
 
+// security is a security mode as people read it.
 export function security(v) {
 	return SECURITY[v] || v;
 }
@@ -269,10 +347,33 @@ export function templateSays(t) {
 	return `${t.name}, ${n} setting${n === 1 ? '' : 's'} replaced`;
 }
 
+// when is a time as the browser's own place writes one, or "never".
 export function when(t) {
 	if (!t) return 'never';
 	return new Date(t).toLocaleString();
 }
+
+// A time as the pages say it, in the reader's own zone and words: the day
+// and the time to the minute ("Nov 13, 12:04"), to the second, and the time
+// of day alone.
+export const dateTime = (t) => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+export const dateTimeSecs = (t) => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+export const clockTime = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+// plural is a count with its noun: "1 client", "3 clients".
+export const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
+
+// took is how long something took, from milliseconds: "320 ms", "1.4 s",
+// "3 min".
+export const took = (ms) => (ms < 1000 ? `${ms} ms` : ms < 60000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms / 60000)} min`);
+
+// minutesSaid is a count of minutes, in hours from two hours up: "45 min",
+// "3 h".
+export const minutesSaid = (n) => (n >= 120 ? `${Math.round(n / 60)} h` : `${n} min`);
+
+// byteSize is the size of a file, a capture's: "812 bytes", "1.4 kB",
+// "12 kB", "3.2 MB". size, below, is for traffic, which runs to terabytes.
+export const byteSize = (n) => (n < 1000 ? `${n} bytes` : n < 1e6 ? `${(n / 1000).toFixed(n < 10000 ? 1 : 0)} kB` : `${(n / 1e6).toFixed(1)} MB`);
 
 // What changes only what the prober asks, and how often, reloads nothing: it is
 // the agent's own config, which the prober reads again within 10 seconds (0059).
@@ -358,7 +459,7 @@ const ERRORS_WARN = 1e-5, ERRORS_BAD = 1e-3;
 export function uplinkBrief(r) {
 	const ports = (r?.ports || []).filter((p) => p.uplink);
 	if (!ports.length) return null;
-	const short = (m) => (m >= 1000 ? `${m / 1000}G` : `${m}M`);
+	const short = speedShort;
 	const rank = { ok: 1, warn: 2, bad: 3 };
 	let grade = 'ok';
 	const worse = (g) => { if (rank[g] > rank[grade]) grade = g; };
@@ -417,11 +518,21 @@ export function secondsAgo(s, at) {
 // QUIET is how long an AP may go unheard before it is taken for offline:
 // three poll intervals of the default length. quiet says whether an AP last
 // seen at seen (a time) is offline now; one never seen is.
-export const QUIET = 180;
+const QUIET = 180;
 export function quiet(seen) {
 	return !seen || (Date.now() - new Date(seen).getTime()) / 1000 > QUIET;
 }
 
+// lasts is so many seconds as a person says them: 40 minutes, 12 hours, 3
+// days.
+export function lasts(seconds) {
+	const said = (n, unit) => `${n} ${unit}${n === 1 ? '' : 's'}`;
+	if (seconds >= 2 * 86400) return said(Math.floor(seconds / 86400), 'day');
+	if (seconds >= 2 * 3600) return said(Math.floor(seconds / 3600), 'hour');
+	return said(Math.max(1, Math.floor(seconds / 60)), 'minute');
+}
+
+// ago says how long since a time: just now, seconds, minutes, hours or days.
 export function ago(t) {
 	if (!t) return 'never';
 	const s = Math.round((Date.now() - new Date(t).getTime()) / 1000);
@@ -439,8 +550,29 @@ export function size(n) {
 	return `${n} B`;
 }
 
+// bandName is a band as people read it.
 export function bandName(b) {
 	return BANDS[b] || b;
+}
+
+// rate says Mbit/s as people read it, Gbit/s from 1000: a link's speed,
+// and what it carries.
+export function rate(m) {
+	if (m == null) return '—';
+	if (m >= 1000) return `${(m / 1000).toFixed(1).replace(/\.0$/, '')} Gbit/s`;
+	return `${Math.round(m)} Mbit/s`;
+}
+
+// speedShort writes a link's speed the short way, 2.5G or 100M, where
+// there is no room for rate's.
+export const speedShort = (m) => (m >= 1000 ? `${m / 1000}G` : `${m}M`);
+
+// scanWord is what airscan says its scan radio is doing (0126), in a word,
+// as the AP's report names it (internal/api/health.go's scanStates).
+const SCAN_WORDS = { clients: 'listening', bss: 'looking', spectral: 'sweeping', lent: 'lent', idle: 'idle',
+	healing: 'bringing back', waiting: 'no radio', missing: 'not answering' };
+export function scanWord(state) {
+	return SCAN_WORDS[state] || state || 'scanning';
 }
 
 // prose is text written as paragraphs and lists, numbered or not, its

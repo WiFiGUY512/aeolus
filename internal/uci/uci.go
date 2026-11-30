@@ -107,6 +107,8 @@ func (s *Section) Flag(name string) bool {
 	return false
 }
 
+// A package's name may have a hyphen, as a section's type may: it is a file
+// of /etc/config, and OpenWrt has such files, iot-radio among them (0384).
 var (
 	nameRE = regexp.MustCompile(`^[A-Za-z0-9_]+$`)
 	typeRE = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
@@ -131,7 +133,7 @@ func Parse(text string) (*Config, error) {
 		}
 		switch w[0] {
 		case "package":
-			if len(w) != 2 || !nameRE.MatchString(w[1]) {
+			if len(w) != 2 || !typeRE.MatchString(w[1]) {
 				return nil, bad("package needs one name")
 			}
 			if c.packages[w[1]] != nil {
@@ -248,8 +250,10 @@ func words(line string) ([]string, error) {
 const Redacted = "<secret>"
 
 // Redact returns text with secret values replaced by Redacted: the value of
-// every option or list named in names, and any value equal to one of values
-// (0041). Every other line is kept exactly. A line that does not parse is
+// every option or list named in names, any value equal to one of values
+// (0041), and of a value that is itself name=value, its value where that is
+// a secret or its name says it is one (0376). Every other line is kept
+// exactly. A line that does not parse is
 // kept only if it holds none of the values.
 func Redact(text string, names map[string]bool, values []string) string {
 	secret := map[string]bool{}
@@ -269,9 +273,19 @@ func Redact(text string, names map[string]bool, values []string) string {
 			}
 			continue
 		}
-		if len(w) == 3 && (w[0] == "option" || w[0] == "list") && (names[w[1]] || secret[w[2]]) {
-			indent := line[:len(line)-len(strings.TrimLeft(line, " \t"))]
+		if len(w) != 3 || (w[0] != "option" && w[0] != "list") {
+			continue
+		}
+		indent := line[:len(line)-len(strings.TrimLeft(line, " \t"))]
+		if names[w[1]] || secret[w[2]] {
 			lines[i] = indent + w[0] + " " + w[1] + " '" + Redacted + "'"
+			continue
+		}
+		// A line of another program's own config kept as a value, as
+		// hostapd's in hostapd_bss_options (0376): name=value, the value a
+		// secret, or the name one of names or a shared secret's.
+		if k, v, ok := strings.Cut(w[2], "="); ok && k != "" && (secret[v] || names[k] || strings.HasSuffix(k, "_shared_secret")) {
+			lines[i] = indent + w[0] + " " + w[1] + " '" + k + "=" + Redacted + "'"
 		}
 	}
 	return strings.Join(lines, "\n")

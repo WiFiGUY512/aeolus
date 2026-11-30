@@ -63,15 +63,35 @@ const FULL = 80;
 // NEAR's, which are of how the AP hears the client.
 const UP_HEARD = { '5g': -62, '6g': -60 };
 const UP_ASKS = 3;                 // times a client is asked what it hears of other APs' higher bands while it stays joined
+// dBm another AP must hear a client at on its own band, by its probes or its
+// scan radio, to send it up to that AP's higher band where the client says
+// nothing of it (0354). The AP's 6 GHz sends as loudly as the client's 5 GHz
+// or more, so the client hears it about as the AP hears the client; two dB
+// under UP_HEARD's -60 for the scan radio's own error.
+const UP_BY_EAR = -58;
 
-// Keep on 6 GHz (0300): how well a client on 6 GHz must be heard here to be
-// kept there, how many looks in a row it may be heard under that before it
-// is let go, how long each of hostapd's bans on the network's lower bands
-// here lasts, and how near its end, in seconds, one is renewed.
-const KEEP_FLOOR = -72;
+// Keep on 6 GHz (0300): how many looks in a row a kept client may be heard
+// under its network's line before it is let go, how long each of hostapd's
+// bans on the network's lower bands here lasts, and how near its end, in
+// seconds, one is renewed.
 const KEEP_WEAK = 2;
 const KEEP_MS = 15000;
 const KEEP_RENEW = 7;
+
+// Keep on 6 GHz's lines (0421), a network's own, each with its bounds and
+// its value unset, as the schema's keep_6g_from and keep_6g_under:
+//   from   how well, in dBm, a client on 6 GHz must be heard here to begin
+//          to be kept there; unset, or weaker than under, it is under;
+//   under  the signal, in dBm, under which a kept client is let go.
+// Both are as at 80 MHz, and moved by the radio's width (KEEP_WIDTH).
+// A from stronger than under keeps a client that wanders about the line
+// from being kept again at each strong reading (a phone, 2026-11-29:
+// kept some 45 times in two hours at -74 to -81, by single readings of -72
+// or better, till it gave the network up).
+const KEEP_6G = {
+	from: { least: -85, most: -50, unset: null },
+	under: { least: -85, most: -55, unset: -72 },
+};
 
 const SUGGEST_AFTER = 10;          // seconds a client is left alone once it has joined
 const SUGGEST_AGAIN = [120, 600];  // seconds before it is asked a second time, and a third; then no more
@@ -84,9 +104,14 @@ const BETTER_LOOKS = 2;            // looks in a row another AP hears it better 
 const STICKY_EVERY = 300;          // seconds before a client is asked to go again
 const HOME_AFTER = 10;             // seconds a client is on before it is sent where it belongs (0319)
 const HOME_HOLD = 30;              // seconds it is then kept off here, where its rule does not say
-const NEAREST_MARGIN = 5;          // dB another AP must hear a client more strongly, for its rule of the nearest (0321)
 const NEAREST_BLIND = 120;         // seconds no other AP has heard a client with such a rule on its band, before it is put off to choose again
 const NEAREST_BLIND_BELOW = -75;   // dBm it must be heard here under for that: one heard well where it is stays
+// Seconds of looks a rule of the nearest weighs how a client is heard here
+// over (0380): by their average, not by the last. hostapd's signal is of the
+// last frame it took, and one frame may be far under the rest: the TV, heard
+// at -67 here, read -76 at one look and was put off for it (2026-11-13). As
+// long as another AP's reading of it holds, PROBE_FRESH.
+const NEAREST_OVER = 30;
 const NEAREST_BACKS = 2;           // times a client comes back here after its rule of the nearest put it off, before that rule stops here (Griff, 2026-11-05: "stop the nearest rule after two")
 // seconds the scan radio's reading of a client this AP serves holds, to set
 // against its radio's (0321): as long as a reading, PROBE_FRESH. airscan
@@ -133,11 +158,31 @@ const RECOVERED = 3;               // dB over weak, or over the floor, at which 
 //              straight back is left alone for half an hour, and longer
 //              each time after.
 const STICKY = {
-	weak: { least: -95, most: -50, unset: -80 },
+	weak: { least: -90, most: -60, unset: -80 },   // as the schema's sticky_signal (0292)
 	margin: { least: 1, most: 20, unset: 5 },
 	floor: { least: -90, most: -40, unset: -65 },
 	hold_down: { least: 1, most: 60, unset: 10 },
 };
+
+// Balance (0381): a radio that has many more clients than another AP's
+// radio of its band asks some of its own to go there. Its settings, each
+// with its bounds and its value unset:
+//   clients  how many clients the radio must have, on all its networks,
+//            before it asks any to go;
+//   by       how many more than the other AP's radio. Two at the least: a
+//            client that goes closes the gap by two, so no move turns it
+//            round.
+const BALANCE = {
+	clients: { least: 2, most: 500, unset: 30 },
+	by: { least: 2, most: 100, unset: 5 },
+};
+const BALANCE_AFTER = 30;          // seconds a client is on before it is asked to a less full AP
+// Seconds a radio's count of its askings runs: as long as a radio's word of
+// its load holds (0207), by when the counts it reads have caught up.
+const BALANCE_OVER = 180;
+const BALANCE_MOST = 4;            // clients a radio asks to go in that time
+const BALANCE_WELL = -65;          // dBm the other AP must hear a client at, where that is weaker than it is heard here
+const BALANCE_AGAIN = 1800;        // seconds before a client is asked so again
 
 // sticky_of is one of a network's sticky settings, as unset where it has
 // none.
@@ -164,7 +209,9 @@ const KNOWN_FOR = 30 * 86400;      // seconds a client's bands are remembered
 const KNOWN_MOST = 4096;
 const EVENTS_KEPT = 200;
 const EVENTS_SAID = 50;
+const CLIENTS_SAID = 64;           // clients said in the summary with what steering does to them now (0355)
 
+// fresh is steering's state as it starts, with nothing known of any client.
 function fresh() {
 	return {
 		known: {},    // each client's bands, and whether it takes a transition request
@@ -191,6 +238,8 @@ function fresh() {
 		tried: {},    // when the weak rule last tried each client no other AP heard, for BACKS_FOR (0289)
 		home_backs: {}, // how often each came back here after its rule of the nearest put it off, and when last (0321)
 		stopped: {},  // each client whose rule of the nearest stopped here: when, and the rule, which starts again when it changes, or after BACKS_FOR
+		rounds: {},   // by band: since when this radio counts the clients it asked to a less full AP, how many, and to which radio (0381)
+		shared: {},   // when each client was last asked so, for BALANCE_AGAIN
 		events: [],
 		counts: {},
 		wall: 0,
@@ -243,6 +292,7 @@ function btm_of(ext) {
 	return type(ext) == 'array' && length(ext) > 2 && (ext[2] & 0x08) != 0;
 }
 
+// siblings are the other interfaces of an interface's network, in order of their names.
 function siblings(view, ifname) {
 	let b = view.bss?.[ifname], out = [];
 	if (!b)
@@ -253,6 +303,7 @@ function siblings(view, ifname) {
 	return out;
 }
 
+// learn keeps that a client was seen on a band, and when.
 function learn(st, mac, band, now) {
 	let k = st.known[mac] ??= { bands: {} };
 	k.bands[band] = now;
@@ -280,6 +331,7 @@ function learned(st, mac, what, now) {
 	}
 }
 
+// can says a client was seen on a band within KNOWN_FOR.
 function can(st, mac, band, now) {
 	let t = st.known[mac]?.bands?.[band];
 	return t != null && now - t < KNOWN_FOR;
@@ -305,6 +357,11 @@ function home_of(entry) {
 			h.nearest = true;
 			continue;
 		}
+		// Left alone (0353): no steering asks anything of it.
+		if (x == 'alone') {
+			h.alone = true;
+			continue;
+		}
 		let m = match(x, /^(aps|bands|hold)=(.+)$/);
 		if (!m)
 			return null;
@@ -326,7 +383,16 @@ function home_of(entry) {
 			h.hold = +m[2];
 		}
 	}
-	return length(h.aps) || h.nearest ? [mac, h] : null;
+	return length(h.aps) || h.nearest || h.alone ? [mac, h] : null;
+}
+
+// alone says a person left a client alone (0353): no steering asks
+// anything of it, on any network here. Band steering does not ask it up nor
+// hold it off 2.4 GHz, keep on 6 GHz bars it from nothing, sticky does not
+// move it, nor does community sharing, and no rule of where it belongs
+// does. It roams by its own lights.
+function alone(cfg, mac) {
+	return cfg.homes?.[mac]?.alone === true;
 }
 
 // home_band says a band is one a client belongs on (0319): any, where it has
@@ -380,12 +446,14 @@ function shares(st, cfg, said, now) {
 	return map(sort(out, (x, y) => y.since - x.since), x => [x.mac, x.bands, 0]);
 }
 
+// count adds one to what a method came to on a network.
 function count(st, network, method, what) {
 	let c = st.counts[network] ??= {};
 	let m = c[method] ??= {};
 	m[what] = (m[what] ?? 0) + 1;
 }
 
+// said keeps an event, and of them all the last EVENTS_KEPT.
 function said(st, e) {
 	push(st.events, e);
 	while (length(st.events) > EVENTS_KEPT)
@@ -480,7 +548,7 @@ function done(st, a, outcome, now) {
 	if (outcome == 'back' && a.method == 'sticky' && a.why == 'nearest' && nearest_back(st, a.mac, a.rule, now))
 		e.stopped = true;
 	said(st, e);
-	if (outcome == 'moved' && a.method != 'sticky')
+	if (outcome == 'moved' && a.method != 'sticky' && a.method != 'balance')
 		st.moved[a.mac] = { method: a.method, network: a.network, from: a.from, at: now };
 	// Sent off a band where it was weak, it is not sent back up it: for
 	// half an hour, and twice as long each time, as one that is near
@@ -558,6 +626,18 @@ function judge(st, view, a, now) {
 		if (now < a.until)
 			return null;
 		return same ? 'stayed' : 'left';
+	case 'balance':
+		// Asked to a less full AP (0381): it said no; it is on another band
+		// here, or gone, which is what was asked; or it stayed.
+		if (same && a.answer == 'refused')
+			return 'refused';
+		if (o && !same)
+			return within ? 'moved' : 'left';
+		if (!o) {
+			a.gone ??= now;
+			return now < a.gone + 5 ? null : 'left';
+		}
+		return now < a.until ? null : 'stayed';
 	case 'hold':
 		if (within && RANK[here.band] > RANK[a.from])
 			return 'moved';
@@ -628,6 +708,26 @@ function loads_near(r) {
 	return near;
 }
 
+// count_of is a radio's count of clients as a whole number (0381). A
+// radio's load says how many it had over its last minute, on average
+// (0207), so 5.1 where one came or went in it: the nearest whole number.
+// Null for what is no count.
+function count_of(v) {
+	return type(v) in ['int', 'double'] && v >= 0 && v <= 100000 ? int(v + 0.5) : null;
+}
+
+// counts_near is how many clients each of the neighbours' radios has, by
+// radio (0381), from RRM's word on them, as their hellos say (0207): what
+// loads_near is of how busy each is.
+function counts_near(r) {
+	let near = {};
+	for (let n in (type(r?.neighbours) == 'array' ? r.neighbours : []))
+		for (let b in (type(n?.bands) == 'array' ? n.bands : []))
+			if (count_of(b?.load?.clients) != null && radio(b.bssid, b.band))
+				near[radio(b.bssid, b.band)] = count_of(b.load.clients);
+	return near;
+}
+
 // by_load orders the network's places on other APs, as hostapd lists them
 // ([bssid, ssid, neighbour report]), the least busy first (0207): busy is
 // how busy each radio's channel was, by radio, the middle of its BSSID and
@@ -656,7 +756,7 @@ function candidates(list) {
 // and 2.4 GHz is then all the client has.
 function hold(st, cfg, view, now, ifname, type, data, mac) {
 	let b = view.bss[ifname], net = cfg.networks?.[b.network];
-	if (!net?.hold || b.band != '2g' || st.on[mac] || st.tries[mac] || ours(st, mac))
+	if (!net?.hold || b.band != '2g' || st.on[mac] || st.tries[mac] || ours(st, mac) || alone(cfg, mac))
 		return [];
 	if (now < (st.rest[mac] ?? 0) || now < (st.down[mac] ?? 0) || now - (st.held[mac] ?? -HOLD_EVERY) < HOLD_EVERY)
 		return [];
@@ -694,26 +794,52 @@ function let_go(st, view, mac, now, stayed, signal) {
 	return acts;
 }
 
+// KEEP_WIDTH is how many dB Keep on 6 GHz's lines rise at each width of a
+// 6 GHz radio, the lines being set as at 80 MHz (0421): a channel twice as
+// wide takes in twice the noise, 3 dB, while the client sends no louder, and
+// its acknowledgements and management frames, by which it is heard too, go
+// at 20 MHz whatever the width. A width not known is as 80.
+const KEEP_WIDTH = { '20': -6, '40': -3, '80': 0, '160': 3, '320': 6 };
+
+// width_of is the width, in MHz, of a radio's mode as netifd has it
+// ("EHT160", "HE80", "VHT80+80" as 160); null where it says none. A newline
+// is kept out by its bytes: on the port's own ucode ^ and $ are a line's.
+function width_of(htmode) {
+	let m = type(htmode) == 'string' && index(htmode, '\n') < 0 ? match(htmode, /^[A-Z]+([0-9]+)(\+([0-9]+))?$/) : null;
+	return m ? +m[1] + (m[3] ? +m[3] : 0) : null;
+}
+
+// keep_lines is where Keep on 6 GHz holds a network's clients on a 6 GHz
+// radio of the width given (0421): from, the signal at or above which a
+// client on it begins to be kept, and under, the one under which a kept
+// client is let go; each as unset where the network says none, from never
+// weaker than under, and both raised by KEEP_WIDTH's for the width.
+function keep_lines(net, width) {
+	let under = net?.keep_under ?? KEEP_6G.under.unset;
+	let by = KEEP_WIDTH['' + width] ?? 0;
+	return { from: max(net?.keep_from ?? under, under) + by, under: under + by };
+}
+
 // keeping is Keep on 6 GHz (0300), at each look. A phone's own roaming takes
 // it back from 6 GHz to the 5 GHz it hears more strongly (the rules let 6 GHz
 // far less power), and by Fast Transition the move is made in milliseconds:
 // a ban sent once hostapd says it is asking comes too late. So a client on
-// the network's 6 GHz here, heard at KEEP_FLOOR or better, is kept off the
-// network's lower bands on this AP beforehand, by hostapd's own ban, KEEP_MS
-// long and renewed while it is so: hostapd turns away its probes and its
-// tries to authenticate there before it tells anyone of them, and it stays
-// on 6 GHz. Any other AP is open to it. It is let go, the bans lifted, once
-// it is no longer on that 6 GHz here, or has been heard under KEEP_FLOOR
-// KEEP_WEAK looks in a row; and with the daemon gone, hostapd lifts the bans
-// by its own timer. Only a client on 6 GHz here at that moment is ever kept,
-// so one that cannot use 6 GHz never is.
+// the network's 6 GHz here, heard at the network's from or better (0421), is
+// kept off the network's lower bands on this AP beforehand, by hostapd's own
+// ban, KEEP_MS long and renewed while it is so: hostapd turns away its probes
+// and its tries to authenticate there before it tells anyone of them, and it
+// stays on 6 GHz. Any other AP is open to it. It is let go, the bans lifted,
+// once it is no longer on that 6 GHz here, or has been heard under the
+// network's under KEEP_WEAK looks in a row; and with the daemon gone, hostapd
+// lifts the bans by its own timer. Only a client on 6 GHz here at that moment
+// is ever kept, so one that cannot use 6 GHz never is.
 function keeping(st, cfg, view, acts, now) {
 	for (let mac in sort(keys(st.kept))) {
 		let k = st.kept[mac], o = st.on[mac], net = cfg.networks?.[k.network];
 		let c = o?.bss == k.bss ? view.clients?.[k.bss]?.[mac] : null;
-		if (c && net?.keep && c.signal != null && home_band(cfg.homes?.[mac], '6g')) {
+		if (c && net?.keep && c.signal != null && home_band(cfg.homes?.[mac], '6g') && !alone(cfg, mac)) {
 			k.signal = c.signal;
-			if (c.signal >= KEEP_FLOOR) {
+			if (c.signal >= keep_lines(net, view.bss?.[k.bss]?.width).under) {
 				k.weak = 0;
 				continue;
 			}
@@ -724,11 +850,11 @@ function keeping(st, cfg, view, acts, now) {
 	}
 	for (let mac in sort(keys(st.on))) {
 		let o = st.on[mac], net = cfg.networks?.[o.network], c = view.clients?.[o.bss]?.[mac];
-		if (!net?.keep || o.band != '6g' || ours(st, mac) || !home_band(cfg.homes?.[mac], '6g'))
+		if (!net?.keep || o.band != '6g' || ours(st, mac) || alone(cfg, mac) || !home_band(cfg.homes?.[mac], '6g'))
 			continue;
 		let k = st.kept[mac];
 		if (!k) {
-			if (c?.signal == null || c.signal < KEEP_FLOOR)
+			if (c?.signal == null || c.signal < keep_lines(net, view.bss?.[o.bss]?.width).from)
 				continue;
 			k = st.kept[mac] = { network: o.network, bss: o.bss, since: now, weak: 0, signal: c.signal, bars: {} };
 			count(st, o.network, 'keep', 'asked');
@@ -866,10 +992,14 @@ function aps_near(r) {
 	return out;
 }
 
-// heard_near says another AP heard a client lately on band, by its probes.
-function heard_near(near, band) {
+// heard_near says another AP heard a client lately on band, by its probes;
+// and by its scan radio, unless scans is false. The other APs tell what
+// their scan radios hear of every client where community sharing is on, for
+// band steering's reach (0354); sticky weighs them only where its network
+// does (0324).
+function heard_near(near, band, scans) {
 	for (let r in near ?? [])
-		if (r?.band == band && type(r.age) in ['int', 'double'] && r.age >= 0 && r.age <= PROBE_FRESH)
+		if (r?.band == band && type(r.age) in ['int', 'double'] && r.age >= 0 && r.age <= PROBE_FRESH && (scans !== false || r.kind != 'scan'))
 			return true;
 	return false;
 }
@@ -893,35 +1023,66 @@ function ask_channels(b, band) {
 	return out;
 }
 
+// steady is how strongly a client is heard here, steadily (0380): the
+// average, to the nearest dB, of what hostapd said of it at each look of the
+// last NEAREST_OVER seconds, this one with them; null where it said nothing
+// in that time. The looks are kept with the client while it is on, and only
+// for one that is judged by them.
+function steady(o, signal, now) {
+	let looks = filter(o.looks ?? [], x => now - x[0] < NEAREST_OVER && now >= x[0]);
+	if (type(signal) == 'int')
+		push(looks, [now, signal]);
+	o.looks = looks;
+	let n = length(looks), sum = 0;
+	if (!n)
+		return null;
+	for (let x in looks)
+		sum += x[1];
+	// Over zero before it is divided: a division of whole numbers drops
+	// what is left towards zero, which rounds a level under zero wrongly.
+	return int(((sum + 200 * n) * 2 + n) / (2 * n)) - 200;
+}
+
 // better is where another AP of the network hears a client more strongly
-// than this AP does, by the network's margin or more and on the band the
-// client is on (0289): the network's places there that hostapd lists, the
-// most strongly heard first, each with the AP and how strongly. Only while
-// the client is heard here under the network's floor. near is what the
-// neighbours told of it by its probes: each { ap, band, middle, signal,
-// age }. said is what the client said it hears (802.11k): a place it hears
-// by the margin more strongly than it said it hears this AP is one too,
-// its AP the one RRM knows by that radio, if any. Only against what it said
-// of this AP, measured the same way: what a client hears of an AP is of the
-// AP's sending, which is louder than the client's by 5 to 10 dB, so set
-// against how this AP hears the client it would move clients that are
-// better where they are. Where it said nothing of this AP, what it says of
-// the others makes no place.
-function better(view, near, said, o, c, net, now) {
-	let b = view.bss[o.bss], by = {}, out = [], seen = {};
-	if (c.signal == null || c.signal >= sticky_of(net, 'floor'))
+// than this AP does, on the band the client is on: the network's places
+// there that hostapd lists, the most strongly heard first, each with the AP
+// and how strongly. It is the one judgement of both rules that send a
+// client to the AP that hears it better: sticky's (0289), for every client
+// of a network, and a client's own rule of the nearest (0321). They differ
+// in what they weigh, which w says:
+//   margin  how much more strongly, in dB, the other AP must hear it;
+//   floor   the signal here, in dBm, under which it is done at all: a
+//           client heard well here is not moved for a few dB. Null for no
+//           floor, as a rule of the nearest has none;
+//   scans   whether what a scan radio heard counts, as it does where the
+//           network weighs them (0324), and always for a rule of the
+//           nearest;
+//   here    how strongly it is heard here, where that is not hostapd's
+//           word at this look: a rule of the nearest gives the average of
+//           its looks (steady, 0380).
+// near is what the neighbours told of it by its probes and scan radios:
+// each { ap, band, middle, signal, age }, a reading not older than
+// PROBE_FRESH. said is what the client said it hears (802.11k), or null to
+// leave that out: a place it hears by the margin more strongly than it said
+// it hears this AP is one too, its AP the one RRM knows by that radio, if
+// any. Only against what it said of this AP, measured the same way: what a
+// client hears of an AP is of the AP's sending, which is louder than the
+// client's by 5 to 10 dB, so set against how this AP hears the client it
+// would move clients that are better where they are. Where it said nothing
+// of this AP, what it says of the others makes no place.
+function better(view, near, said, o, c, w, now) {
+	let b = view.bss[o.bss], by = {}, out = [], seen = {}, here = w.here ?? c?.signal;
+	if (w.floor == null ? type(here) != 'int' : (c.signal == null || c.signal >= w.floor))
 		return out;
 	for (let nr in b.elsewhere ?? [])
 		if (nr_radio(nr))
 			by[nr_radio(nr)] ??= nr;
 	for (let r in sort([...(near ?? [])], (x, y) => y.signal - x.signal)) {
 		let nr = by[`${r?.middle} ${r?.band}`];
-		// What a scan radio heard counts where the network weighs them
-		// (0324).
-		if (r?.kind == 'scan' && !net?.scan)
+		if (r?.kind == 'scan' && !w.scans)
 			continue;
 		if (nr && r.band == o.band && type(r.signal) == 'int' && type(r.age) in ['int', 'double'] && r.age >= 0 && r.age <= PROBE_FRESH &&
-		    r.signal >= c.signal + sticky_of(net, 'margin') && !seen[nr]) {
+		    r.signal >= here + w.margin && !seen[nr]) {
 			seen[nr] = true;
 			push(out, { nr: nr, ap: r.ap, signal: r.signal });
 		}
@@ -931,12 +1092,31 @@ function better(view, near, said, o, c, net, now) {
 		return sort(out, (x, y) => y.signal - x.signal);
 	for (let nr in b.elsewhere ?? []) {
 		let x = said.bss?.[nr_bssid(nr)];
-		if (seen[nr] || !fresh(x) || nr_channel(nr)?.band != o.band || x.dbm < said.own.dbm + sticky_of(net, 'margin'))
+		if (seen[nr] || !fresh(x) || nr_channel(nr)?.band != o.band || x.dbm < said.own.dbm + w.margin)
 			continue;
 		seen[nr] = true;
 		push(out, { nr: nr, ap: view.ap_of?.[nr_radio(nr)], signal: x.dbm });
 	}
 	return sort(out, (x, y) => y.signal - x.signal);
+}
+
+// heard_up is where a client is sent up by how the other APs hear it
+// (0354): the network's places elsewhere, on a band it wants, on an AP
+// whose probes or scan radio heard it on its own band at UP_BY_EAR or
+// better, by a reading not older than PROBE_FRESH; only an AP its rule
+// allows. Each with that AP's best reading.
+function heard_up(view, near, o, b, want, h) {
+	let best = {}, out = [];
+	for (let r in near ?? [])
+		if (r?.band == o.band && type(r.ap) == 'string' && type(r.signal) == 'int' && r.signal >= UP_BY_EAR &&
+		    type(r.age) in ['int', 'double'] && r.age >= 0 && r.age <= PROBE_FRESH && (best[r.ap] == null || r.signal > best[r.ap]))
+			best[r.ap] = r.signal;
+	for (let nr in b.elsewhere ?? []) {
+		let ch = nr_channel(nr), ap = view.ap_of?.[nr_radio(nr)];
+		if (ch && index(want, ch.band) >= 0 && ap && best[ap] != null && home_ap(h, ap))
+			push(out, { nr: nr, band: ch.band, dbm: best[ap], ap: ap });
+	}
+	return out;
 }
 
 // across is band steering's reach to other APs, where community sharing is
@@ -961,11 +1141,11 @@ function across(st, view, acts, mac, o, b, c, now, h) {
 		    (!h || home_ap(h, view.ap_of?.[nr_radio(nr)])))
 			push(places, { nr: nr, band: ch.band, dbm: x.dbm });
 	}
-	if (length(places)) {
+	let up = (places) => {
 		places = sort(places, (x, y) => RANK[y.band] != RANK[x.band] ? RANK[y.band] - RANK[x.band] : y.dbm - x.dbm);
 		o.asks++;
 		o.last = now;
-		let best = places[0], ap = view.ap_of?.[nr_radio(best.nr)];
+		let best = places[0], ap = best.ap ?? view.ap_of?.[nr_radio(best.nr)];
 		st.tries[mac] = {
 			method: 'suggest', at: now, mac: mac, network: o.network, bss: o.bss, from: o.band,
 			to: uniq(map(places, p => p.band)), asked: 'btm', signal: c.signal, until: now + ANSWER_WAIT,
@@ -973,9 +1153,31 @@ function across(st, view, acts, mac, o, b, c, now, h) {
 		if (ap)
 			st.tries[mac].elsewhere = { ap: ap, signal: best.dbm };
 		push(acts, { do: 'btm', bss: o.bss, mac: mac, neighbors: candidates(map(places, p => p.nr)), imminent: false, timer: 0, validity: 100, abridged: true });
+	};
+	if (length(places)) {
+		up(places);
 		return;
 	}
+	// One that cannot be asked, or was asked and said nothing of those
+	// places in REPORT_WAIT (0354), is sent by how the other APs hear it on
+	// its own band instead, by their probes and scan radios. a phone
+	// answers no 6 GHz beacon request, and sat on the C260's 5 GHz, which
+	// has no 6 GHz, under a C-360 that has (2026-11-10). One that said what
+	// it hears of them is taken at its word, however weak.
 	let m = measure.mode(c.rrm);
+	let told = false;
+	for (let nr in b.elsewhere ?? []) {
+		let ch = nr_channel(nr), x = said?.bss?.[nr_bssid(nr)];
+		if (ch && index(want, ch.band) >= 0 && type(x?.at) in ['int', 'double'] && x.at >= (o.up_at ?? now))
+			told = true;
+	}
+	if (!told && (m == null || (o.ups > 0 && now - o.up_at >= REPORT_WAIT))) {
+		let by_ear = heard_up(view, view.near?.[mac], o, b, want, h);
+		if (length(by_ear)) {
+			up(by_ear);
+			return;
+		}
+	}
 	if (m == null || o.ups >= UP_ASKS || (o.ups > 0 && now - o.up_at < SUGGEST_AGAIN[o.ups - 1]))
 		return;
 	let chans = [], seen = {};
@@ -1029,6 +1231,10 @@ function move_off(st, view, acts, mac, o, c, net, now, why, list, wide, after, e
 		method: 'sticky', why: why, at: now, mac: mac, network: o.network, bss: o.bss, from: o.band,
 		asked: 'none', signal: c.signal, kick_at: now, until: now + after + BACK_WAIT, ms: (hold ?? sticky_of(net, 'hold_down')) * 1000, wide: wide,
 	};
+	// By its rule of the nearest it is judged by the average of its looks
+	// (0380): that is what the record says it was heard at.
+	if (why == 'nearest' && type(o.steady) == 'int')
+		a.signal = o.steady;
 	if (elsewhere)
 		a.elsewhere = elsewhere;
 	if (c.btm) {
@@ -1130,29 +1336,6 @@ function scanned(st, view, file, wall, now, homes, all) {
 	}
 }
 
-// nearest is where a client with a rule of the nearest is heard better
-// (0321): the network's places elsewhere, on its band, that hostapd lists,
-// where the AP of that radio hears it NEAREST_MARGIN dB or more better than
-// this AP does, by its probes or its scan radio, by a reading not older
-// than PROBE_FRESH; only an AP and band the rule allows. The best first.
-function nearest(view, near, o, c, h) {
-	let b = view.bss[o.bss], by = {}, out = [], seen = {};
-	if (type(c?.signal) != 'int' || !home_band(h, o.band))
-		return out;
-	for (let nr in b.elsewhere ?? [])
-		if (nr_radio(nr))
-			by[nr_radio(nr)] ??= nr;
-	for (let r in sort([...(near ?? [])], (x, y) => y.signal - x.signal)) {
-		let nr = by[`${r?.middle} ${r?.band}`];
-		if (nr && r.band == o.band && type(r.signal) == 'int' && type(r.age) in ['int', 'double'] && r.age >= 0 && r.age <= PROBE_FRESH &&
-		    r.signal >= c.signal + NEAREST_MARGIN && home_ap(h, r.ap) && !seen[nr]) {
-			seen[nr] = true;
-			push(out, { nr: nr, ap: r.ap, signal: r.signal });
-		}
-	}
-	return out;
-}
-
 // home_places is where a client not where it belongs is sent (0319): on an
 // AP it belongs on but a band it does not, the network's other bands here
 // that it belongs on; else, or with none, the network's places elsewhere
@@ -1176,6 +1359,75 @@ function home_places(st, view, mac, o, b, h, now) {
 		}
 	}
 	return { list: list, wide: true, ap: ap };
+}
+
+// balancing is a full radio sharing its clients (0381). Where a network
+// here has balance on, its radio has the network's count of clients or
+// more, on all its networks (view.count, of the AP's last minute), and
+// another AP's radio of the same band with the network on it has fewer by
+// the network's margin or more, as its hellos say (view.count_near): a
+// client of the network here that takes a transition request is asked to
+// go there, by a request that names that place alone. Only one that AP
+// heard, by its probes or its scan radio, within PROBE_FRESH: at
+// BALANCE_WELL or better, or no weaker than it is heard here. It is asked,
+// and never put off: one that says no, or stays, stays, and is not asked so
+// again for BALANCE_AGAIN. It keeps its band, so one that has 2.4 GHz alone
+// is sent nowhere it cannot go.
+//
+// Not one with a rule of its own (0319, 0321), one left alone (0353), one
+// of the APs' own tests, one that is resting, or one asked anything else
+// now. A radio asks BALANCE_MOST at the most in BALANCE_OVER seconds, and
+// counts each as gone, here and there, until then: the counts it reads are
+// of a minute ago, and would send too many.
+function balancing(st, cfg, view, acts, now) {
+	for (let ifname in sort(keys(view.bss ?? {}))) {
+		let b = view.bss[ifname], w = cfg.networks?.[b.network]?.balance, mine = view.count?.[b.band];
+		if (!w || !b.up || type(mine) != 'int' || mine < w.clients)
+			continue;
+		let round = st.rounds[b.band];
+		if (!round || now - round.at >= BALANCE_OVER)
+			round = { at: now, n: 0, to: {} };
+		// The network's places on this band, by radio, with how many
+		// clients each radio has.
+		let places = {};
+		for (let nr in b.elsewhere ?? []) {
+			let r = nr_radio(nr), n = view.count_near?.[r];
+			if (r && nr_channel(nr)?.band == b.band && type(n) == 'int' && !places[r])
+				places[r] = { nr: nr, clients: n };
+		}
+		for (let mac in sort(keys(view.clients[ifname] ?? {}))) {
+			if (round.n >= BALANCE_MOST)
+				break;
+			let o = st.on[mac], c = view.clients[ifname][mac];
+			if (o?.bss != ifname || !c.btm || type(c.signal) != 'int' || st.tries[mac] || ours(st, mac) || alone(cfg, mac) || cfg.homes?.[mac] ||
+			    now < (st.rest[mac] ?? 0) || now - o.since < BALANCE_AFTER || st.shared[mac] != null)
+				continue;
+			let best = null;
+			for (let r in view.near?.[mac] ?? []) {
+				let name = `${r?.middle} ${r?.band}`, p = places[name];
+				if (!p || type(r.signal) != 'int' || !(type(r.age) in ['int', 'double']) || r.age < 0 || r.age > PROBE_FRESH)
+					continue;
+				// Fewer there by the margin, those already asked counted
+				// as gone from here and come there.
+				if ((mine - round.n) - (p.clients + (round.to[name] ?? 0)) < w.by)
+					continue;
+				if ((r.signal >= BALANCE_WELL || r.signal >= c.signal) && (!best || r.signal > best.signal))
+					best = { nr: p.nr, radio: name, ap: r.ap, signal: r.signal };
+			}
+			if (!best)
+				continue;
+			round.n++;
+			round.to[best.radio] = (round.to[best.radio] ?? 0) + 1;
+			st.rounds[b.band] = round;
+			st.shared[mac] = now;
+			let a = st.tries[mac] = {
+				method: 'balance', at: now, mac: mac, network: o.network, bss: ifname, from: o.band, asked: 'btm', signal: c.signal, until: now + ANSWER_WAIT,
+			};
+			if (type(best.ap) == 'string')
+				a.elsewhere = { ap: best.ap, signal: best.signal };
+			push(acts, { do: 'btm', bss: ifname, mac: mac, neighbors: candidates([best.nr]), imminent: false, timer: 0, validity: 100, abridged: true, why: 'balance' });
+		}
+	}
 }
 
 // tick looks at who is where and how well each is heard, ends what is at
@@ -1217,23 +1469,36 @@ function tick(st, cfg, view, now, wall) {
 		if (c.own)
 			st.known[mac].own = true;
 		o.weak = net?.sticky && c.signal != null && c.signal < sticky_of(net, 'weak') ? o.weak + 1 : 0;
-		// Heard more strongly by another AP of the network (0289), at this
-		// look and the last: one probe heard well there is not a place.
-		o.places = net?.sticky ? better(view, view.near?.[mac], st.reports[mac], o, c, net, now) : [];
+		// Heard more strongly by another AP of the network, at this look
+		// and the last: one probe heard well there is not a place. One
+		// judgement a client (0356), by the network's margin. By its rule of
+		// the nearest where it has one that has not stopped here (0321):
+		// however well it is heard here, and by probes and scan radios
+		// alike; set against the average of its looks here, not the last
+		// (0380). Else by sticky, where the network has it (0289): only while
+		// heard here under the network's floor, and by scan radios where
+		// the network weighs them (0324).
+		let h = cfg.homes?.[mac], by = h?.nearest && !stopped_here(st, mac, h, now) ? 'nearest' : net?.sticky ? 'better' : null;
+		let margin = sticky_of(net, 'margin');
+		if (by == 'nearest') {
+			o.steady = steady(o, c.signal, now);
+		} else {
+			delete o.looks;
+			delete o.steady;
+		}
+		o.places = by == 'nearest' ? better(view, view.near?.[mac], st.reports[mac], o, c, { margin: margin, floor: null, scans: true, here: o.steady }, now)
+			: by ? better(view, view.near?.[mac], st.reports[mac], o, c, { margin: margin, floor: sticky_of(net, 'floor'), scans: !!net.scan }, now) : [];
 		// Only to a place it belongs on, where it has a rule (0319).
-		let h = cfg.homes?.[mac];
 		if (h)
 			o.places = filter(o.places, p => home_ap(h, p.ap) && home_band(h, o.band));
-		// Heard better by another AP, where its rule is of the nearest
-		// (0321), at this look and the last.
-		o.nearest = h?.nearest ? nearest(view, view.near?.[mac], o, c, h) : [];
-		o.nearer = length(o.nearest) ? (o.nearer ?? 0) + 1 : 0;
+		// At two looks running by the same rule.
+		o.better = length(o.places) && by == (o.by ?? by) ? (o.better ?? 0) + 1 : length(o.places) ? 1 : 0;
+		o.by = by;
 		// Heard by no other AP on its band, since when (0321).
 		if (h?.nearest && !heard_near(view.near?.[mac], o.band))
 			o.blind ??= now;
 		else
 			delete o.blind;
-		o.better = length(o.places) ? (o.better ?? 0) + 1 : 0;
 	}
 
 	// When another AP last heard each client by its probes, on any band,
@@ -1292,7 +1557,7 @@ function tick(st, cfg, view, now, wall) {
 
 	for (let mac in sort(keys(st.on))) {
 		let o = st.on[mac], b = view.bss[o.bss], c = view.clients[o.bss][mac], net = cfg.networks?.[o.network];
-		if (!net || st.tries[mac] || ours(st, mac) || now < (st.rest[mac] ?? 0))
+		if (!net || st.tries[mac] || ours(st, mac) || alone(cfg, mac) || now < (st.rest[mac] ?? 0))
 			continue;
 		let sibs = siblings(view, o.bss), h = cfg.homes?.[mac];
 
@@ -1308,30 +1573,37 @@ function tick(st, cfg, view, now, wall) {
 			}
 		}
 
-		// Its rule is of the nearest (0321): another AP heard it better by
-		// the margin, at two looks running, and it is sent there, as one
-		// heard better elsewhere, kept off here for its rule's hold.
-		// One that came back here twice after it (stopped_here) is left
-		// here, by it and by the fallback below.
-		let nearest_on = h?.nearest && !stopped_here(st, mac, h, now);
-		if (nearest_on && o.nearer >= BETTER_LOOKS && now - o.since >= HOME_AFTER && now - (st.asked[mac] ?? -STICKY_EVERY) >= STICKY_EVERY) {
-			let best = o.nearest[0];
-			move_off(st, view, acts, mac, o, c, net, now, 'nearest', map(o.nearest, p => p.nr), true, BETTER_KICK_AFTER,
-				best.ap ? { ap: best.ap, signal: best.signal } : null, h.hold);
-			st.tries[mac].rule = rule_key(h);
+		// Heard better by another AP of the network, at two looks running
+		// (0289, 0321, 0356): told to go there, and kept off every band
+		// here if it is put off. By its rule of the nearest, once settled,
+		// for its rule's hold; else by sticky, for the network's. One whose
+		// rule stopped here, having come back twice after it (stopped_here),
+		// is judged as any other client of the network, and left by the
+		// fallback below.
+		let nearest_on = o.by == 'nearest', spaced = now - (st.asked[mac] ?? -STICKY_EVERY) >= STICKY_EVERY;
+		if (o.better >= BETTER_LOOKS && spaced && (nearest_on ? now - o.since >= HOME_AFTER : o.by == 'better')) {
+			// The AP it is heard better by is named where it is known: a
+			// place a client said it hears may be of an AP RRM does not
+			// know.
+			let best = o.places[0];
+			move_off(st, view, acts, mac, o, c, net, now, o.by, map(o.places, p => p.nr), true, BETTER_KICK_AFTER,
+				best.ap ? { ap: best.ap, signal: best.signal } : null, nearest_on ? h.hold : null);
+			if (nearest_on)
+				st.tries[mac].rule = rule_key(h);
 			continue;
 		}
 		// Its rule is of the nearest, and no other AP has heard it on its
 		// band for NEAREST_BLIND seconds while it is heard here under
-		// NEAREST_BLIND_BELOW: the APs cannot compare. A C-360's scan radio
+		// NEAREST_BLIND_BELOW, by the average of its looks (0380): the APs
+		// cannot compare. A C-360's scan radio
 		// is seldom on 2.4 GHz and hears clients there with no signal: the
 		// TV sat on the C260's 2.4 GHz at -76, the Living Room's scan radio
 		// with no reading of it, after the Living Room came back from a
 		// flash (2026-11-05). It is put off, the network's places elsewhere
 		// named, to choose again; one that comes straight back is left
 		// alone longer each time.
-		if (nearest_on && o.blind != null && now - o.blind >= NEAREST_BLIND && type(c.signal) == 'int' && c.signal < NEAREST_BLIND_BELOW &&
-		    length(b.elsewhere ?? []) && now - (st.asked[mac] ?? -STICKY_EVERY) >= STICKY_EVERY) {
+		if (nearest_on && o.blind != null && now - o.blind >= NEAREST_BLIND && type(o.steady) == 'int' && o.steady < NEAREST_BLIND_BELOW &&
+		    length(b.elsewhere ?? []) && spaced) {
 			move_off(st, view, acts, mac, o, c, net, now, 'nearest', b.elsewhere, true, BETTER_KICK_AFTER, null, h.hold);
 			st.tries[mac].rule = rule_key(h);
 			// Said so in the log and the trace: no other AP heard it.
@@ -1342,19 +1614,7 @@ function tick(st, cfg, view, now, wall) {
 			continue;
 		}
 
-		if (net.sticky && now - (st.asked[mac] ?? -STICKY_EVERY) >= STICKY_EVERY) {
-			// Heard better by another AP of the network, and not well
-			// here (0289): told to go there, and kept off every band here
-			// if it is put off.
-			if (o.better >= BETTER_LOOKS) {
-				// The AP it is heard better by is named where it is known:
-				// a place a client said it hears may be of an AP RRM does
-				// not know.
-				let best = o.places[0];
-				move_off(st, view, acts, mac, o, c, net, now, 'better', map(o.places, p => p.nr), true, BETTER_KICK_AFTER,
-					best.ap ? { ap: best.ap, signal: best.signal } : null);
-				continue;
-			}
+		if (net.sticky && spaced) {
 			// Weak, and stays so: where the network has a better place for
 			// it, a lower band here or a network of its name on another AP.
 			// Put off, it is kept off the network here only where it has no
@@ -1400,7 +1660,7 @@ function tick(st, cfg, view, now, wall) {
 		// comes as hostapd hears it, for the rule above.
 		let m = measure.mode(c.rrm);
 		if (net.sticky && m != null && c.signal != null && c.signal < sticky_of(net, 'weak') && !length(o.places) &&
-		    !heard_near(view.near?.[mac], o.band) && now - o.since >= ASK_AFTER && now - (st.reported[mac] ?? -ASK_MOST - 1) >= (st.ask_gap[mac] ?? ASK_EVERY)) {
+		    !heard_near(view.near?.[mac], o.band, !!(net.scan || h?.nearest)) && now - o.since >= ASK_AFTER && now - (st.reported[mac] ?? -ASK_MOST - 1) >= (st.ask_gap[mac] ?? ASK_EVERY)) {
 			let chans = ask_channels(b, o.band);
 			// Its own channel, and at least one other's.
 			if (length(chans) > 1) {
@@ -1439,6 +1699,7 @@ function tick(st, cfg, view, now, wall) {
 		push(acts, { do: 'btm', bss: o.bss, mac: mac, neighbors: candidates(map(up, s => s.nr)), imminent: false, timer: 0, validity: 100, abridged: true });
 	}
 
+	balancing(st, cfg, view, acts, now);
 	keeping(st, cfg, view, acts, now);
 
 	for (let mac, o in st.on)
@@ -1451,6 +1712,12 @@ function tick(st, cfg, view, now, wall) {
 	for (let mac, t in st.asked)
 		if (now - t >= STICKY_EVERY)
 			delete st.asked[mac];
+	for (let mac, t in st.shared)
+		if (now - t >= BALANCE_AGAIN)
+			delete st.shared[mac];
+	for (let band, r in st.rounds)
+		if (now - r.at >= BALANCE_OVER)
+			delete st.rounds[band];
 	// Not asked for twice the longest, it starts again at five minutes.
 	for (let mac, t in st.reported)
 		if (now - t >= 2 * ASK_MOST) {
@@ -1516,10 +1783,43 @@ function tick(st, cfg, view, now, wall) {
 	return acts;
 }
 
+// holding is what steering does to each client on this AP now (0355), for
+// the client list: of those with something to say, the latest joined first,
+// at most CLIENTS_SAID. Each in seconds: kept on 6 GHz for so long (0300);
+// left alone, having come back after a move, for so long yet; not asked or
+// held up, having fallen back down, for so long yet; its rule of the
+// nearest stopped here so long ago (0321); and an asking under way, its way,
+// the bands it was pointed to and why, so long ago.
+function holding(st, now) {
+	let out = [];
+	for (let mac in sort(keys(st.on), (a, b) => (st.on[b].since - st.on[a].since) || (a < b ? -1 : 1))) {
+		let e = { mac: mac };
+		if (st.kept[mac])
+			e.kept = int(now - st.kept[mac].since);
+		if ((st.rest[mac] ?? 0) > now)
+			e.rest = int(st.rest[mac] - now + 0.5);
+		if ((st.down[mac] ?? 0) > now)
+			e.down = int(st.down[mac] - now + 0.5);
+		if (st.stopped[mac])
+			e.stopped = int(now - st.stopped[mac].at);
+		let a = st.tries[mac];
+		if (a) {
+			e.asking = { method: a.method, to: a.to ?? [], ago: int(now - a.at) };
+			if (a.why)
+				e.asking.why = a.why;
+		}
+		if (length(keys(e)) > 1)
+			push(out, e);
+		if (length(out) >= CLIENTS_SAID)
+			break;
+	}
+	return out;
+}
+
 // summary is what the agent reports: each steered network, what is on for
 // it and on which bands, the count of what was asked and what came of it
 // since the daemon started, and the last of the records.
-function summary(st, cfg, view, wall, since) {
+function summary(st, cfg, view, wall, since, now) {
 	let nets = [];
 	for (let id in sort(keys(cfg.networks ?? {}))) {
 		let n = cfg.networks[id], bands = {};
@@ -1530,32 +1830,65 @@ function summary(st, cfg, view, wall, since) {
 			network: id, suggest: !!n.suggest, hold: !!n.hold, sticky: !!n.sticky,
 			bands: sort(keys(bands), (a, b) => RANK[a] - RANK[b]), counts: st.counts[id] ?? {},
 		};
+		// The rest of its ways (0355), where on: keep on 6 GHz (0300),
+		// community sharing (0299), sticky on the scan radios (0324).
+		for (let k in ['keep', 'community', 'scan'])
+			if (n[k])
+				e[k] = true;
 		if (n.sticky)
 			for (let k in keys(STICKY))
 				e[k] = sticky_of(n, k);
+		// Balance (0381), where on, with its settings.
+		if (n.balance) {
+			e.balance = true;
+			for (let k in keys(BALANCE))
+				e[`balance_${k}`] = n.balance[k] ?? BALANCE[k].unset;
+		}
 		push(nets, e);
 	}
-	return { at: wall, since: since, networks: nets, events: slice(st.events, -EVENTS_SAID), known: length(st.known) };
+	let out = { at: wall, since: since, networks: nets, events: slice(st.events, -EVENTS_SAID), known: length(st.known) };
+	if (now != null)
+		out.clients = holding(st, now);
+	return out;
 }
 
-// sticky_with reads one network's entry of sticky's settings, as the
-// renderer writes them (0289): its ID, then name=value for each of the
-// settings but weak, which sticky's own entry carries (0138). One left out,
-// out of its bounds, or not known, is as unset. Null where it is no entry.
-function sticky_with(entry) {
+// with_of reads one network's entry of a way's settings, as the renderer
+// writes them: its ID, then name=value for each setting of table, a whole
+// number within its bounds, but the one named but, which is said elsewhere.
+// One left out, out of its bounds, or not known, is as unset. Null where it
+// is no entry.
+function with_of(entry, table, but) {
 	let words = type(entry) == 'string' ? split(trim(entry), /[ \t]+/) : [];
 	if (!length(words) || !match(words[0], /^[^=]+$/))
 		return null;
 	let out = {};
-	for (let k, s in STICKY)
-		if (k != 'weak')
+	for (let k, s in table)
+		if (k != but)
 			out[k] = s.unset;
 	for (let w in slice(words, 1)) {
-		let m = match(w, /^([a-z_]+)=(-?[0-9]+)$/), s = m && m[1] != 'weak' ? STICKY[m[1]] : null;
+		let m = match(w, /^([a-z_]+)=(-?[0-9]+)$/), s = m && m[1] != but ? table[m[1]] : null;
 		if (s && +m[2] >= s.least && +m[2] <= s.most)
 			out[m[1]] = +m[2];
 	}
 	return [words[0], out];
+}
+
+// sticky_with is a network's sticky settings but weak, which sticky's own
+// list says ("lab margin=5 floor=-65 hold_down=10", 0289).
+function sticky_with(entry) {
+	return with_of(entry, STICKY, 'weak');
+}
+
+// balance_with is a network's balance settings ("lab clients=30 by=5",
+// 0381).
+function balance_with(entry) {
+	return with_of(entry, BALANCE, null);
+}
+
+// keep_with is a network's Keep on 6 GHz lines ("lab from=-65 under=-72",
+// 0421).
+function keep_with(entry) {
+	return with_of(entry, KEEP_6G, null);
 }
 
 // kept is what the daemon keeps of its clients from one run to the next
@@ -1685,4 +2018,4 @@ function restore(st, k, off, now) {
 
 // Exported in one statement: this ucode version cannot parse a comment
 // that follows an exported function declaration.
-export { RANK, HOLD_MS, OWN_MARK, FULL, STICKY, PROBE_FRESH, UP_HEARD, fresh, bands_of, own_of, btm_of, learned, told, shares, heard, sent, tick, summary, middle, by_load, probes, sticky_with, radio, loads_near, aps_near, ask_channels, kept, restore, home_of, chans_near, scanned, offset };
+export { RANK, HOLD_MS, OWN_MARK, FULL, STICKY, KEEP_6G, KEEP_WIDTH, keep_with, keep_lines, width_of, PROBE_FRESH, UP_HEARD, fresh, steady, bands_of, own_of, btm_of, learned, told, shares, heard, sent, tick, summary, middle, by_load, probes, sticky_with, balance_with, counts_near, count_of, BALANCE, radio, loads_near, aps_near, ask_channels, kept, restore, home_of, chans_near, scanned, offset };

@@ -192,6 +192,8 @@ type pskCache struct {
 	m  map[string]string
 }
 
+// get is the PSK of a sealed passphrase on an SSID. It is worked out once,
+// from what open gives, and kept: working one out is slow by design.
 func (c *pskCache) get(sealed, ssid string, open func() (string, error)) (string, error) {
 	k := sealed + "\x00" + ssid
 	c.mu.Lock()
@@ -238,7 +240,7 @@ func (s *Server) apKeys(w http.ResponseWriter, r *http.Request, c apCall) error 
 		refs, version := keyRefs(state, c.ap, time.Now())
 		if version != have {
 			if held {
-				version = s.settle(r, c.ap, version)
+				s.settle(r, c.ap, version)
 				refs, version = keyRefs(s.log.Snapshot(), c.ap, time.Now())
 			}
 			return s.sendKeys(w, refs, version)
@@ -281,6 +283,8 @@ func (s *Server) settle(r *http.Request, ap hierarchy.NodeID, version string) st
 	return version
 }
 
+// sendKeys answers an AP with the per-user keys it should hold (0070), by
+// network, each as its PSK, and their version.
 func (s *Server) sendKeys(w http.ResponseWriter, refs map[string]apKeyNet, version string) error {
 	type sentKey struct {
 		ID   string   `json:"id"`

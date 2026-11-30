@@ -16,11 +16,18 @@
 // says too, at once, that a client joined it or left it (0252): an arrival
 // then is what its join said, its band, network and signal, until its
 // minute says more, and a client that left is elsewhere.
+//
+// An AP's last report says who was on it then. It speaks for the AP now
+// only while the AP is heard from (0392): the manager says, in an AP's
+// condition, where it is offline or its reports stopped (stale), and such
+// an AP has no client on now that anyone knows of (Griff, 2026-11-16: an
+// AP offline for hours had its client listed as on now).
 
 // hereNow is the clients an AP has now, from its condition: those its
 // report lists that are its own, and those its minutes put on it since
 // (0251), each with what known (by MAC) says of who it is, where given.
 export function hereNow(cond, known) {
+	if (cond?.stale) return [];
 	const gone = new Set(cond?.elsewhere || []);
 	return [...(cond?.state?.report?.clients || []).filter((c) => !gone.has(c.mac)),
 		...(cond?.arrived || []).map((m) => arrival(m, known?.get(m.mac)))];
@@ -67,6 +74,14 @@ export function onNow(rows) {
 		}
 	}
 	return [...best.values()];
+}
+
+// unheard is, of rows ([{ ap, cfg }]), the APs whose last report does not
+// speak for them now (0392): [{ ap, why, since }], why being offline or
+// reports (it calls, and its reports stopped). Their clients are on no
+// list of who is on now.
+export function unheard(rows) {
+	return rows.filter(({ cfg }) => cfg?.condition?.stale).map(({ ap, cfg }) => ({ ap, why: cfg.condition.stale.why, since: cfg.condition.stale.since }));
 }
 
 // gone is, by band, how many clients an AP's report lists that are on

@@ -40,6 +40,8 @@ function destinations(ctx, tree, node) {
 		.sort((a, b) => a.path.localeCompare(b.path));
 }
 
+// moveForm asks where an AP or a folder is to move to (0076), among the
+// folders it may go to.
 function moveForm(ctx, tree, node, box) {
 	const ap = node.kind === 'ap';
 	const parent = ctx.trees[tree].nodes.get(node.id)?.parent;

@@ -179,28 +179,21 @@ const clientTotals = `SELECT c.ap, c.mac, SUM(c.down), SUM(c.up),
 // with the last host name it gave there.
 func (s *Store) ClientTotals(since time.Time) ([]ClientTotal, error) {
 	rows, err := s.db.Query(clientTotals, stamp(since))
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []ClientTotal
-	for rows.Next() {
+	return orNil(collect(rows, err, func(rows *sql.Rows) (ClientTotal, error) {
 		var t ClientTotal
-		var ap string
 		var host, at sql.NullString
 		var row sql.NullInt64
-		if err := rows.Scan(&ap, &t.MAC, &t.Down, &t.Up, &host, &at, &row); err != nil {
-			return nil, err
+		if err := rows.Scan(&t.AP, &t.MAC, &t.Down, &t.Up, &host, &at, &row); err != nil {
+			return t, err
 		}
-		t.AP, t.Host, t.HostRow = hierarchy.NodeID(ap), host.String, row.Int64
+		t.Host, t.HostRow = host.String, row.Int64
 		if at.Valid {
 			if t.HostAt, err = time.Parse(time.RFC3339Nano, at.String); err != nil {
-				return nil, err
+				return t, err
 			}
 		}
-		out = append(out, t)
-	}
-	return out, rows.Err()
+		return t, nil
+	}))
 }
 
 // UsageFrom is when the oldest usage row kept was recorded, and false when
@@ -223,16 +216,11 @@ func (s *Store) Uses(since time.Time, fn func(Use) error) error {
 	defer rows.Close()
 	for rows.Next() {
 		var u Use
-		var ap, at string
 		by := make([]sql.NullInt64, len(Bands))
-		if err := rows.Scan(&ap, &at, &u.Clients, &u.Down, &u.Up, &by[0], &by[1], &by[2]); err != nil {
+		if err := rows.Scan(&u.AP, stampOf(&u.At), &u.Clients, &u.Down, &u.Up, &by[0], &by[1], &by[2]); err != nil {
 			return err
 		}
 		u.Bands = readBands(by)
-		if u.At, err = time.Parse(time.RFC3339Nano, at); err != nil {
-			return err
-		}
-		u.AP = hierarchy.NodeID(ap)
 		if err := fn(u); err != nil {
 			return err
 		}

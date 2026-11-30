@@ -47,7 +47,8 @@ import * as socket from 'socket';
 import * as math from 'math';
 import { cursor } from 'uci';
 import { connect } from 'ubus';
-import { openlog, syslog, LOG_PID, LOG_DAEMON, LOG_INFO, LOG_WARNING, LOG_ERR } from 'log';
+import { openlog, syslog, LOG_PID, LOG_DAEMON, LOG_ERR } from 'log';
+import { log, note, read, store, now } from 'aeolus.base';   // what every daemon needs, written once
 import * as probe from 'aeolus.probe';
 import * as radius from 'aeolus.radius';
 import * as uplinks from 'aeolus.uplink';   // not uplink: a local of that name would hide it
@@ -105,21 +106,9 @@ openlog('aeolus-prober', LOG_PID, LOG_DAEMON);
 // The name the AP gives with its leases, as a DHCP host name allows.
 const HOST = replace(trim(fs.readfile('/proc/sys/kernel/hostname') ?? '') || 'aeolus', /[^A-Za-z0-9-]/g, '-');
 
-function log(fmt, ...args) {
-	syslog(LOG_INFO, fmt, ...args);
-}
-
-function note(fmt, ...args) {
-	syslog(LOG_WARNING, fmt, ...args);
-}
-
+// fail says a thing in the system log as an error.
 function fail(fmt, ...args) {
 	syslog(LOG_ERR, fmt, ...args);
-}
-
-function read(path) {
-	let v = fs.readfile(path);
-	return v == null ? null : trim(v);
 }
 
 // ath11k_phy is the phy of an interface on an ath11k radio, with the
@@ -141,23 +130,12 @@ function ath11k_phy(ifname, stations) {
 	return phy;
 }
 
-function store(path, data) {
-	let tmp = path + '.new';
-	if (fs.writefile(tmp, data) == null)
-		return false;
-	return fs.rename(tmp, path);
-}
-
+// list is a value as a list: none for null, itself where it is one, else it alone.
 function list(v) {
 	return v == null ? [] : (type(v) == 'array' ? v : [v]);
 }
 
-// now is monotonic time in seconds, to the microsecond.
-function now() {
-	let c = clock(true);
-	return c[0] + c[1] / 1e9;
-}
-
+// close closes a socket, where there is one.
 function close(s) {
 	s?.close();
 }
@@ -182,6 +160,7 @@ let NONCE = '';
 		NONCE = sprintf('%04x%04x%08x', math.rand() & 0xffff, math.rand() & 0xffff, time());
 }
 
+// is_up says an interface is up, by its flags.
 function is_up(dev) {
 	let flags = read(`/sys/class/net/${dev}/flags`);
 	return flags != null && !!(hex(replace(flags, /^0x/, '')) & 1);
@@ -417,8 +396,19 @@ function radius_plan(at) {
 		if (!n || !i.auth_server || !i.auth_secret)
 			return;
 		let port = int(i.auth_port ?? '1812') || 1812, key = i.auth_server + ' ' + port + ' ' + i.auth_secret;
-		want[key] ??= { server: i.auth_server, port: port, secret: i.auth_secret, networks: {} };
-		want[key].networks[replace(substr(n, 7), /_/g, '-')] = true;
+		let id = replace(substr(n, 7), /_/g, '-');
+		want[key] ??= { server: i.auth_server, port: port, secret: i.auth_secret, networks: {}, seconds: {} };
+		want[key].networks[id] = true;
+		// The network's second server (0376), which hostapd turns to when
+		// the first does not answer: asked too, so that one that is down
+		// is known before it is needed.
+		for (let x in radius.seconds(list(i.hostapd_bss_options))) {
+			let k2 = x.server + ' ' + x.port + ' ' + x.secret;
+			if (k2 == key)
+				continue;
+			want[k2] ??= { server: x.server, port: x.port, secret: x.secret, networks: {}, seconds: {} };
+			want[k2].seconds[id] = true;
+		}
 	});
 	for (let key in keys(rad))
 		if (!want[key]) {
@@ -429,6 +419,12 @@ function radius_plan(at) {
 		let r = rad[key] ??= { server: w.server, port: w.port, sock: null, id: math.rand() & 255, misses: 0, ever: false, next: at };
 		r.secret = w.secret;
 		r.networks = w.networks;
+		// A network it is the first server of is not also one it is the
+		// second of.
+		r.seconds = {};
+		for (let id in keys(w.seconds))
+			if (!w.networks[id])
+				r.seconds[id] = true;
 	}
 	for (let id in keys(rad_nets))
 		if (!length(filter(values(rad), r => r.networks[id])))
@@ -550,6 +546,24 @@ function radius_report(at) {
 				requests: c.requests ?? 0, accepts: c.accepts ?? 0, rejects: c.rejects ?? 0, timeouts: c.timeouts ?? 0, bad: c.bad ?? 0,
 			});
 		}
+		// A network's second server (0376): by what it says to being asked
+		// alone, as hostapd's counts are of the first.
+		for (let id in sort(keys(r.seconds ?? {}))) {
+			let verdict = radius.verdict(at, { answered: r.answered, signed: null, timed_out: null, misses: r.misses, ever: r.ever },
+				{ every: RADIUS_EVERY, misses: RADIUS_MISSES, hold: RADIUS_HOLD });
+			let was = r.said2?.[id];
+			if (was != null && was != verdict && 'silent' in [verdict, was]) {
+				let how = verdict == 'silent' ? note : log;
+				how('second RADIUS server %s for network %s: %s, was %s', r.server, id, verdict, was);
+			}
+			r.said2 ??= {};
+			r.said2[id] = verdict;
+			push(out, {
+				network: id, server: r.server, port: r.port, verdict: verdict, second: true,
+				rtt_ms: tenth(r.rtt), answered_ago: r.answered != null && r.answered >= 0 ? int(at - r.answered) : null,
+				requests: 0, accepts: 0, rejects: 0, timeouts: 0, bad: 0,
+			});
+		}
 	}
 	return slice(out, 0, 64);
 }
@@ -568,6 +582,7 @@ const OUT_EVERY = 30;
 const OUT_MISSES = 3;
 let wayout = { plan: null, pings: {}, dns: {}, found: null, next: 0 };
 
+// is_address says a text is an IPv4 address.
 function is_address(s) {
 	return match(s ?? '', /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) != null;
 }
@@ -594,7 +609,8 @@ function out_plan(at) {
 		if (i.ip4table)
 			continue;
 		for (let r in i.route ?? [])
-			if (r.target == '0.0.0.0' && r.mask == 0 && r.nexthop && (least == null || (r.metric ?? 0) < least)) {
+			// Not one put in a table of its own, as a portal's own end's is (0371).
+			if (r.target == '0.0.0.0' && r.mask == 0 && r.table == null && r.nexthop && (least == null || (r.metric ?? 0) < least)) {
 				m = i;
 				gw = r.nexthop;
 				least = r.metric ?? 0;
@@ -730,6 +746,7 @@ function peer_key(t) {
 }
 
 
+// filter_on has a socket take only the packets a BPF program passes.
 function filter_on(s, prog) {
 	return s.setopt(socket.SOL_SOCKET, socket.SO_ATTACH_FILTER, { len: length(prog), filter: prog });
 }
@@ -771,11 +788,13 @@ function save_shut() {
 		store(SHUT, sprintf('%J', keys(loops)));
 }
 
+// set_deferred has netifd hold a port back, or let it go, where the prober is to act and not only look.
 function set_deferred(port, value) {
 	if (act)
 		bus.call('network.device', 'set_state', { name: port, defer: value });
 }
 
+// release puts a port the loop guard took off back on its tunnels.
 function release(port) {
 	if (!loops[port])
 		return;
@@ -874,6 +893,9 @@ function lost_why(via, t) {
 	return 'its way on does not answer';
 }
 
+// apply_plan takes up what the config now asks of the prober. A network
+// that no longer goes off the air when its transport is lost is put back
+// on it (0201).
 function apply_plan(p) {
 	// A network that no longer goes off the air when lost is put back on
 	// it (0201); one that newly does starts on it.
@@ -1066,6 +1088,8 @@ function dhcp_answer(t, r) {
 	}
 }
 
+// send_probes sends a tunnel's probes. One whose device is down waits,
+// stopped, until the AP switches to it.
 function send_probes(t, at) {
 	let dev = t.plan.device;
 	if (!is_up(dev)) {
@@ -1115,6 +1139,7 @@ function send_probes(t, at) {
 			delete t.sent[k];
 }
 
+// on_tunnel reads what came in on a tunnel: an answer to its DHCP, or to a probe.
 function on_tunnel(t) {
 	let pkt;
 	while ((pkt = rx(t)) != null) {
@@ -1155,6 +1180,7 @@ function raw(six, start) {
 	return raws[k].sock;
 }
 
+// ping sends one echo request to a place on the way out, and keeps when.
 function ping(p, at) {
 	let s = raw(p.six, p.start);
 	if (!s)
@@ -1240,6 +1266,7 @@ function health(t, at) {
 	return probe.verdict({ interval: t.plan.interval, started: t.started, answered: t.answered, underlay: t.plan.vlan ? (carrier ? at : null) : p?.ok }, at);
 }
 
+// in_bridge says a device is a port of a bridge.
 function in_bridge(bridge, dev) {
 	return dev != null && fs.stat(`/sys/class/net/${bridge}/brif/${dev}`) != null;
 }
@@ -1909,6 +1936,8 @@ function clients_report(at) {
 	return slice(sort(out, (x, y) => x.connected - y.connected), 0, 256);
 }
 
+// send_guard sends the loop guard's frames out of each of a port's
+// devices, with a new socket for one that came back under another index.
 function send_guard(port, g, at) {
 	for (let i = 0; i < length(g.plan.devices); i++) {
 		let name = g.plan.devices[i];
@@ -1928,6 +1957,8 @@ function send_guard(port, g, at) {
 	}
 }
 
+// on_guard reads the guard frames that come back in. One of its own means
+// the segment loops: the port is taken off its tunnels, and it says so.
 function on_guard() {
 	let pkt, from = {};
 	while ((pkt = guard_rx.recv(2048, socket.MSG_DONTWAIT, from)) != null) {
@@ -1945,6 +1976,8 @@ function on_guard() {
 	}
 }
 
+// results is what the prober found, for the agent's report: each tunnel's
+// and each VLAN's verdict. A verdict that changed is logged.
 function results(at) {
 	let tunnels = {}, vlans = {}, verdict_of = {};
 	for (let vni, t in tun) {
@@ -2064,6 +2097,8 @@ function results(at) {
 	}));
 }
 
+// main runs the prober until it is asked to stop. Ports a run before this
+// took off their tunnels are put back first (0059).
 function main() {
 	signal('SIGTERM', () => exit(0));
 	signal('SIGINT', () => exit(0));

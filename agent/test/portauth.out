@@ -1,0 +1,66 @@
+== The daemon's section, as the renderer writes it
+"8021x" null
+{ "port": "lan2", "way": "8021x" }
+none: null null null null
+with a line in it: null null; plain: true false false false
+{ "ports": { "lan2": "8021x", "lan3": "8021x" }, "radius": { "server": "192.0.2.10", "port": 1812, "secret": "made-up-secret", "nas_id": "ap one" } }
+one port, said alone, and the port unset: { "ports": { "lan2": "8021x" }, "radius": { "server": "192.0.2.10", "port": 1812, "secret": "s" } }
+no server; a secret that would start a line; a server with a space; a port there is none of: null null null null
+of forty ports, 16
+
+== What hostapd is told for a port
+driver=wired
+interface=lan2
+ctrl_interface=/var/run/hostapd
+ieee8021x=1
+eap_reauth_period=0
+ap_max_inactivity=86400
+auth_server_addr=192.0.2.10
+auth_server_port=1812
+auth_server_shared_secret=made-up-secret
+dynamic_own_ip_addr=1
+nas_identifier=ap one
+with the server's name looked up, and no NAS identifier: driver=wired | interface=lan2 | ctrl_interface=/var/run/hostapd | ieee8021x=1 | eap_reauth_period=0 | ap_max_inactivity=86400 | auth_server_addr=192.0.2.10 | auth_server_port=1812 | auth_server_shared_secret=s | dynamic_own_ip_addr=1 | 
+
+== A port with sign-in, a device that signs in, and its cable pulled
+  5  hostapd has not the port: write lan2, add lan2
+     [ { "port": "lan2", "way": "8021x", "running": false, "signed_in": false } ]
+ 10  it has, and no cable: nothing
+     [ { "port": "lan2", "way": "8021x", "running": true, "signed_in": false } ]
+ 15  a cable, and no one signed in: nothing
+ 20  a device that has not signed in yet: nothing
+     [ { "port": "lan2", "way": "8021x", "running": true, "signed_in": false } ]
+ 25  it signs in: open lan2
+     [ { "port": "lan2", "way": "8021x", "running": true, "signed_in": true, "mac": "02:00:00:00:00:a1", "ago": 0 } ]
+ 30  hostapd lets go of it, and the port stays open: open lan2
+ 35  hostapd says nothing, and it stays open: open lan2
+ 40  netifd has forgotten, and is told again: open lan2
+     [ { "port": "lan2", "way": "8021x", "running": true, "signed_in": true, "mac": "02:00:00:00:00:a1", "ago": 15 } ]
+ 45  its cable is pulled: forget lan2
+     [ { "port": "lan2", "way": "8021x", "running": true, "signed_in": false } ]
+ 50  and stays out: nothing
+ 55  another device, plugged in, has not signed in: nothing
+     [ { "port": "lan2", "way": "8021x", "running": true, "signed_in": false } ]
+ 60  and signs in: open lan2
+
+== The server changes, and the device that signed in stays in; hostapd will not take the port
+ 65  a new server: the port is given to hostapd again: remove lan2, write lan2, add lan2, open lan2
+     [ { "port": "lan2", "way": "8021x", "running": false, "signed_in": true, "mac": "02:00:00:00:00:a2", "ago": 5, "why": "hostapd did not take its config" } ]
+ 70  tried again: write lan2, add lan2, open lan2
+ 75  taken: open lan2
+     [ { "port": "lan2", "way": "8021x", "running": true, "signed_in": true, "mac": "02:00:00:00:00:a2", "ago": 15 } ]
+ 80  no server can be written: remove lan2
+     [ { "port": "lan2", "way": "8021x", "running": false, "signed_in": true, "mac": "02:00:00:00:00:a2", "ago": 20, "why": "no RADIUS server is set for the ports (wired.radius)" } ]
+ 85  sign-in taken off the port: remove lan2
+     [ ]
+ 90  and nothing after: nothing
+
+== The daemon starts again: a port hostapd has by the same config is left, and one netifd has open is one signed in
+ 95  first look: open lan2, remove lan3, write lan3, add lan3, open lan3
+     [ { "port": "lan2", "way": "8021x", "running": true, "signed_in": true, "ago": 0 }, { "port": "lan3", "way": "8021x", "running": false, "signed_in": true, "ago": 0 } ]
+100  second, hostapd saying who: open lan2, open lan3
+     [ { "port": "lan2", "way": "8021x", "running": true, "signed_in": true, "mac": "02:00:00:00:00:a2", "ago": 5 }, { "port": "lan3", "way": "8021x", "running": true, "signed_in": true, "mac": "02:00:00:00:00:a1", "ago": 5 } ]
+
+== What is no MAC is no one signed in
+105  first look: nothing
+     [ { "port": "lan2", "way": "8021x", "running": true, "signed_in": false } ]

@@ -225,9 +225,6 @@ a.chip:hover { text-decoration: none; filter: brightness(0.97); }
 .panel.foreign .preview.testform .row { padding-left: 0; padding-right: 0; min-height: 38px; }
 .panel.foreign .preview.testform label.tick { margin-right: 14px; font-family: inherit; }
 .panel.foreign td.rowacts .button + .button { margin-left: 6px; }
-.grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: start; }
-.col { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
-@media (max-width: 1100px) { .grid2 { grid-template-columns: minmax(0, 1fr); } }
 
 .row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-height: 46px; padding: 6px 20px; border-top: 1px solid var(--line-2); }
 .row .label { width: 150px; flex-shrink: 0; color: var(--muted); font-size: 14px; }
@@ -242,6 +239,8 @@ table.list th.num, table.list td.num { text-align: right; font-variant-numeric: 
 /* A right-aligned last column leaves room for the table's column menu. */
 table.list th.num:last-child, table.list td.num:last-child { padding-right: 52px; }
 table.list tr.sel td { background: var(--accent-bg); }
+/* A client that is not on now, among everyone seen (0392). */
+table.list tr.away td, table.list tr.away td a, table.list tr.away td strong { color: var(--muted); }
 /* A maker that does not get on with a kind of AP (0193). */
 table.list.compat td { padding: 6px 20px; }
 table.list.compat td.num { text-align: right; }
@@ -343,7 +342,6 @@ table.testers td:first-child { padding-left: 20px; font-weight: 600; width: 190p
 /* A list whose last cell may run long, as what came of an action. */
 table.list.wraps td { white-space: normal; overflow-wrap: anywhere; }
 table.list.wraps .chip { white-space: normal; height: auto; }
-.grid2.inpanel { padding: 0 0 12px; margin: 0; }
 /* A panel that is a log: closed until asked for. */
 details.logpanel > summary { list-style: none; cursor: pointer; display: flex; padding: 0; }
 details.logpanel > summary::-webkit-details-marker { display: none; }
@@ -352,8 +350,6 @@ details.logpanel > summary h2 .note { text-transform: none; letter-spacing: 0; f
 details.logpanel > summary h2::before { content: ''; width: 7px; height: 7px; flex-shrink: 0; align-self: center; margin: 0 2px 0 2px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(-45deg); transition: transform 0.12s; }
 details.logpanel[open] > summary h2::before { transform: rotate(45deg); }
 /* Panels inside one, as a folder's settings in a fold, are not boxes in a box. */
-details.logpanel > .grid2 { padding: 0 0 6px; gap: 0 18px; }
-details.logpanel > .grid2 .panel { border: 0; border-radius: 0; background: none; }
 details.logpanel > .banner { margin: 0 20px 16px; }
 details.fold > summary .who .note { font-weight: 400; color: var(--muted); margin-left: 6px; }
 /* A heading with buttons: they sit level with it, and wrap below it where the page is narrow. */
@@ -477,8 +473,7 @@ details.fold > summary .place { min-width: 150px; flex-shrink: 0; }
 /* An attempt's capture, nested in it: a line that opens to its frames. */
 .attempt details.fold.nested { border: 1px solid var(--line-2); border-radius: 8px; margin: 10px 0 4px; }
 .attempt details.fold.nested > summary { padding: 8px 12px; }
-.capframes { padding: 0 12px 8px 30px; overflow-x: auto; }
-.capframes table.steps td:nth-child(5) { white-space: normal; }
+.attempt .capline .who { font-weight: 600; color: var(--ink); }
 details.fold > summary .capture { flex-shrink: 0; font-size: 13px; }
 details.fold > summary .capture.busy { color: var(--muted); cursor: default; }
 details.fold > summary .capture.bad { color: var(--bad-ink); }
@@ -498,7 +493,6 @@ details.fold > summary .capture.bad { color: var(--bad-ink); }
 .testfound .row .label { width: 90px; }
 .testfound { margin: 0 0 10px; }
 .attempt .attemptlinks { padding: 0 0 10px; }
-.testother { margin-left: -18px; }
 p.pad { padding: 4px 20px 16px; margin: 0; }
 /* A row of chips under a panel's heading: counts (0157). */
 .chiprow { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 20px 16px; }
@@ -592,6 +586,12 @@ nav.subtabs a.on { background: var(--accent-bg); border-color: var(--accent); co
 .fieldform h3 { margin: 14px 0 6px; font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 .fieldform .fields { display: flex; flex-direction: column; gap: 8px; margin: 6px 0 10px; }
 .fieldform details summary { cursor: pointer; color: var(--muted); margin: 10px 0 4px; }
+/* A part of a form folded under its title, or switched on by it (0422). */
+.fieldform details.part > summary, .fieldform h3.part { display: flex; align-items: center; gap: 8px; margin: 12px 0 4px; padding: 0; font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.fieldform details.part > summary:hover { background: none; color: var(--ink); }
+.fieldform details.part > summary::before { content: '▸'; font-size: 11px; width: 34px; text-align: center; }
+.fieldform details.part[open] > summary::before { content: '▾'; }
+.fieldform .switched[hidden] { display: none; }
 .fieldform .actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0; }
 .fieldform .error:empty { display: none; }
 label.field[hidden] { display: none; }
@@ -630,13 +630,6 @@ div.field.start input[type=number] { height: 34px; width: 110px; padding: 0 10px
 /* A pulldown of choices with a field for one's own beside it (0134). */
 .choiceown { display: inline-flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .choiceown input[hidden] { display: none; }
-/* Usage over the last day (0108): traffic bars, down and up stacked, and
-   the most clients at once as a line. */
-.usage { display: block; width: 100%; height: auto; margin-top: 8px; }
-.usage .hit { fill: transparent; }
-.usage g:hover .hit { fill: var(--line-2); }
-.usage .clients { fill: none; stroke: var(--warn); stroke-width: 1.5; }
-.usage .base { stroke: var(--line-2); }
 .usagekey { padding: 0 20px 6px; }
 /* A chart drawn with Plotly (0294): the box it fills; its key, axes and
    tools are drawn in it, on the page's colours (chart.js). */
@@ -645,8 +638,6 @@ div.field.start input[type=number] { height: 34px; width: 110px; padding: 0 10px
 .segmented select { border: 0; background: var(--panel); padding: 5px 8px; font: inherit; font-size: 13px; color: var(--muted); cursor: pointer; }
 .segmented select.on { background: var(--accent-bg); color: var(--ink); font-weight: 600; }
 .panel > h2 .segmented select { margin-left: 0; text-transform: none; letter-spacing: 0; }
-.clientsnow { display: flex; flex-wrap: wrap; gap: 12px; padding: 4px 20px 10px; }
-.clientsnow .tile { flex: 1 1 200px; }
 /* The Network tab (0141): a tile a step, its line under its number; the
    segment picked marked in the table under them. */
 .tiles.steptimes { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; padding: 4px 20px 0; margin-bottom: 4px; }
@@ -654,14 +645,11 @@ div.field.start input[type=number] { height: 34px; width: 110px; padding: 0 10px
 .panel > h2 select { margin-left: auto; flex-shrink: 0; text-transform: none; letter-spacing: 0; font-weight: 400; }
 table.list tr.picked td { background: var(--accent-bg); }
 table.list td.warnish { color: var(--warn); }
-.usage .axis { font-size: 10px; fill: var(--ink-2); }
-.usageaxis { display: flex; justify-content: space-between; padding: 2px 20px 8px; font-size: 12px; color: var(--muted); }
 /* An AP's connectivity strip (0108): a cell a bucket. */
 .strip svg { vertical-align: middle; }
 .strip .on { fill: var(--ok); }
 .strip .off { fill: var(--bad); }
 .strip .pending { fill: var(--line-2); }
-.swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: -1px; background: var(--accent); }
 /* A row's own buttons, such as a client's Reconnect and Block. */
 .rowbuttons { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
 .rowbuttons:empty { display: none; }
@@ -728,6 +716,7 @@ table.list tr.under summary { cursor: pointer; color: var(--muted); font-size: 1
 table.list tr.under table.list { margin-top: 6px; }
 .ticks { display: flex; flex-wrap: wrap; gap: 6px 22px; margin: 4px 20px 0; }
 .tick { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.tick[hidden] { display: none; }
 .whence { margin-left: 6px; font-size: 12px; color: var(--muted); }
 .row.actions { justify-content: flex-end; gap: 8px; }
 .bandhead select { text-transform: none; letter-spacing: 0; font-weight: 400; }
@@ -747,9 +736,6 @@ table.list tr.under table.list { margin-top: 6px; }
 .inherits .go:hover { border-color: var(--accent); color: var(--accent); }
 /* Interfaces › Ethernet (Griff, 2026-10-09): a row a port, the uplink
    first; Edit or Info opens a row under it. Inherited, greyed out. */
-.portlist td.actions { text-align: right; white-space: nowrap; width: 1%; }
-.portlist tr.under > td { padding: 4px 0 14px; border-top: none; }
-.portlist .whence { display: block; margin-left: 0; }
 .ports.inherited td.set { opacity: 0.55; }
 /* Ethernet by kind of AP (0092): a line a kind, its arrow opening its
    ports, drawn as jacks (0093): green with a link (on an AP), white set,
@@ -807,18 +793,6 @@ table.list tr.under table.list { margin-top: 6px; }
 .rblock.stale.own { border-color: var(--accent); }
 .rblock .age { font-style: italic; }
 .ratekey { margin: 0 20px 6px; font-size: 12px; }
-.chstack { display: flex; flex-direction: column; }
-/* The DFS bracket over 52–144: a piece above each block, each reaching across
-   the gap to the next; a tick and the label where it starts, a tick where it
-   ends. */
-.chbr { height: 20px; position: relative; }
-.chbr.dfs::after { content: ''; position: absolute; left: 0; right: -6px; bottom: 4px; height: 6px; border-top: 2px solid var(--muted); }
-.chbr.dfs.join::after { right: -14px; }
-.chbr.dfs.start::after { border-left: 2px solid var(--muted); }
-.chbr.dfs.end::after { right: 0; border-right: 2px solid var(--muted); }
-/* The label sits in the line, on the panel's background: ┌─ DFS ───┐. */
-.chbr .lbl { display: none; position: absolute; z-index: 1; left: 8px; top: 5px; padding: 0 4px; background: var(--panel); font-size: 11px; font-weight: 600; letter-spacing: 0.04em; color: var(--muted); line-height: 11px; }
-.chbr.start .lbl { display: block; }
 .chblock.a { background: var(--chblock-a); }
 .chblock.b { background: var(--chblock-b); }
 .ch { width: 34px; padding: 4px 0 3px; border: 1px solid transparent; border-radius: 4px; background: var(--panel); color: var(--ink-2); font: 12px var(--mono); display: flex; flex-direction: column; align-items: center; gap: 3px; cursor: pointer; }
@@ -887,7 +861,10 @@ table.list tr.under table.list { margin-top: 6px; }
 .nmaplegend .key::before { content: ''; display: inline-block; width: 18px; height: 4px; border-radius: 2px; background: var(--c); margin-right: 6px; vertical-align: middle; }
 .nmaplegend .key.heard::before { background: repeating-linear-gradient(90deg, var(--faint) 0 2px, transparent 2px 6px); }
 /* Alerts (0099). */
-.alertsum { display: flex; gap: 8px; margin-bottom: 12px; }
+.alertsum { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+/* A test of where the folder's alerts go, at the right of their counts (0369). */
+.alertsum .controls { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+table.alerts td input[type="text"] { width: 14em; }
 table.alerts { width: 100%; border-collapse: collapse; font-size: 14px; }
 table.alerts th { text-align: left; color: var(--muted); font-weight: 500; padding: 6px 8px; border-bottom: 1px solid var(--line); }
 table.alerts td { padding: 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
@@ -1034,6 +1011,13 @@ pre.log { max-height: 280px; overflow: auto; margin: 6px 20px 12px; padding: 10p
 .nowstrip { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
 .nowstrip .scell { display: block; padding: 12px 18px; border-right: 1px solid var(--line-2); color: inherit; }
 .nowstrip a.scell:hover { text-decoration: none; background: var(--side); }
+/* A strip inside a panel, whose cells are buttons that narrow the list under
+   it (0368): the clients a fault touches, by cause. */
+.panel > .nowstrip { border: 0; border-top: 1px solid var(--line-2); border-radius: 0; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+.nowstrip button.scell { background: none; border: 0; border-right: 1px solid var(--line-2); font: inherit; text-align: left; cursor: pointer; }
+.nowstrip button.scell:hover:not(:disabled), .nowstrip button.scell.on { background: var(--side); }
+.nowstrip button.scell:disabled { cursor: default; }
+.nowstrip button.scell:disabled .sbig { color: var(--muted); }
 .nowstrip .slabel { font-size: 12px; color: var(--muted); }
 .nowstrip .sbig { font-size: 20px; font-weight: 650; line-height: 1.3; }
 .nowstrip .sbig.bad { color: var(--bad); }

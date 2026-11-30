@@ -1,6 +1,6 @@
 # 0154. What a client looks up, from the DNS server's own log
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-13
 - Proposed by: Griff: "I figured this was a bambu printer by watching who it contacted after a reconnect, is there a way to maybe store just the lookups (so its not so huge) of the clients in a little pop out or notepad attached to it"; "maybe it can even just get them from the ddi server technitium"; "pop out > makes API call with mac to technitium"; and "maybe we could even do a dashboard somewhere that has a chart of the places mostly visited by the client, then we could relatively easily see what kind of device the client is". And of Live Trace: "can you put a reconnect button in the live trace screen itself at the top, I often have to reconnect in order to see the transaction". Written up by Claude
 - Refines: 0067, 0107, 0118, 0144, 0149

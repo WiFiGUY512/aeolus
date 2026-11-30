@@ -1,0 +1,11 @@
+missing null
+store true
+read "two words", kept as "  two words \n"
+its temporary file left false
+store again true, read "again"
+its own temporary file left false
+nowhere to write false, still "again"
+now is a double, of seconds true, and goes on true
+answered 200, refused 401, over with no answer 0, no status 0 0
+test window true, over false, no end false, no time false, none false, another section false
+said [ "info: came on at -60 dBm", "warning: 90% full" ]

@@ -32,6 +32,7 @@ var slowAnswers struct {
 	list []slowAnswer
 }
 
+// keepSlow keeps a slow answer, and of them all the newest slowKept.
 func keepSlow(a slowAnswer) {
 	slowAnswers.Lock()
 	defer slowAnswers.Unlock()
@@ -74,6 +75,8 @@ const cpuEvery = 30 * time.Second
 
 var cpu cpuSampler
 
+// start begins, once, the sampling of how busy the host and the manager
+// are, every cpuEvery.
 func (c *cpuSampler) start() {
 	c.once.Do(func() {
 		go func() {
@@ -91,6 +94,8 @@ func (c *cpuSampler) start() {
 	})
 }
 
+// shares is the share of the processors the host and the manager used over
+// the last sample: nil until there is one, or where the host does not say.
 func (c *cpuSampler) shares() (host, own *float64) {
 	c.start()
 	c.mu.Lock()
@@ -153,6 +158,7 @@ func (s *Server) managerHealth(w http.ResponseWriter, _ *http.Request, c call) e
 	return nil
 }
 
+// baseName is the last part of a path, by either slash.
 func baseName(p string) string {
 	for i := len(p) - 1; i >= 0; i-- {
 		if p[i] == '/' || p[i] == '\\' {

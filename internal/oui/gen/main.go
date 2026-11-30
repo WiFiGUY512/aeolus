@@ -25,6 +25,7 @@ const source = "https://standards-oui.ieee.org/oui/oui.csv"
 
 var hex6 = regexp.MustCompile(`^[0-9A-F]{6}$`)
 
+// main makes the table from the registry, read from the file named or fetched.
 func main() {
 	var in io.Reader
 	if len(os.Args) > 1 {

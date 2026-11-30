@@ -1,6 +1,6 @@
 # 0079. Fleet updates: APs update their own agent
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-06
 - Proposed by: Griff: a release reaches every AP by itself, a folder can pin the version it runs, the AP checks and rolls back on its own, and the APs tab and tree show which agent each runs. Written up by Claude
 - Refines: 0040, 0070

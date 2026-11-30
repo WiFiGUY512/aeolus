@@ -8,13 +8,11 @@
 import { h, link } from '../dom.js';
 import { get } from '../api.js';
 import { bandName } from '../format.js';
-import { chart, at as plotTime, token, series, bandColour, spanPicker, spanName, HOW } from '../chart.js';
+import { chart, at as plotTime, token, series, bandColour, spanPicker, spanName, spanOf, keepSpan, HOW } from '../chart.js';
 
 // The spans offered: the last few hours from the pulldown, a day, and a
 // week, the most the manager reads, in half hours.
 const SPANS = [[24, 'A day'], [168, 'A week']];
-// The span each node's beacons were last drawn over, kept over a redraw.
-const over = new Map();
 
 const n = (v) => Number(v || 0).toLocaleString();
 // share is the percent of the beacons tried that did not go out; null
@@ -32,7 +30,7 @@ const when = (t, hours) => new Date(t).toLocaleString([], hours > 24
 export async function beaconsSection(at, band, oneAP) {
 	let box = null, asked = 0;
 	const pick = async (hours) => {
-		over.set(at.node, hours);
+		keepSpan('beacons', hours);
 		const mine = ++asked;
 		const next = await drawn(at, band, oneAP, pick);
 		if (mine !== asked || !box) return;
@@ -43,8 +41,10 @@ export async function beaconsSection(at, band, oneAP) {
 	return box;
 }
 
+// drawn is the beacons panel: the share of each radio's beacons that did
+// not go out, over the hours picked.
 async function drawn(at, band, oneAP, pick) {
-	const hours = over.get(at.node) || SPANS[0][0];
+	const hours = spanOf('beacons', SPANS[0][0]);
 	const res = await get(`/v1/beacons?under=${encodeURIComponent(at.node)}&hours=${hours}${band ? `&band=${band}` : ''}`).catch(() => null);
 	const head = h('h2', { title: `From the APs' state reports, every five minutes: of the beacons each radio tried to send, the share that did not go out, and under it how many went out a second, about ten for each network on the air. ${HOW}` },
 		h('span', { class: 'title' }, `${band ? bandName(band) : 'Radio'} beacons`, spanPicker(hours, pick, SPANS)),

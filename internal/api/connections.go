@@ -6,8 +6,6 @@ import (
 	"net"
 	"net/http"
 	"slices"
-	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -93,6 +91,7 @@ type connCapture struct {
 	Frames int    `json:"frames"`
 }
 
+// shortText says a text is printable and of at most n bytes.
 func shortText(s string, n int) bool { return len(s) <= n && printable(s) }
 
 // check holds a record to what aeolus-journey writes.
@@ -148,6 +147,9 @@ type arrivals struct {
 	last map[hierarchy.NodeID]time.Time
 }
 
+// next is the time of arrival an attempt from ap is given at now: now, in
+// whole milliseconds, or a millisecond after the last it gave that AP,
+// whichever is later.
 func (a *arrivals) next(ap hierarchy.NodeID, now time.Time) time.Time {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -245,23 +247,6 @@ func (s *Server) connections(w http.ResponseWriter, r *http.Request, c apCall) e
 	return nil
 }
 
-// mayView is the APs the caller may view, below one Locations node where
-// under names it.
-func mayView(c call, under hierarchy.NodeID) []hierarchy.NodeID {
-	t := c.state.Org.Locations
-	var ids []hierarchy.NodeID
-	for _, id := range t.APs() {
-		if !may(c, change.Locations, t, id, access.View) {
-			continue
-		}
-		if under != "" && under != id && !slices.Contains(t.Ancestry(id), under) {
-			continue
-		}
-		ids = append(ids, id)
-	}
-	return ids
-}
-
 // clientList is every client ever seen whose last AP the caller may view
 // (0118), the latest first: GET /v1/clients. ?under= keeps it to a
 // Locations node's APs; ?q= to those whose MAC, host name, user or address
@@ -273,32 +258,13 @@ func mayView(c call, under hierarchy.NodeID) []hierarchy.NodeID {
 // tests (0121), which AP's (tester).
 func (s *Server) clientList(w http.ResponseWriter, r *http.Request, c call) error {
 	q := r.URL.Query()
-	limit, offset := 100, 0
-	if v := q.Get("limit"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 || n > 500 {
-			return badRequest("limit: from 1 to 500")
-		}
-		limit = n
+	limit, offset, find, err := pageOf(r)
+	if err != nil {
+		return err
 	}
-	if v := q.Get("offset"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 0 {
-			return badRequest("offset: 0 or more")
-		}
-		offset = n
-	}
-	find := strings.ToLower(strings.TrimSpace(q.Get("q")))
-	if len(find) > 64 {
-		return badRequest("q: at most 64 characters")
-	}
-	hours := 24
-	if v := q.Get("hours"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 || n > 720 {
-			return badRequest("hours: from 1 to 720")
-		}
-		hours = n
+	hours, err := hoursOf(r, 24, 720)
+	if err != nil {
+		return err
 	}
 	t := c.state.Org.Locations
 	aps := mayView(c, hierarchy.NodeID(q.Get("under")))
@@ -362,61 +328,21 @@ type joinsRecent struct {
 // its outcome, the stage it reached or stopped at and why, and its record:
 // every step, with its time.
 func (s *Server) clientConnections(w http.ResponseWriter, r *http.Request, c call) error {
-	mac := strings.ToLower(r.PathValue("mac"))
-	if !macRE.MatchString(mac) {
-		return badRequest("a client is named by its MAC, such as aa:bb:cc:00:11:22")
-	}
-	q := r.URL.Query()
-	limit := 50
-	if v := q.Get("limit"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 || n > 200 {
-			return badRequest("limit: from 1 to 200")
-		}
-		limit = n
-	}
-	var before time.Time
-	if v := q.Get("before"); v != "" {
-		t, err := time.Parse(time.RFC3339Nano, v)
-		if err != nil {
-			return badRequest("before: a time, as an attempt's started")
-		}
-		before = t
-	}
-	var since time.Time
-	if v := q.Get("since"); v != "" {
-		t, err := time.Parse(time.RFC3339Nano, v)
-		if err != nil {
-			return badRequest("since: a time, such as 2026-11-06T12:00:00Z")
-		}
-		since = t
-	}
-	outcome := q.Get("outcome")
-	if outcome != "" && !slices.Contains([]string{"online", "failed", "left", "connected"}, outcome) {
-		return badRequest("outcome: online, failed, left or connected")
-	}
-	t := c.state.Org.Locations
-	aps := mayView(c, "")
-	list, err := s.conds.ConnectionsWhere(conditions.ConnectionQuery{MAC: mac, APs: mayView(c, hierarchy.NodeID(q.Get("under"))),
-		Limit: limit, Before: before, Since: since, Outcome: outcome})
+	mac, err := clientMAC(r)
 	if err != nil {
 		return err
 	}
-	// Each with its AP's name, and its way online a point at a time (0130).
-	type entry struct {
-		conditions.Connection
-		APName string     `json:"ap_name"`
-		Way    []wayPoint `json:"way"`
-		// Where it was a roam (0136): of which kind, and how long to be
-		// let on.
-		Roam *roamSaid `json:"roam,omitempty"`
-		// The capture kept of it (0135), which an admin may read (0177).
-		Capture *captureSaid `json:"capture,omitempty"`
-		// Where its AP is in Locations (0147): the folders it is in, the
-		// outermost first, the Org itself left out.
-		Place []placeStep `json:"place"`
+	cq, err := attemptQuery(r)
+	if err != nil {
+		return err
 	}
-	out := []entry{}
+	t := c.state.Org.Locations
+	aps := mayView(c, "")
+	cq.MAC, cq.APs = mac, mayView(c, hierarchy.NodeID(r.URL.Query().Get("under")))
+	list, err := s.conds.ConnectionsWhere(cq)
+	if err != nil {
+		return err
+	}
 	// Which of them were roams: to an AP or a radio other than the one
 	// the client was last let on at.
 	// A test's own client goes from AP to AP as the tests have it: no
@@ -436,21 +362,7 @@ func (s *Server) clientConnections(w http.ResponseWriter, r *http.Request, c cal
 		}
 		roamed[m.ID] = m
 	}
-	for _, cn := range list {
-		way, _ := connWay(cn)
-		e := entry{Connection: cn, Way: way}
-		if m, ok := roamed[cn.ID]; ok {
-			e.Roam = &roamSaid{Kind: m.Kind, MS: m.MS, BandSwitch: m.BandSwitch, FromAP: m.FromAP, FromName: m.FromName, FromBand: m.FromBand}
-		}
-		if k := cn.Capture; k != nil {
-			e.Capture = &captureSaid{Frames: k.Frames, Bytes: k.Bytes, May: may(c, change.Locations, t, cn.AP, access.Capture)}
-		}
-		if n, ok := t.Node(cn.AP); ok {
-			e.APName = n.Name
-		}
-		e.Place = placeOf(t, cn.AP)
-		out = append(out, e)
-	}
+	out := s.attemptsSaid(c, list, roamed)
 	res := map[string]any{"mac": mac, "connections": out}
 	// The client itself, where its last AP is one the caller may view.
 	if cl, ok, err := s.conds.ClientOf(mac); err != nil {
@@ -469,4 +381,114 @@ func (s *Server) clientConnections(w http.ResponseWriter, r *http.Request, c cal
 	}
 	writeJSON(w, http.StatusOK, res)
 	return nil
+}
+
+// attemptQuery reads which attempts a request asks for (0118, 0330): at
+// most limit of them, before a time and since one, and of one outcome.
+// Whose they are and on which APs is the handler's to say.
+func attemptQuery(r *http.Request) (conditions.ConnectionQuery, error) {
+	var cq conditions.ConnectionQuery
+	q := r.URL.Query()
+	limit, err := intParam(r, "limit", 50, 200)
+	if err != nil {
+		return cq, err
+	}
+	cq.Limit = limit
+	if v := q.Get("before"); v != "" {
+		t, err := time.Parse(time.RFC3339Nano, v)
+		if err != nil {
+			return cq, badRequest("before: a time, as an attempt's started")
+		}
+		cq.Before = t
+	}
+	if v := q.Get("since"); v != "" {
+		t, err := time.Parse(time.RFC3339Nano, v)
+		if err != nil {
+			return cq, badRequest("since: a time, such as 2026-11-06T12:00:00Z")
+		}
+		cq.Since = t
+	}
+	cq.Outcome = q.Get("outcome")
+	if cq.Outcome != "" && !slices.Contains([]string{"online", "failed", "left", "connected"}, cq.Outcome) {
+		return cq, badRequest("outcome: online, failed, left or connected")
+	}
+	return cq, nil
+}
+
+// attemptSaid is an attempt to come online as the API says it: with its
+// AP's name, and its way online a point at a time (0130).
+type attemptSaid struct {
+	conditions.Connection
+	APName string     `json:"ap_name"`
+	Way    []wayPoint `json:"way"`
+	// Where it was a roam (0136): of which kind, and how long to be
+	// let on.
+	Roam *roamSaid `json:"roam,omitempty"`
+	// The capture kept of it (0135), which an admin may read (0177).
+	Capture *captureSaid `json:"capture,omitempty"`
+	// Where its AP is in Locations (0147): the folders it is in, the
+	// outermost first, the Org itself left out.
+	Place []placeStep `json:"place"`
+}
+
+// attemptsSaid is attempts as the API says them, in their order; roamed is
+// the roams among them by ID, where they were looked for.
+func (s *Server) attemptsSaid(c call, list []conditions.Connection, roamed map[int64]roam) []attemptSaid {
+	t := c.state.Org.Locations
+	out := []attemptSaid{}
+	for _, cn := range list {
+		way, _ := connWay(cn)
+		e := attemptSaid{Connection: cn, Way: way}
+		if m, ok := roamed[cn.ID]; ok {
+			e.Roam = &roamSaid{Kind: m.Kind, MS: m.MS, BandSwitch: m.BandSwitch, FromAP: m.FromAP, FromName: m.FromName, FromBand: m.FromBand}
+		}
+		if k := cn.Capture; k != nil {
+			e.Capture = &captureSaid{Frames: k.Frames, Bytes: k.Bytes, May: may(c, change.Locations, t, cn.AP, access.Capture)}
+		}
+		if n, ok := t.Node(cn.AP); ok {
+			e.APName = n.Name
+		}
+		e.Place = placeOf(t, cn.AP)
+		out = append(out, e)
+	}
+	return out
+}
+
+// connectionsIn is GET /v1/connections (0409): every client's attempts to
+// come online on the APs the caller may view, the latest first, each as a
+// client's own list says it: those of an outcome, since a time and before
+// one, on the APs below a node. It is what a count of attempts stands on,
+// as the failures in a bar of the Clients chart (0166): each with whose it
+// was. Roams are not told apart here; a client's own list has them.
+func (s *Server) connectionsIn(w http.ResponseWriter, r *http.Request, c call) error {
+	cq, err := attemptQuery(r)
+	if err != nil {
+		return err
+	}
+	cq.APs = mayView(c, hierarchy.NodeID(r.URL.Query().Get("under")))
+	list, err := s.conds.ConnectionsWhere(cq)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"connections": s.attemptsSaid(c, list, nil)})
+	return nil
+}
+
+// placeStep is one folder on the way down to an AP.
+type placeStep struct {
+	ID   hierarchy.NodeID `json:"id"`
+	Name string           `json:"name"`
+}
+
+// placeOf is where an AP is in a tree: the folders it is in, the outermost
+// first, with the tree's root left out, as it is the same for every AP.
+func placeOf(t *hierarchy.Tree, ap hierarchy.NodeID) []placeStep {
+	out := []placeStep{}
+	n, ok := t.Node(ap)
+	for ok && n.Parent != "" && n.Parent != t.Root() {
+		if n, ok = t.Node(n.Parent); ok {
+			out = append([]placeStep{{ID: n.ID, Name: n.Name}}, out...)
+		}
+	}
+	return out
 }

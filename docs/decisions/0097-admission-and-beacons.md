@@ -1,6 +1,6 @@
 # 0097. Who may join, and how often radios beacon
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-10
 - Proposed by: Claude, filling in what Wi-Fi managers commonly offer and Aeolus did not, at Griff's ask ("create features common in these systems that we might be missing")
 - Refines: 0045, 0077, 0089

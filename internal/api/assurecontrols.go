@@ -160,6 +160,7 @@ type thresholds struct {
 	of    map[hierarchy.NodeID]controls
 }
 
+// newThresholds is a state's thresholds, each tester's read when first asked for.
 func newThresholds(state *change.State) *thresholds {
 	return &thresholds{state: state, of: map[hierarchy.NodeID]controls{}}
 }

@@ -1,0 +1,5 @@
+read { "0": { "total": 25600, "idle": 25000, "softirq": 100 }, "1": { "total": 25600, "idle": 25000, "softirq": 100 }, "2": { "total": 25600, "idle": 25000, "softirq": 100 }, "3": { "total": 25600, "idle": 25000, "softirq": 100 } }
+read nothing { } { }, a line cut short { "1": { "total": 36, "idle": 9, "softirq": 7 } }
+busiest { "core": 0, "busy": 97, "softirq": 96 }
+first null, no time null, a core since { "core": 1, "busy": 50, "softirq": 10 }
+as busy { "core": 0, "busy": 80, "softirq": 0 }, idle { "core": 0, "busy": 0, "softirq": 0 }

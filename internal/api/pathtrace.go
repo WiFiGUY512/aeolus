@@ -114,9 +114,9 @@ func readSwitches(ctx context.Context, addrs []string, user, password string) []
 // internet is the AP's own check of the internet (0142), where it has one.
 // The manager keeps none of it.
 func (s *Server) clientPath(w http.ResponseWriter, r *http.Request, c call) error {
-	mac := strings.ToLower(r.PathValue("mac"))
-	if !macRE.MatchString(mac) {
-		return badRequest("a client is named by its MAC, such as aa:bb:cc:00:11:22")
+	mac, err := clientMAC(r)
+	if err != nil {
+		return err
 	}
 	cl, ok, err := s.conds.ClientOf(mac)
 	if err != nil {

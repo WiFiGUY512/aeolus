@@ -1,6 +1,6 @@
 # 0168. A client's way out, by what the switches say
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-15
 - Proposed by: Griff, who asked for "a traceroute that is build via ping scans, ARP, LLDP, device tables cam, mac whatever", to "start with homelab and tower switch". Written up by Claude
 - Refines: 0064, 0142, 0154

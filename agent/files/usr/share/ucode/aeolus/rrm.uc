@@ -8,6 +8,7 @@
 'use strict';
 
 import { sha256 } from 'digest';
+import { hexstr as frames_hexstr, unhex as frames_unhex, get16le, get32le } from 'aeolus.frames';
 
 // The element's OUI, from the locally assigned range, which no vendor's OUI
 // or CID is in, so it is never taken for another's.
@@ -82,22 +83,11 @@ function block_of(band, channel, width) {
 	return null;
 }
 
-function hexstr(s) {
-	let o = '';
-	for (let i = 0; i < length(s); i++)
-		o += sprintf('%02x', ord(s, i));
-	return o;
-}
-
-// unhex reads hex digits as bytes, or returns null.
-function unhex(h) {
-	if (type(h) != 'string' || length(h) % 2 || !match(h, /^[0-9a-fA-F]*$/))
-		return null;
-	let o = '';
-	for (let i = 0; i < length(h); i += 2)
-		o += chr(hex(substr(h, i, 2)));
-	return o;
-}
+// hexstr is a string's bytes in hex, and unhex reads hex digits as bytes, or
+// returns null: aeolus.frames's own. They are given out from here too, as
+// aeolus-rrm and aeolus-journey call them by this module's name; ucode
+// lets a module export only what it declares, so each is declared here.
+const hexstr = frames_hexstr, unhex = frames_unhex;
 
 // hmac is HMAC-SHA256 (RFC 2104) of msg under key, both byte strings, in
 // hex.
@@ -167,10 +157,6 @@ const BEACONS = [
 	[0x06, 0, 0, 0],
 ];
 
-function le32(s, i) {
-	return ord(s, i) | ord(s, i + 1) << 8 | ord(s, i + 2) << 16 | ord(s, i + 3) << 24;
-}
-
 // radiotap_flags reads the Flags field of the radiotap header a frame on a
 // monitor interface comes after, or null where the header has none or is
 // cut short. The header's fields come after its present words, in the
@@ -181,10 +167,10 @@ function le32(s, i) {
 function radiotap_flags(f) {
 	if (type(f) != 'string' || length(f) < 8)
 		return null;
-	let len = ord(f, 2) | ord(f, 3) << 8, present = le32(f, 4), at = 4;
+	let len = get16le(f, 2), present = get32le(f, 4), at = 4;
 	if (len < 8 || len > length(f))
 		return null;
-	while (le32(f, at) & 0x80000000) {
+	while (get32le(f, at) & 0x80000000) {
 		at += 4;
 		if (at + 4 > len)
 			return null;
@@ -311,6 +297,7 @@ function smooth(old, sample) {
 	return old == null ? sample : old * 0.75 + sample * 0.25;
 }
 
+// freq is a channel's frequency in MHz on a band, or 0 on a band it does not know.
 function freq(band, ch) {
 	if (band == '2g')
 		return ch == 14 ? 2484 : 2407 + 5 * ch;
@@ -319,6 +306,7 @@ function freq(band, ch) {
 	return band == '6g' ? 5950 + 5 * ch : 0;
 }
 
+// band_of is the band a frequency in MHz is on, or null.
 function band_of(f) {
 	if (f >= 2412 && f <= 2484)
 		return '2g';
@@ -1026,6 +1014,66 @@ function distress(before, after, other) {
 	return out;
 }
 
+// A channel kept for a client that keeps to it (0411): a device that
+// remembers the channel it was set up on and looks nowhere else, and joins
+// only an AP that serves its network there. The manager writes, in RRM's
+// section, the channel this AP keeps on a band, where a client's rule names
+// this AP (keep: '<band> <channel>'), and every such client with its
+// channel (keep_for: '<mac> <band> <channel>'). Kept channels are 2.4 GHz
+// ones alone, for now: the band is said, so more can come.
+const KEEP_BANDS = { '2g': [1, 14] };
+
+// keep_channel is a band and channel a keep may name: null for one it may not.
+function keep_channel(band, ch) {
+	let r = KEEP_BANDS[band];
+	return r && match(ch ?? '', /^[0-9]{1,3}$/) && +ch >= r[0] && +ch <= r[1] ? +ch : null;
+}
+
+// keeps reads the channels this AP keeps, as the manager writes them: by
+// band, the first said of each band. An entry not well said is none.
+function keeps(list) {
+	let out = {};
+	for (let e in (type(list) == 'array' ? list : list != null ? [list] : [])) {
+		let p = split(trim('' + e), /[ \t]+/);
+		let ch = length(p) == 2 ? keep_channel(p[0], p[1]) : null;
+		if (ch != null && out[p[0]] == null)
+			out[p[0]] = ch;
+	}
+	return out;
+}
+
+// keeps_for reads the clients that keep to a channel: MAC -> { band,
+// channel }. An entry not well said is none.
+function keeps_for(list) {
+	let out = {};
+	for (let e in (type(list) == 'array' ? list : list != null ? [list] : [])) {
+		let p = split(trim('' + e), /[ \t]+/);
+		let mac = lc(p[0] ?? '');
+		let ch = length(p) == 3 && match(mac, /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/) ? keep_channel(p[1], p[2]) : null;
+		if (ch != null)
+			out[mac] = { band: p[1], channel: ch };
+	}
+	return out;
+}
+
+// kept says what a keep asks of a radio on band, on channel now, with its
+// clients on (MAC -> anything): { to } where this AP keeps another channel
+// on that band, and the radio is to move there; { hold, why: 'here' } where
+// it is on the channel it keeps; { hold, why: 'client', mac } where a client
+// that keeps to its channel is on it, and it is not to move away while it
+// is; null where no keep touches it.
+function kept(band, channel, keep, keep_for, on) {
+	let k = keep?.[band];
+	if (k != null)
+		return k == channel ? { hold: true, why: 'here' } : { to: k };
+	for (let mac in sort(keys(on ?? {}))) {
+		let c = keep_for?.[mac];
+		if (c && c.band == band && c.channel == channel)
+			return { hold: true, why: 'client', mac: mac };
+	}
+	return null;
+}
+
 // Exported in one statement: this ucode version cannot parse a comment
 // that follows an exported function declaration.
 export {
@@ -1034,5 +1082,5 @@ export {
 	hexstr, unhex, hmac, same, advert, read_advert, BEACONS, radiotap_flags, beacon_advert, seal, open, fresh, choose, smooth, freq, band_of, visits,
 	printable, swept, around, weight, energy_of, floor_of, cost, blend, covers, span, too_near, nearest, best_of, pick, radar, blocks, reason, widen, first, window, in_window, switch_args, chan_switch, power_step,
 	CLIENT_POWER, LONELY_BY, SETTLED, HEARS_MAX, HELLO_MAX, fit, test_client, lonely, client_floor, distress,
-	LOAD_FRESH, load_said, load_heard
+	LOAD_FRESH, load_said, load_heard, KEEP_BANDS, keep_channel, keeps, keeps_for, kept
 };

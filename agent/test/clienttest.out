@@ -118,6 +118,7 @@ dhcp unanswered { "requests": 0, "offered": null, "server": null, "refused": fal
 dhcp nothing { "requests": 0, "offered": null, "server": null, "refused": false } { "what": "no answer to its DHCP requests in 20 s", "why": "no DHCP server gave it an address" }
 dhcp asked once { "what": "offered 10.0.0.9 by 10.0.0.1, and its request was not acknowledged in 20 s", "why": "a DHCP server offered 10.0.0.9 and never confirmed it" }
 network "192.168.20.0" "10.16.0.0" "10.20.30.40" "0.0.0.0" null
+nameservers [ "192.168.1.254", "10.1.0.2", "8.8.8.8", "8.8.4.4" ], none [ ] [ ] [ ]
 dns query 416501000001000000000000076578616d706c6503636f6d0000010001
 dns answer { "rcode": 0, "answers": 2, "address": "104.20.23.154" }
 dns no such name { "rcode": 3, "answers": 0, "address": null }

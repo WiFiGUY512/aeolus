@@ -486,3 +486,16 @@ printf('widen: the best of two %J\n', rrm.widen(blk(36, 30, []), [blk(36, 40, []
 printf('widen: none %J %J\n', rrm.widen(blk(36, 30, []), [], close, 20), rrm.widen(null, [blk(36, 10, [])], close, 20));
 printf('switch to 36/160 %s\n', rrm.chan_switch(rrm.switch_args('5g', 36, 160, 'HE80', 5)));
 printf('switch back to 36/80 %s\n', rrm.chan_switch(rrm.switch_args('5g', 36, 80, 'HE160', 5)));
+
+// A channel kept for a client that keeps to one (0411): this AP's, read
+// from RRM's section, the first of each band, 2.4 GHz alone; every such
+// client's; and what a keep asks of a radio: to move to the channel kept
+// here, to stay on it, or to stay where a client that keeps to its channel
+// is on it. A channel kept elsewhere, or a client on another channel, asks
+// nothing.
+printf('keeps: %J %J %J %J\n', rrm.keeps(['2g 1', '2g 6', '5g 36', '2g 15', 'nonsense']), rrm.keeps('2g 11'), rrm.keeps(null), rrm.keeps([' 2g  6 ']));
+printf('keeps_for: %J\n', rrm.keeps_for(['02:00:00:00:00:0d 2g 1', '02:00:00:00:00:0E 2g 6', '02:00:00:00:00:0f 5g 36', 'nope 2g 1', '02:00:00:00:00:10 2g']));
+let kf = rrm.keeps_for(['02:00:00:00:00:0d 2g 1', '02:00:00:00:00:0e 2g 6']);
+printf('kept: move here %J, stay %J, another band %J\n', rrm.kept('2g', 6, { '2g': 1 }, kf, null), rrm.kept('2g', 1, { '2g': 1 }, kf, null), rrm.kept('5g', 36, { '2g': 1 }, kf, null));
+printf('kept: a client on its channel %J, on another %J, none on %J\n', rrm.kept('2g', 1, {}, kf, { '02:00:00:00:00:0d': 1, '02:00:00:00:00:09': 1 }),
+	rrm.kept('2g', 11, {}, kf, { '02:00:00:00:00:0d': 1 }), rrm.kept('2g', 1, {}, kf, {}));

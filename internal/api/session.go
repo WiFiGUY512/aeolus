@@ -120,6 +120,7 @@ func mayBeforeChange(r *http.Request) bool {
 		(r.Method == http.MethodPost && r.URL.Path == "/v1/session/password")
 }
 
+// safeMethod says a method only reads: GET, HEAD or OPTIONS.
 func safeMethod(m string) bool {
 	return m == http.MethodGet || m == http.MethodHead || m == http.MethodOptions
 }

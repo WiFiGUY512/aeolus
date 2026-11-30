@@ -31,6 +31,7 @@ var (
 	ErrBadNote  = fmt.Errorf("an invite's note is at most %d characters, none of them control characters", NoteMax)
 )
 
+// validateInvite says whether a change of an invite (0336) is well formed.
 func validateInvite(op Op) error {
 	if op.TokenID == "" {
 		return ErrNoTokenID
@@ -100,6 +101,8 @@ func inviteSaid(iv access.Invite) map[string]any {
 	return out
 }
 
+// applyInvite makes a change of an invite (0336): one added, with the roles
+// it gives; one used; one revoked.
 func applyInvite(s *State, op Op) (Effect, error) {
 	a := s.Access
 	switch op.Kind {

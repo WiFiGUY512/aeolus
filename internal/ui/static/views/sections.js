@@ -5,15 +5,18 @@
 import { placeMap } from './placemap.js';
 import { h, link } from '../dom.js';
 import { get, schema } from '../api.js';
-import { bandName, ago, value, uplinkBrief, origin, templateSays } from '../format.js';
+import { bandName, ago, value, uplinkBrief, templateSays, scanWord } from '../format.js';
 import { pageBand } from '../layout.js';
 import { fieldPanels } from './fields.js';
 import { systemEditor, systemLines, systemNote } from './system.js';
 import { renameButton } from './rename.js';
 import { moveButton } from './move.js';
-import { healthBrief, bluetooth } from './health.js';
-import { followButton } from './follow.js';
+import { healthBrief } from './health.js';
+import { OTHER_RADIO_PATHS } from './otherradios.js';
 import { updatesPanel, managerPanel } from './updates.js';
+import { firmwarePanel, soakPanel, rolloutChip } from './firmware.js';
+import { backupsPanel } from './backups.js';
+import { certificatePanel } from './certificate.js';
 import { gone } from './onnow.js';
 import { pageSave } from './pagesave.js';
 import { POWER } from './neighbours.js';
@@ -57,11 +60,6 @@ function agentChip(a) {
 	return chip('behind', wants && `It should run ${short(wants.version)}.`);
 }
 
-// What airscan says its scan radio is doing (0126), in a word: listening
-// for clients a channel at a time, looking for networks, sweeping the
-// spectrum, or lent to a client test.
-const SCAN_STATE = { clients: 'listening', bss: 'looking', spectral: 'sweeping', lent: 'lent', idle: 'idle', 'waiting for scan radio': 'waiting' };
-
 // radioLine is what a radio sends at and hears under, under its channel,
 // both in dBm (Griff, 2026-10-25): "tx 20 · nf -90". Its power as it runs
 // it, and who set it, power control or its config; its noise floor, the
@@ -89,7 +87,8 @@ function radioLine(r, f, apc, noise) {
 // its scan radio, where it has one (0126), the radio of a band with another
 // that serves, which netifd gives no channel, as airscan owns it; and a
 // serving radio's clients, less those on its band since on another AP
-// (0185), taken from the first radio of its band.
+// (0185), taken from the first radio of its band. An AP not heard from now
+// has none that anyone knows of (0392): stale says so.
 export function radiosOf(cfg) {
 	const report = cfg?.condition?.state?.report;
 	const radios = report?.radios || [];
@@ -97,8 +96,9 @@ export function radiosOf(cfg) {
 		? radios.find((r) => !r.channel && radios.some((o) => o !== r && o.band === r.band && o.channel)) : null;
 	const serving = radios.filter((r) => r !== scanning);
 	const left = gone(cfg?.condition);
-	const clientsOf = (r) => Math.max(0, (r.clients ?? 0) - (serving.find((o) => o.band === r.band) === r ? left[r.band] || 0 : 0));
-	return { radios, scanning, serving, clientsOf };
+	const stale = !!cfg?.condition?.stale;
+	const clientsOf = (r) => (stale ? 0 : Math.max(0, (r.clients ?? 0) - (serving.find((o) => o.band === r.band) === r ? left[r.band] || 0 : 0)));
+	return { radios, scanning, serving, clientsOf, stale };
 }
 
 // upFor writes how long an AP has been up, from its report's seconds: 2 d
@@ -109,6 +109,8 @@ export function upFor(s) {
 		: s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} m` : `${Math.max(1, Math.round(s / 60))} min`;
 }
 
+// channelsSection is a folder's APs, a line each: its radio on the page's
+// band, its clients, and Rename and Move where the caller may.
 export function channelsSection(ctx, rows, status, canEdit, noise, fleet, here) {
 	if (!rows.length) return h('div', { class: 'banner info' }, 'No APs here yet.');
 	// One band's radios, the page's (0284); the clients of all, a total.
@@ -133,6 +135,9 @@ export function channelsSection(ctx, rows, status, canEdit, noise, fleet, here) 
 		const state = st && h('span', { class: 'chip ' + st.chip, title: st.detail }, st.label);
 		// Not where its state already speaks of its agent: said once.
 		const agent = cfg && !/^Agent /.test(st?.label || '') && agentChip(cfg.agent);
+		// How it stands in its folders' firmware rollout (0367), where that
+		// is not simply that it runs the release.
+		const fw = cfg && rolloutChip(cfg.firmware);
 		// How it is doing, by its latest report (0119); its Health tab has the rest.
 		const brief = healthBrief(rep?.report?.health);
 		const health = brief && h('a', { class: 'chip ' + brief.grade, href: `#/aps/${encodeURIComponent(ap.id)}/health`, title: 'By its latest report. Open its health and history' }, brief.text);
@@ -147,7 +152,7 @@ export function channelsSection(ctx, rows, status, canEdit, noise, fleet, here) 
 		];
 		// Its scan radio said in a column of its own (Griff, 2026-10-15:
 		// "broken up into 2.4 5 6 and scanning radio columns").
-		const { scanning, serving, clientsOf } = radiosOf(cfg);
+		const { scanning, serving, clientsOf, stale } = radiosOf(cfg);
 		// A radio: the channel it is on and its width, under its band's
 		// column.
 		const radio = (r) => {
@@ -156,7 +161,7 @@ export function channelsSection(ctx, rows, status, canEdit, noise, fleet, here) 
 			const n = clientsOf(r);
 			// It leads to the AP's radios, where what the chip says on
 			// hover is said in full, for whoever has no pointer.
-			const says = `${bandName(r.band)}: ${r.channel ? `channel ${r.channel}` : 'starting'}${r.width ? `, ${r.width} MHz` : ''}, ${n} client${n === 1 ? '' : 's'}. Aeolus sets its channel: ${set ? value(path, set.value) : 'not set'}.`;
+			const says = `${bandName(r.band)}: ${r.channel ? `channel ${r.channel}` : 'starting'}${r.width ? `, ${r.width} MHz` : ''}${stale ? ', as it last said' : `, ${n} client${n === 1 ? '' : 's'}`}. Aeolus sets its channel: ${set ? value(path, set.value) : 'not set'}.`;
 			return h('a', { class: 'chip idle radio', href: `#/aps/${encodeURIComponent(ap.id)}/radios`, title: says, 'aria-label': says },
 				h('span', { class: 'mono' }, r.channel ? `ch${r.channel}${r.width ? `/${r.width}MHz` : ''}` : 'starting'));
 		};
@@ -174,7 +179,7 @@ export function channelsSection(ctx, rows, status, canEdit, noise, fleet, here) 
 		const sr = rep?.report?.scan_radio;
 		const scan = sr && h('a', { class: `chip radio ${sr.networks ? 'idle' : 'warn'}`, href: `#/aps/${encodeURIComponent(ap.id)}/radios`,
 			title: `Its scan radio${scanning ? ` (${scanning.radio}, ${bandName(scanning.band)})` : ''}: ${sr.state || 'unknown'}; it heard ${sr.networks ?? 0} networks in its last look${sr.heals ? `; its driver bound again ${sr.heals} time${sr.heals === 1 ? '' : 's'}` : ''}` },
-			SCAN_STATE[sr.state] || sr.state || 'scanning', h('span', { class: 'mono' }, ` ${sr.networks ?? 0}`));
+			scanWord(sr.state), h('span', { class: 'mono' }, ` ${sr.networks ?? 0}`));
 		const a = known.get(ap.id);
 		const sub = where(a);
 		// The version it runs and the one it was given (0042), and the
@@ -183,12 +188,12 @@ export function channelsSection(ctx, rows, status, canEdit, noise, fleet, here) 
 			a.template && h('div', { class: 'sub' }, a.template.follows ? a.template.name : templateSays(a.template)));
 		return h('tr', null,
 			h('td', null, link(`/aps/${encodeURIComponent(ap.id)}`, ap.name), sub && h('div', { class: 'sub' }, sub)),
-			h('td', null, state, agent && ' ', agent),
+			h('td', null, state, agent && ' ', agent, fw && ' ', fw),
 			h('td', { class: 'nowrap' }, health || h('span', { class: 'sub' }, '—')),
 			h('td', { class: 'nowrap' }, uplink || h('span', { class: 'sub' }, '—')),
 			band(shown),
 			h('td', { class: 'nowrap' }, scan || h('span', { class: 'sub' }, '—')),
-			h('td', null, radios.length ? String(serving.reduce((n, r) => n + clientsOf(r), 0) + (scanning?.clients || 0)) : '—'),
+			h('td', stale ? { title: 'It is not heard from now: who is on it is not known.' } : null, radios.length && !stale ? String(serving.reduce((n, r) => n + clientsOf(r), 0) + (scanning?.clients || 0)) : '—'),
 			version || h('td', null, '—'),
 			h('td', { class: 'sub nowrap' }, rep?.at ? ago(rep.at) : '—'),
 			canEdit && h('td', { class: 'rowacts' }, acts(ap)));
@@ -196,61 +201,19 @@ export function channelsSection(ctx, rows, status, canEdit, noise, fleet, here) 
 	return h('section', { class: 'panel' },
 		h('h2', null, 'APs'),
 		h('div', { class: 'widetable' }, h('table', { class: 'list' },
-			h('tr', null, ['AP', 'State', 'Health', 'Uplink', bandName(shown), 'Scanning radio', 'Clients', 'Running / its version', 'Reported'].map((c) => h('th', null, c)),
+			h('tr', null, ['AP', 'State', 'Health', 'Uplink', bandName(shown), 'Scan radio', 'Clients', 'Running / its version', 'Reported'].map((c) => h('th', null, c)),
 				canEdit && h('th', null, h('span', { class: 'sr' }, 'Rename or move'))),
 			lines)),
 		box);
 }
 
-// The AP's Bluetooth radio, lent to Home Assistant (0156).
-const BLE = 'system.ble_proxy';
-
-// bluetoothPanel is that setting's own panel on the System tab, there
-// whether or not it is set: its slider, a draft of the page's one save
-// (0202); where it comes from; and on an AP that has it on, how the lending
-// does by its latest report, and what Home Assistant is given to find it.
-// live is { report, address } on an AP's page, and nothing on a folder's.
-function bluetoothPanel(ctx, here, page, edit, live, save) {
-	const r = page.fields?.[BLE];
-	const on = r?.value === true;
-	const box = h('div', { class: 'edit flush' });
-	const sw = h('input', { type: 'checkbox', class: 'switch', role: 'switch', 'aria-label': 'Bluetooth for Home Assistant', disabled: !save });
-	sw.checked = on;
-	if (save) {
-		const part = {
-			changes: () => (sw.checked !== on ? { [BLE]: sw.checked } : {}),
-			dirty: () => sw.checked !== on,
-			undo: () => { sw.checked = on; },
-			take: (values) => { if (BLE in values) sw.checked = values[BLE] === true; },
-		};
-		sw.addEventListener('change', () => save.changed(part, { [BLE]: sw.checked }));
-		save.register(part);
-	}
-	const now = live && on ? bluetooth(live.report?.ble) : null;
-	return h('section', { class: 'panel' },
-		h('h2', null, 'Bluetooth', h('span', { class: 'note' }, 'for Home Assistant')),
-		h('div', { class: 'row' },
-			h('div', { class: 'label' }, 'Lent'),
-			h('div', { class: 'value' }, sw),
-			r && origin('locations', here, r, (id) => ctx.name('locations', id)),
-			edit && r?.origin === 'self' && followButton(ctx, 'locations', here, edit.nodeName, edit.parentName, [BLE], box, undefined, undefined, save)),
-		live && on && h('div', { class: 'row' },
-			h('div', { class: 'label' }, 'Now'),
-			h('div', { class: 'value' + (now && now[2] === 'warn' ? ' warn' : '') },
-				!now ? 'not reported yet' : now[0] === '—' ? now[1] : `${now[0]} ${now[1]}`)),
-		live && on && live.address && h('div', { class: 'row' },
-			h('div', { class: 'label' }, 'ESPHome'),
-			h('div', { class: 'value mono' }, `${live.address}:${live.report?.ble?.port || 6053}`)),
-		box);
-}
-
 // systemSection shows the system settings that reach the node, and for
 // someone who may change it, an editor for them (0052). The tab has one save
-// (0202): the map's place, Bluetooth, the editor's fields, each value
-// changed in its row (0286) and each Follow above are drafts, saved as one
-// change. Bluetooth and the place are in the
-// editor too: what was set last, in either, is what is saved, and shows in
-// both. live is what an AP's page knows of the AP now: { report, address }.
+// (0202): the map's place, the editor's fields, each value changed in its
+// row (0286) and each Follow above are drafts, saved as one change. The
+// place is in the editor too: what was set last, in either, is what is
+// saved, and shows in both. What is set of the radios beside the Wi-Fi's,
+// Bluetooth, Zigbee and Thread, is under Radios (0386), and not here. live is what an AP's page knows of the AP now: { report, address }.
 // shared, where given, is the page's save, which the System settings share
 // with what else the page sets (0284): its bar is the page's to draw.
 export async function systemSection(ctx, here, page, edit, live, shared) {
@@ -258,14 +221,22 @@ export async function systemSection(ctx, here, page, edit, live, shared) {
 	const updates = here === ctx.trees.locations.root ? updatesPanel(ctx, ctx.update) : null;
 	// And its own health, for the same admins (0219).
 	const health = here === ctx.trees.locations.root && ctx.update ? await managerPanel() : null;
+	// The firmware images it keeps for its APs (0361).
+	const images = here === ctx.trees.locations.root ? await firmwarePanel() : null;
+	// And how the APs have held up on what they run (0396).
+	const soak = here === ctx.trees.locations.root ? soakPanel() : null;
+	// And its backups of itself (0374).
+	const backups = here === ctx.trees.locations.root && ctx.update ? await backupsPanel() : null;
+	// And its certificate, which it renews (0375).
+	const certificate = here === ctx.trees.locations.root && ctx.update ? await certificatePanel() : null;
 	// Maintenance (0218) is set here too, beside where alerts are sent.
-	const sys = only(page.fields, (p) => (p.startsWith('system.') || p.startsWith('notify.') || p.startsWith('maintenance.')) && p !== BLE);
+	const sys = only(page.fields, (p) => (p.startsWith('system.') || p.startsWith('notify.') || p.startsWith('maintenance.') || p.startsWith('health.')) && !OTHER_RADIO_PATHS.has(p));
 	const panels = (save, d) => (Object.keys(sys).length
 		? fieldPanels(ctx, 'locations', here, sys, edit && d ? { ...edit, schema: d } : edit, save)
 		: h('div', { class: 'banner info' }, 'No system settings here.'));
 	// Where it is, and all below it, on the map (0169), after the settings
 	// (0284).
-	if (!edit) return [updates, health, bluetoothPanel(ctx, here, page, edit, live), panels(), placeMap(ctx, here, page, null)];
+	if (!edit) return [updates, health, backups, certificate, images, soak, panels(), placeMap(ctx, here, page, null)];
 	const d = await schema();
 	const isAP = page.node.kind === 'ap';
 	const says = {
@@ -277,16 +248,19 @@ export async function systemSection(ctx, here, page, edit, live, shared) {
 		notes: (values) => [systemNote(Object.keys(values))],
 	};
 	let save = shared;
-	if (save) save.also((p) => p.startsWith('system.') || p.startsWith('notify.') || p.startsWith('maintenance.'), says);
+	if (save) save.also((p) => p.startsWith('system.') || p.startsWith('notify.') || p.startsWith('maintenance.') || p.startsWith('health.'), says);
 	else save = pageSave(ctx, 'locations', here, says);
 	const box = h('div', { class: 'edit flush' });
 	return [
 		updates,
 		health,
+		backups,
+		certificate,
+		images,
+		soak,
 		h('div', { class: 'below' },
 			h('button', { type: 'button', class: 'button', title: 'Every system setting, set here or not, in one form', onclick: () => box.firstChild || systemEditor(ctx, d, here, page.node.name, page.fields, box, { save }) }, 'More settings…')),
 		box,
-		bluetoothPanel(ctx, here, page, edit, live, save),
 		panels(save, d),
 		placeMap(ctx, here, page, edit, save),
 		!shared && save.bar,

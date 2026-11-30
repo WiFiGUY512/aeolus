@@ -27,6 +27,7 @@
 
 import { text } from 'aeolus.uciexport';
 import { segment_mac } from 'aeolus.probe';
+import { way_of } from 'aeolus.portauth';   // sign-in on a port (0383)
 
 // MD5 is from ucode's digest module, which the agent needs too. Loaded this
 // way, the renderer still loads without it, and keep_clientid does nothing.
@@ -36,13 +37,62 @@ try {
 } catch (e) {
 }
 
-const PACKAGES = ['wireless', 'network', 'system', 'aeolus', 'usteer', 'snmpd', 'firewall', 'dhcp'];
+const PACKAGES = ['wireless', 'network', 'system', 'aeolus', 'usteer', 'snmpd', 'firewall', 'dhcp', 'iot-radio'];
+
+// What Aeolus sets of an AP's Thread and Zigbee radio (0384): each a setting
+// of system.iot_radio, the option of the radio's own config it is written
+// to, and what it is while unset. One more is a line here, one in the
+// schema and one in the manager's check.
+const IOT_RADIO = [
+	['thread', 'thread', true],
+	['thread_rest', 'thread_rest', false],
+	['zigbee', 'zigbee', true],
+	['zigbee_tcp', 'zigbee_tcp', false],
+];
+// The most addresses its two doors are open to, as the schema has it.
+const IOT_ALLOWED = 16;
+// The interface a border router's backbone is, where it is on a VLAN of
+// its own (0387).
+const IOT_BACKBONE = 'aeolus_thread';
 
 // OpenWrt's default time servers, which are on the internet (0069).
 const POOL = /\.openwrt\.pool\.ntp\.org$/;
 
 // The MSS clamp's nftables file, which fw4 loads (0054).
 const CLAMP = '/etc/aeolus/clamp.nft';
+// What the clients of a network may reach, as nftables has it (0370): its
+// file, which fw4 loads too, and the table it makes.
+const REACH = '/etc/aeolus/reach.nft';
+const REACH_TABLE = 'aeolus_reach';
+// How fast a network's clients go and what class their traffic rides
+// (0373), as nftables has it: its file, which fw4 loads too, and the table
+// it makes.
+const TRAFFIC = '/etc/aeolus/traffic.nft';
+const TRAFFIC_TABLE = 'aeolus_traffic';
+// A network's traffic class as the DSCP its packets are given, both ways:
+// what the Wi-Fi's own four queues go by on the way to a client, and what
+// the wire sees on the way from one.
+const TRAFFIC_CLASS = { background: 'cs1', 'best-effort': 'cs0', voice: 'ef' };
+// The slowest rate a radio speaks (0373), in Mbit/s, as OpenWrt's cell
+// density has it: 6 is its own, with 802.11b off.
+const CELL_DENSITY = { '6': '0', '12': '2', '24': '3' };
+
+// A network's guest portal (0371): the file of nftables' that sends the
+// clients it has not let on to it, and the table it makes; the line that
+// lets them in to it, which the firewall puts in its own input chain; the
+// port the portal listens on; the address clients know it by, one of those
+// kept for documents, which no one has; and the MAC its answers leave for,
+// one kept for documents too, which the bridge's rules put the client's in
+// place of.
+const PORTAL = '/etc/aeolus/portal.nft';
+const PORTAL_IN = '/etc/aeolus/portal-in.nft';
+const PORTAL_TABLE = 'aeolus_portal';
+const PORTAL_PORT = 8880;
+const PORTAL_ADDRESS = '192.0.2.1';
+const PORTAL_AWAY = '00:00:5e:00:53:01';
+const PORTAL_MOST = 60;       // portals an AP has at most: each has four addresses of 169.254.77.0/24
+const PORTAL_SESSION = 1440;  // minutes a client is let on for, unless set: a day
+const PORTAL_KINDS = { click: true, voucher: true };   // voucher: a code a person made is typed (0372)
 
 const ENCRYPTION = {
 	'open': 'none', 'owe': 'owe', 'wpa2-psk': 'psk2', 'wpa3-sae': 'sae', 'wpa2-wpa3': 'sae-mixed',
@@ -83,10 +133,12 @@ const REQUIRE = { n: 'n', ac: 'ac', ax: 'ax' };
 // The 802.11ax guard intervals iw takes, by nanoseconds (0089).
 const HE_GI = { '800': '0.8', '1600': '1.6', '3200': '3.2' };
 
+// clone is a copy of a value that shares nothing with it.
 function clone(v) {
 	return json(sprintf('%J', v));
 }
 
+// owned says a section is one of Aeolus's, by its name.
 function owned(name) {
 	return substr(name ?? '', 0, 7) == 'aeolus_';
 }
@@ -96,6 +148,7 @@ function iface_name(network, radio) {
 	return 'aeolus_' + replace(network, '-', '_') + '_' + radio;
 }
 
+// interface_name is the name of a network's interface in UCI.
 function interface_name(network) {
 	return 'aeolus_' + replace(network, '-', '_');
 }
@@ -112,6 +165,10 @@ function steered(net) {
 		suggest: !!(s.suggest ?? net.band_steering), hold: !!s.hold_back, sticky: !!s.sticky, community: !!s.community, keep: !!s.keep_6g, weak: s.sticky_signal ?? -80,
 		margin: s.sticky_margin ?? 5, floor: s.sticky_floor ?? -65, hold_down: s.sticky_hold_down ?? 10,
 		scan: !!s.sticky_scan,
+		// Keep on 6 GHz's own lines (0421), each as unset where it is not set.
+		keep_from: s.keep_6g_from, keep_under: s.keep_6g_under,
+		// Balance (0381): a full radio asks clients to a less full AP.
+		balance: !!s.balance, balance_clients: s.balance_clients ?? 30, balance_by: s.balance_by ?? 5,
 	};
 }
 
@@ -119,7 +176,7 @@ function steered(net) {
 // to a place named by its neighbour report, which is 802.11k's (0050).
 function asks(net) {
 	let s = steered(net);
-	return s.suggest || s.sticky;
+	return s.suggest || s.sticky || s.balance;
 }
 
 // net_hash names a network's own bridge and veth pairs (0061): FNV-1a of the
@@ -131,6 +188,93 @@ function net_hash(id) {
 	return sprintf('%08x', h);
 }
 
+// reach_tag is what names a network in the AP's firewall (0370): five
+// digits of its hash, which its Wi-Fi interfaces' names carry.
+function reach_tag(id) {
+	return substr(net_hash(id), 0, 5);
+}
+
+// reach_ifname is the name of a network's Wi-Fi interface on a radio, where
+// what its clients may reach is held (0370): one the firewall knows it by,
+// which OpenWrt's own name, by the order interfaces came up in, is not. It
+// is short enough for the names of a key's VLAN interfaces on it, which
+// hostapd makes by adding to it (0082).
+function reach_ifname(id, radio) {
+	return 'aw' + reach_tag(id) + 'r' + replace(radio, /^[^0-9]*/, '');
+}
+
+// A portal's way to the AP is a veth pair (0371): portal_end is the end in
+// the network's bridge, portal_own the AP's own end, where the portal
+// listens. PORTAL_END is the bridge end's name, for it to leave a bridge it
+// is no longer wanted in.
+const PORTAL_END = /^ape[0-9a-f]{5}$/;
+
+// portal_end is the name of the end of a network's portal pair that is in
+// the network's bridge (0371), from the network's ID.
+function portal_end(id) {
+	return 'ape' + reach_tag(id);
+}
+
+// portal_own is the name of the AP's own end of a network's portal pair
+// (0371), where the portal listens, from the network's ID.
+function portal_own(id) {
+	return 'apo' + reach_tag(id);
+}
+
+// portal_mac is the MAC of one end of a portal's veth pair: one the AP
+// makes up, from the network's hash and the last of its own MAC, so the
+// bridge's rules can name it and no two APs' are the same on a network.
+function portal_mac(ap, id, own) {
+	let h = net_hash(id), m = match(ap ?? '', /^ap-[0-9a-f]{6}([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/);
+	return sprintf('%s:%s:%s:%s:%s:%s', own ? '0a' : '0e', substr(h, 0, 2), substr(h, 2, 2), m?.[1] ?? '00', m?.[2] ?? '00', m?.[3] ?? '00');
+}
+
+// portal_kind is the portal a network has (0371): click, voucher (0372),
+// or null for none.
+function portal_kind(net) {
+	return PORTAL_KINDS[net?.portal ?? ''] ? net.portal : null;
+}
+
+// shaped is what a network's traffic is held to (0373): the most each
+// client sends and is sent, and all of them together on this AP, in
+// kbit/s, and the class it rides. null where it is held to nothing.
+function shaped(net) {
+	let l = net?.rate_limit ?? {};
+	let out = {};
+	for (let k in ['down_kbps', 'up_kbps', 'total_down_kbps', 'total_up_kbps'])
+		if (type(l[k]) == 'int' && l[k] > 0)
+			out[replace(k, '_kbps', '')] = l[k];
+	if (TRAFFIC_CLASS[net?.traffic_class ?? ''])
+		out.class = net.traffic_class;
+	return length(out) ? out : null;
+}
+
+// The addresses that are local, wherever a site is: private, shared,
+// link-local, loopback, multicast and what is kept back. A client that
+// reaches the internet alone reaches none of them.
+const REACH_LOCAL4 = '0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/3';
+const REACH_LOCAL6 = 'fc00::/7, fe80::/10, ff00::/8';
+
+// reach_rule is one thing a network's clients reach besides (0370), as an
+// nftables rule: an address or a subnet, and where it says, one port of
+// TCP or UDP. null for what is not written so.
+function reach_rule(also) {
+	let m = match(also ?? '', /^(([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3}))(\/([0-9]{1,2}))?(:(tcp|udp)\/([0-9]{1,5}))?$/);
+	if (!m)
+		return null;
+	// What nftables would refuse, and the whole file with it: an octet
+	// over 255, a prefix that is none or over 32, a port there is none of.
+	for (let i = 2; i <= 5; i++)
+		if (+m[i] > 255)
+			return null;
+	if (m[6] && (+m[7] < 1 || +m[7] > 32))
+		return null;
+	if (m[8] && (+m[10] < 1 || +m[10] > 65535))
+		return null;
+	let to = m[1] + (m[6] || '');
+	return m[8] ? sprintf('ip daddr %s %s dport %s accept', to, m[9], m[10]) : sprintf('ip daddr %s accept', to);
+}
+
 // 802.11r's key holders (0224). Each BSS of a network with 802.11r is one,
 // named by a NAS-Identifier of its own: its AP, its radio and its network's
 // hash. hostapd reads the others on the network from a file the agent keeps
@@ -138,6 +282,7 @@ function net_hash(id) {
 // hostapd runs as the network user, which /etc/aeolus is closed to.
 const FT_DIR = '/etc/aeolus-ft';
 
+// ft_nasid is the NAS identifier of a network on a radio of an AP, for 802.11r.
 function ft_nasid(ap, radio, id) {
 	return `${ap ?? 'ap'}/${radio}/${net_hash(id)}`;
 }
@@ -146,12 +291,14 @@ function ft_nasid(ap, radio, id) {
 // bridge (0061): av, p or f for the slot, and the network's hash.
 const VLAN_END = /^av[pf][0-9a-f]{8}$/;
 
+// of_type is a package's sections of a type, in the order they stand.
 function of_type(pkg, typ) {
 	let out = filter(values(pkg), s => s['.type'] == typ);
 	sort(out, (a, b) => a['.index'] - b['.index']);
 	return out;
 }
 
+// list is a value as a list: none for null, itself where it is one, else it alone.
 function list(v) {
 	return v == null ? [] : (type(v) == 'array' ? v : [v]);
 }
@@ -185,6 +332,7 @@ function live(intent, now) {
 	return out ?? intent;
 }
 
+// put writes a named section with its options: in its place where it was there, else last.
 function put(pkg, name, typ, opts) {
 	let index = pkg[name]?.['.index'];
 	if (index == null) {
@@ -250,16 +398,21 @@ const BLOCKS5 = {
 
 // BLOCKS6 are the 6 GHz channels joined at each width, 1–233, as
 // internal/radio has them (0087): a 40 MHz block every 8, 80 every 16, 160
-// every 32, and two families of 320 that overlap by 160.
+// every 32, and at 320 the four OpenWrt makes (0415): its hostapd centres a
+// 320 MHz radio by its primary alone, so 1–61, 65–125, 129–189 and 161–221,
+// a channel in the last two being the first one's.
 const BLOCKS6 = (() => {
-	let b = { '40': [], '80': [], '160': [], '320': [] };
+	let b = { '40': [], '80': [], '160': [], '320': [[1, 61], [65, 125], [129, 189], [161, 221]] };
 	for (let w in [[40, 8, 229], [80, 16, 221], [160, 32, 221]])
 		for (let lo = 1; lo + w[1] - 4 <= w[2]; lo += w[1])
 			push(b['' + w[0]], [lo, lo + w[1] - 4]);
-	for (let lo in [1, 33, 65, 97, 129, 161])
-		push(b['320'], [lo, lo + 60]);
 	return b;
 })();
+
+// PRIMARIES6 are the 6 GHz blocks whose primary is not their second channel,
+// by lowest and highest, as internal/radio's primaries6g (0415): 161–221's
+// second, 165, OpenWrt centres in 129–189, so its primary is 197.
+const PRIMARIES6 = { '161-221': 197 };
 
 // CHANNELS5 are 5 GHz's 20 MHz channels, 36–177, the upper ones too (0232).
 const CHANNELS5 = [36, 40, 44, 48, 52, 56, 60, 64, 100, 104, 108, 112, 116, 120, 124, 128, 132, 136, 140, 144, 149, 153, 157, 161, 165, 169, 173, 177];
@@ -326,15 +479,16 @@ function usable2g(set, width, spread) {
 }
 
 // block_primary is a block's primary channel (0243): its lowest on 5 GHz,
-// its second on 6 GHz.
+// its second on 6 GHz, but where PRIMARIES6 says otherwise (0415).
 function block_primary(band, b) {
-	return band == '6g' ? b[0] + 4 : b[0];
+	return band == '6g' ? (PRIMARIES6[b[0] + '-' + b[1]] ?? b[0] + 4) : b[0];
 }
 
 // primary is the 20 MHz channel a radio on channel, at width, beacons on
 // (0243), as internal/radio's Primary has it: on 5 GHz at 40 MHz or more,
 // its block's lowest; on 6 GHz, its block's second, at 80 and 160 MHz a
-// preferred scanning channel. Elsewhere, and at 20 MHz, the channel.
+// preferred scanning channel, and at 320 in 193–221, 197 (0415). Elsewhere,
+// and at 20 MHz, the channel.
 function primary(band, channel, width) {
 	let blocks = band == '5g' ? BLOCKS5['' + width] : band == '6g' ? BLOCKS6['' + width] : null;
 	if (!blocks || width <= 20)
@@ -495,16 +649,21 @@ function edges(band, channel, width) {
 // at start, and radio resource management moves within them. Where that
 // would leave none, the list is as it was. On the Living Room C-360, 6 GHz
 // on 5/160 (5945-6105), 130 MHz over 5 GHz 157/40, cut 5 GHz to MCS 0.
+//
+// Each of its 6 GHz radios that is not reserved, where it has more than
+// one, as the manager's check has it: an Arista C-460 has two, and the
+// second was left with the channels nearest 5 GHz, which the check refused
+// (2026-11-15).
 function apart6(w, intent) {
-	let apart = intent.rrm?.apart ?? 250, s5 = null, s6 = null;
+	let apart = intent.rrm?.apart ?? 250, s5 = null, sixes = [];
 	for (let s in of_type(w, 'wifi-device'))
 		if (!reserved(s)) {
 			if (s.band == '5g')
 				s5 ??= s;
 			else if (s.band == '6g')
-				s6 ??= s;
+				push(sixes, s);
 		}
-	if (!apart || !s5 || !s6 || (s6.channel ?? 'auto') != 'auto' || !length(s6.channels ?? []))
+	if (!apart || !s5)
 		return;
 	let width = s => int(match(s.htmode ?? '', /([0-9]+)$/)?.[1] ?? 20);
 	let five = (s5.channel ?? 'auto') == 'auto' ? s5.channels ?? [] : [s5.channel], top = null;
@@ -515,11 +674,17 @@ function apart6(w, intent) {
 	}
 	if (top == null)
 		return;
-	let kept = filter(s6.channels, c => edges('6g', int(c), width(s6))[0] >= top + apart);
-	if (length(kept))
-		s6.channels = kept;
+	for (let s6 in sixes) {
+		if ((s6.channel ?? 'auto') != 'auto' || !length(s6.channels ?? []))
+			continue;
+		let kept = filter(s6.channels, c => edges('6g', int(c), width(s6))[0] >= top + apart);
+		if (length(kept))
+			s6.channels = kept;
+	}
 }
 
+// radios sets each of the AP's radios as the config says: its country, its
+// channel and the rest. A reserved one is left alone.
 function radios(w, a, intent, facts, keep) {
 	let country = intent.system?.country;
 	let was_off = a.aeolus_radios_off?.radio ?? [];
@@ -561,6 +726,11 @@ function radios(w, a, intent, facts, keep) {
 			else
 				delete s.require_mode;
 		}
+		// The slowest rate the radio speaks (0373): OpenWrt's cell density,
+		// which leaves the rates under it out of what the radio offers
+		// and sends its beacons at the slowest left.
+		if (set.min_rate != null && CELL_DENSITY['' + set.min_rate] != null)
+			s.cell_density = CELL_DENSITY['' + set.min_rate];
 		// The short guard interval for 802.11n and 802.11ac (0089), on
 		// unless set off.
 		if (set.short_gi != null)
@@ -780,6 +950,7 @@ function ensure_vlan(n, bridge, uplink, vlan, keep) {
 	return n[name];
 }
 
+// iface_options are a Wi-Fi interface's options for a network on a radio: its SSID, its security and the rest.
 function iface_options(net, radio, band, network, btm, id, ap) {
 	let o = {
 		device: radio, mode: 'ap', network: network, ssid: net.ssid,
@@ -832,7 +1003,10 @@ function iface_options(net, radio, band, network, btm, id, ap) {
 	o.rnr = '1';
 	if (net.hidden)
 		o.hidden = '1';
-	if (net.isolation)
+	// Two clients on one radio talk inside the Wi-Fi driver, where the
+	// bridge's firewall sees nothing: so a network whose clients reach the
+	// internet alone (0370) has hostapd keep them apart there too.
+	if (net.isolation || net.reach == 'internet')
 		o.isolate = '1';
 	// The most clients on each of the network's Wi-Fi interfaces, one a
 	// band, and the beacons between DTIMs (0097). Unset, OpenWrt's own.
@@ -884,6 +1058,27 @@ function iface_options(net, radio, band, network, btm, id, ap) {
 	let td = net.transition_disable ? TRANSITION_DISABLE[net.security] : null;
 	if (td)
 		o.hostapd_bss_options = [...(o.hostapd_bss_options ?? []), `transition_disable=${td}`];
+	// A second RADIUS server (0376), which hostapd turns to when the first
+	// does not answer. It stays on it until that one fails, unless
+	// retry_primary says after how many seconds it tries the first again:
+	// by the clock, whether the first answers or not.
+	// OpenWrt's own options give every server of a network one port and one
+	// secret, so the second is written as hostapd's own lines, after the
+	// first: each with its port and its secret, the first's unless set.
+	let second = ENTERPRISE[net.security] || net.radius?.mac_auth ? net.radius?.backup : null;
+	if (second?.auth_server && net.radius.auth_server) {
+		let r = net.radius, more = [
+			`auth_server_addr=${second.auth_server}`,
+			`auth_server_port=${second.auth_port ?? r.auth_port ?? 1812}`,
+			`auth_server_shared_secret=${second.auth_secret ?? r.auth_secret}`,
+		];
+		if (r.acct_server && second.acct_server)
+			push(more, `acct_server_addr=${second.acct_server}`, `acct_server_port=${second.acct_port ?? r.acct_port ?? 1813}`,
+				`acct_server_shared_secret=${second.acct_secret ?? second.auth_secret ?? r.acct_secret ?? r.auth_secret}`);
+		if (r.retry_primary)
+			push(more, `radius_retry_primary_interval=${r.retry_primary}`);
+		o.hostapd_bss_options = [...(o.hostapd_bss_options ?? []), ...more];
+	}
 	// Steering asks through 802.11k and 802.11v (0050, 0138).
 	if (net.roaming?.rrm || asks(net))
 		o.ieee80211k = '1';
@@ -988,7 +1183,7 @@ function tunnel(cfg, where, standby, t, conc, facts, errors, keep, bridged) {
 		// Ports on the tunnel stay; ports() sets those it is told about
 		// (0058). The bridge takes the AP's MAC for the segment, so what
 		// answers the prober's DHCP and probes from it stays at the AP (0060).
-		let members = filter(list(n[name + '_br']?.ports), e => e != name);
+		let members = filter(list(n[name + '_br']?.ports), e => e != name && !match(e, PORTAL_END));
 		put(n, name + '_br', 'device', {
 			type: 'bridge', name: bridge, bridge_empty: 1, ports: [name, ...members],
 			macaddr: segment_mac(facts.ap, 'vni', t.vni) || null,
@@ -1120,12 +1315,13 @@ function bridged(cfg, intent, facts, errors, keep) {
 // leave_uplink takes the VLAN ends of veth pairs Aeolus made out of every
 // bridge and its VLANs; those still wanted join again (0061).
 function leave_uplink(n) {
+	let ours = e => match(e, VLAN_END) || match(e, PORTAL_END);
 	for (let d in of_type(n, 'device'))
-		if (d.type == 'bridge' && length(filter(list(d.ports), e => match(e, VLAN_END))))
-			d.ports = filter(list(d.ports), e => !match(e, VLAN_END));
+		if (d.type == 'bridge' && length(filter(list(d.ports), ours)))
+			d.ports = filter(list(d.ports), e => !ours(e));
 	for (let v in of_type(n, 'bridge-vlan'))
-		if (length(filter(list(v.ports), e => match(split(e, ':')[0], VLAN_END))))
-			v.ports = filter(list(v.ports), e => !match(split(e, ':')[0], VLAN_END));
+		if (length(filter(list(v.ports), e => ours(split(e, ':')[0]))))
+			v.ports = filter(list(v.ports), e => !ours(split(e, ':')[0]));
 }
 
 // ap_mac is the MAC an AP enrolled with, as its ID has it: ap-a0046082275e,
@@ -1152,6 +1348,47 @@ function join_uplink(n, bridge, end, vlan, mac) {
 		up.macaddr = mac;
 	if (v && index(list(v.ports), end + ':u*') < 0)
 		v.ports = [...list(v.ports), end + ':u*'];
+}
+
+// portal_wire renders a portal network's way to the AP (0371). The AP is a
+// bridge, and has no address on a guest's network: so a veth pair, one end
+// in the network's bridge, untagged in its VLAN where it is on one, the
+// other the AP's own, with an address no one else has. What a client that
+// is not let on sends to a web server, the bridge's rules send to that end
+// (portal(), below), and the AP's own stack answers it as the portal. Its
+// answer leaves by a route of its own, through a gateway there is none of,
+// whose MAC the bridge's rules put the client's in place of: the AP asks
+// no one who the client is, which a client need not answer an AP not on
+// its subnet. The portal's own settings go to the agent's portal, in the
+// aeolus package. nth is the portal's place among the AP's, which its
+// addresses and its routing table come from.
+function portal_wire(cfg, id, net, kind, path, vlan, bridge, ifnames, facts, keep, nth) {
+	let n = cfg.network, tag = reach_tag(id), sect = 'aeolus_pt' + tag;
+	let end = portal_end(id), own = portal_own(id), mac = portal_mac(facts.ap, id, true);
+	let address = `169.254.77.${4 * nth + 1}`, away = `169.254.77.${4 * nth + 2}`, table = 7700 + nth;
+	put(n, sect + '_v', 'device', { type: 'veth', name: end, peer_name: own, macaddr: portal_mac(facts.ap, id, false), peer_macaddr: mac });
+	put(n, sect, 'interface', { proto: 'static', device: own, ipaddr: address, netmask: '255.255.255.252' });
+	put(n, sect + '_n', 'neighbor', { interface: sect, ipaddr: away, mac: PORTAL_AWAY });
+	put(n, sect + '_r', 'rule', { src: address + '/32', lookup: table });
+	put(n, sect + '_o', 'route', { interface: sect, target: '0.0.0.0/0', gateway: away, table: table });
+	for (let x in ['_v', '', '_n', '_r', '_o'])
+		keep[sect + x] = true;
+	// Its end joins the network's bridge: the uplink's, in the network's
+	// VLAN, or the network's own, a tunnel's or one with a fallback.
+	if (vlan != null)
+		join_uplink(n, bridge, end, vlan, ap_mac(facts.ap));
+	else
+		for (let d in of_type(n, 'device'))
+			if (d.type == 'bridge' && d.name == path && index(list(d.ports), end) < 0)
+				d.ports = [...list(d.ports), end];
+	put(cfg.aeolus, sect, 'portal', {
+		network: id, tag: tag, kind: kind, ifname: ifnames, end: end, own: own, mac: mac,
+		address: address, port: PORTAL_PORT, known_as: PORTAL_ADDRESS, away: PORTAL_AWAY,
+		session: net.portal_session ?? PORTAL_SESSION,
+		title: net.portal_title, text: net.portal_text != null ? replace(net.portal_text, /\r?\n/g, '\\n') : null,
+		garden: filter(net.portal_garden ?? [], a => !!reach_rule(a)),
+	});
+	keep[sect] = true;
 }
 
 // switching renders a network with a fallback (0061): a bridge of its own,
@@ -1257,9 +1494,14 @@ function replace_own(w, id, net, on, replaced) {
 	}
 }
 
+// networks writes each network the config has on this AP: its interfaces
+// on the radios, and its transport to the uplink.
 function networks(cfg, intent, facts, errors, keep, replaced) {
 	let w = cfg.wireless, n = cfg.network;
 	let bridge = null, looked = false;
+	// Whether a network here holds what its clients reach (0370), and how
+	// many have a portal (0371).
+	let reaches = false, portals = 0, shapes = false;
 	let uplink = () => {
 		if (!looked)
 			bridge = uplink_bridge(n, facts.uplinks, errors);
@@ -1307,6 +1549,51 @@ function networks(cfg, intent, facts, errors, keep, replaced) {
 			push(errors, `network.${id}: band steering and BSS transition need 802.11v, which this AP's hostapd lacks (install wpad-mbedtls)`);
 			btm = false;
 		}
+		// What its clients may reach is held by nftables on the bridge
+		// (0370), which takes kmod-nft-bridge: without it nothing would
+		// hold them, so the network is refused, not offered open.
+		if (net.reach == 'internet' && !facts.nft_bridge)
+			push(errors, `network.${id}: its clients are to reach the internet alone, which takes kmod-nft-bridge, not installed on this AP`);
+		for (let a in net.reach_also ?? [])
+			if (!reach_rule(a))
+				push(errors, `network.${id}: reach_also has ${a}, which is no address, subnet or address:tcp/port`);
+		// Its limits and its class (0373) are the bridge's nftables as
+		// well: without it they would hold nothing, and the network is
+		// refused, so that no one takes a limit for held that is not.
+		let held = shaped(net);
+		if (held && !facts.nft_bridge) {
+			push(errors, `network.${id}: its rate limits and traffic class take kmod-nft-bridge, not installed on this AP`);
+			held = null;
+		}
+		// A portal (0371) is the bridge's nftables too, a veth pair, and
+		// the agent's portal, which listens with ucode's socket module.
+		// Without one of them no one could be let on, or everyone would
+		// be: the network is refused, not offered open.
+		let captive = portal_kind(net);
+		if (captive) {
+			let lacks = [];
+			if (!facts.nft_bridge)
+				push(lacks, 'kmod-nft-bridge');
+			if (!facts.veth)
+				push(lacks, 'kmod-veth');
+			if (!facts.prober)
+				push(lacks, 'ucode-mod-socket');
+			if (length(lacks)) {
+				push(errors, `network.${id}: its portal takes ${join(', ', lacks)}, not installed on this AP`);
+				captive = null;
+			}
+			else if (portals >= PORTAL_MOST) {
+				push(errors, `network.${id}: an AP has ${PORTAL_MOST} portals at most`);
+				captive = null;
+			}
+			else if (length(net.keys?.vlans ?? []) || length(net.radius?.vlans ?? [])) {
+				push(errors, `network.${id}: a portal is for a network whose clients are all on its own segment; this one puts some in VLANs of their own`);
+				captive = null;
+			}
+			for (let a in net.portal_garden ?? [])
+				if (!reach_rule(a))
+					push(errors, `network.${id}: portal_garden has ${a}, which is no address, subnet or address:tcp/port`);
+		}
 		// Named on 6 GHz, a network 6 GHz does not take is refused; left to
 		// every band, it is not offered there (0086).
 		if (!SIX_GHZ[net.security] && index(net.bands ?? [], '6g') >= 0)
@@ -1321,6 +1608,32 @@ function networks(cfg, intent, facts, errors, keep, replaced) {
 				continue;
 			let name = iface_name(id, d['.name']);
 			let o = iface_options(net, d['.name'], d.band, iface, btm, id, facts.ap);
+			// A network whose clients reach the internet alone (0370):
+			// its interfaces are named for the firewall to know them by,
+			// and say what they reach besides.
+			// A portal's network has those names too (0371): its rules
+			// know its interfaces by them.
+			if (captive) {
+				o.ifname = reach_ifname(id, d['.name']);
+				o.aeolus_portal = captive;
+			}
+			// And one whose traffic is held (0373), which says to what.
+			if (held) {
+				o.ifname = reach_ifname(id, d['.name']);
+				for (let k in ['down', 'up', 'total_down', 'total_up', 'class'])
+					if (held[k] != null)
+						o['aeolus_' + (k == 'class' ? 'class' : 'rate_' + k)] = held[k];
+				shapes = true;
+			}
+			if (net.reach == 'internet' && facts.nft_bridge) {
+				o.ifname = reach_ifname(id, d['.name']);
+				o.aeolus_reach = 'internet';
+				// What nftables would refuse is refused above, and left out.
+				let also = filter(net.reach_also ?? [], a => !!reach_rule(a));
+				if (length(also))
+					o.aeolus_reach_also = also;
+				reaches = true;
+			}
 			// A test network's SSIDs carry when they go off (0179): the agent
 			// turns them off by itself then, the manager reached or not.
 			if (net.test === true)
@@ -1336,6 +1649,13 @@ function networks(cfg, intent, facts, errors, keep, replaced) {
 		// over again, where it says to (0137).
 		if (net.replace_own === true)
 			replace_own(w, id, net, on, replaced);
+		// Its portal's way to the AP (0371), where it is on a radio here.
+		if (captive && path != null && length(on)) {
+			let alone = !net.transport?.fallback?.type && net.transport?.primary?.type == 'vlan';
+			portal_wire(cfg, id, net, captive, path, alone ? net.transport.primary.vlan : null, bridge,
+				map(on, r => reach_ifname(id, r)), facts, keep, portals);
+			portals++;
+		}
 		// A key's VLAN is an AP/VLAN interface hostapd makes for its clients.
 		// On a radio whose driver makes none (ath11k), hostapd fails every
 		// network on the radio, and the apply is reverted (0082): refused here
@@ -1365,6 +1685,27 @@ function networks(cfg, intent, facts, errors, keep, replaced) {
 				put(w, wv, 'wifi-vlan', { iface: names, name: `${o[0]}${v}`, vid: '' + v, network: [vi] });
 				keep[vi] = keep[wv] = true;
 			}
+	}
+	// What the clients of such a network may reach (0370) is the agent's
+	// own file, which it loads itself as it writes it; the firewall loads
+	// it too, at each start and reload of its own, where there is one.
+	if (reaches && cfg.firewall) {
+		put(cfg.firewall, 'aeolus_reach', 'include', { type: 'nftables', path: REACH, position: 'ruleset-append' });
+		keep.aeolus_reach = true;
+	}
+	// So are the limits and classes (0373).
+	if (shapes && cfg.firewall) {
+		put(cfg.firewall, 'aeolus_traffic', 'include', { type: 'nftables', path: TRAFFIC, position: 'ruleset-append' });
+		keep.aeolus_traffic = true;
+	}
+	// A portal's rules (0371) are the agent's files too. The firewall loads
+	// them at each start of its own, and lets the clients sent to the
+	// portal in to it, from its own input chain: what it does not let in,
+	// it refuses, and that is everything else from them.
+	if (portals && cfg.firewall) {
+		put(cfg.firewall, 'aeolus_portal', 'include', { type: 'nftables', path: PORTAL, position: 'ruleset-append' });
+		put(cfg.firewall, 'aeolus_portal_in', 'include', { type: 'nftables', path: PORTAL_IN, position: 'chain-prepend', chain: 'input' });
+		keep.aeolus_portal = keep.aeolus_portal_in = true;
 	}
 }
 
@@ -1429,8 +1770,10 @@ function hold_bridges(n, keep) {
 
 // ports applies the intent's Ethernet port settings (0053): a port's VLANs,
 // as its entries in the bridge's bridge-vlan sections, and whether it is on.
-// Only ports in the uplink's bridge count; the uplink itself is the AP's
-// management and is left alone. Each VLAN a port uses is tagged on the
+// Only ports in the uplink's bridge count, and the AP's spare ports (0382),
+// which its board has as LAN ports and its config has on nothing: a mode
+// brings one into that bridge. The uplink itself is the AP's management
+// and is left alone. Each VLAN a port uses is tagged on the
 // uplink as well. A port in tunnel mode carries VNIs over tunnels instead,
 // and leaves the uplink's bridge; set back to access or trunk, it returns
 // (0058). LACP is not applied yet; the manager holds it.
@@ -1443,8 +1786,11 @@ function ports(cfg, intent, facts, errors, keep) {
 	let bridge = length(keys(want)) ? uplink_bridge(n, facts.uplinks, errors) : null;
 	let up = filter(of_type(n, 'device'), d => d.name == bridge)[0];
 	// A port is on this AP if it is in the uplink's bridge, or on a tunnel's
-	// bridge or an 802.1Q device Aeolus made (0058).
-	let on_ap = p => index(list(up?.ports), p) >= 0 ||
+	// bridge or an 802.1Q device Aeolus made (0058), or one of its spare
+	// ports, as the agent says them (0382).
+	// The ports with sign-in, as the daemon's section lists them (0383).
+	let signing = [];
+	let on_ap = p => index(list(up?.ports), p) >= 0 || index(list(facts.spare), p) >= 0 ||
 		length(filter(of_type(n, 'device'), d => owned(d['.name']) &&
 			(index(list(d.ports), p) >= 0 || (d.type == '8021q' && d.ifname == p)))) > 0;
 	for (let p in (bridge ? sort(keys(want)) : [])) {
@@ -1483,10 +1829,49 @@ function ports(cfg, intent, facts, errors, keep) {
 				let was = n[own];
 				let off = set.enabled != null ? !set.enabled : was?.enabled == '0';
 				let speed = set.speed != null ? (fixed ? set.speed : null) : was?.speed;
-				if (off || speed != null)
-					put(n, own, 'device', { name: p, enabled: off ? 0 : null, speed: speed, duplex: speed != null ? 1 : null });
+				if (off || speed != null || was?.auth == '1')
+					put(n, own, 'device', { name: p, enabled: off ? 0 : null, speed: speed, duplex: speed != null ? 1 : null, auth: was?.auth == '1' ? 1 : null });
 				else
 					delete n[own];
+			}
+		}
+		// Sign-in (0383): netifd's auth on the port's device, which withholds
+		// the port's VLANs until a device has signed in; aeolus-wired has
+		// hostapd ask it to, and tells netifd when it has. On the port's own
+		// section where the AP has one, else on Aeolus's. Taken off again
+		// where the setting is: a port is never left shut by one that is
+		// gone. Only a port in the uplink's bridge can be held so, and only
+		// by an AP whose hostapd and netifd can, with a server to ask.
+		{
+			let own = 'aeolus_port_' + replace(p, /[^a-z0-9_]/g, '_');
+			let d = filter(of_type(n, 'device'), x => x.name == p && x.type == null && x['.name'] != own)[0];
+			let way = way_of(set.sign_in), r = intent.wired?.radius;
+			if (set.sign_in != null && !way)
+				push(errors, `ports.${p}.sign_in: ${set.sign_in} is no way of sign-in this agent knows`);
+			else if (way && !(set.mode in ['native', 'access', 'trunk']))
+				push(errors, `ports.${p}.sign_in: sign-in needs the port in the AP's network: its mode native, access or trunk`);
+			else if (way && facts.port_auth === false)
+				push(errors, `ports.${p}.sign_in: this AP's hostapd or netifd cannot hold a port for sign-in (OpenWrt 25.12 or later)`);
+			else if (way && (!r?.auth_server || !r?.auth_secret))
+				push(errors, `ports.${p}.sign_in: no RADIUS server is set for the ports (wired.radius.auth_server and auth_secret)`);
+			let on = way && !length(filter(errors, e => index(e, `ports.${p}.sign_in:`) == 0));
+			if (on) {
+				push(signing, `${p} ${way}`);
+				if (d)
+					d.auth = '1';
+				else if (n[own])
+					n[own].auth = '1';
+				else
+					put(n, own, 'device', { name: p, auth: 1 });
+			}
+			else {
+				if (d)
+					delete d.auth;
+				if (n[own]) {
+					delete n[own].auth;
+					if (n[own].enabled == null && n[own].speed == null)
+						delete n[own];
+				}
 			}
 		}
 		if (set.mode == 'tunnel') {
@@ -1531,6 +1916,15 @@ function ports(cfg, intent, facts, errors, keep) {
 			v.ports = [...list(v.ports), p + ':t'];
 		}
 	}
+	// The daemon's section (0383): the ports with sign-in, and the server
+	// they sign in against. With none, there is none.
+	if (length(signing)) {
+		let r = intent.wired.radius;
+		put(cfg.aeolus, 'aeolus_wired', 'wired', { port: signing, auth_server: r.auth_server, auth_port: r.auth_port ?? 1812, auth_secret: r.auth_secret, nas_id: r.nas_id });
+		keep['aeolus_wired'] = true;
+	}
+	else
+		delete cfg.aeolus?.aeolus_wired;
 	// What Aeolus added that a port is still on stays, and so does a port
 	// Aeolus turned off.
 	for (let v in of_type(n, 'bridge-vlan'))
@@ -1649,8 +2043,8 @@ function probes(cfg, intent, facts, keep) {
 		if (!match(b['.name'], /^aeolus_[0-9]+_br$/))
 			continue;
 		for (let e in list(b.ports)) {
-			if (owned(e))
-				continue;   // the tunnel itself
+			if (owned(e) || match(e, PORTAL_END))
+				continue;   // the tunnel itself, or a portal's end (0371)
 			let p = vlans[e] ?? e;
 			guards[p] ??= [];
 			if (index(guards[p], e) < 0)
@@ -1692,6 +2086,9 @@ function downs(cfg, intent, keep) {
 	}
 }
 
+// watches names, for the prober, each VLAN to watch on the uplink: those
+// the networks' transports name, those of the ports set to carry VLANs, and
+// those the tunnels ride, where the uplink's bridge carries it there.
 function watches(cfg, intent, facts, keep) {
 	let n = cfg.network, a = cfg.aeolus;
 	let up = filter(of_type(n, 'device'), d => d.type == 'bridge' && facts.uplink && index(list(d.ports), facts.uplink) >= 0)[0];
@@ -1720,6 +2117,10 @@ function watches(cfg, intent, facts, keep) {
 		if (m)
 			need[m[1]] = true;
 	}
+	// And the one a border router's backbone is on (0387).
+	let on = split(n[IOT_BACKBONE]?.device ?? '', '.');
+	if (length(on) > 1)
+		need[on[length(on) - 1]] = true;
 	for (let vlan in sort(keys(need), (x, y) => +x - +y)) {
 		let entry = null;
 		for (let v in of_type(n, 'bridge-vlan'))
@@ -1777,6 +2178,50 @@ function stp(n, intent, facts, errors, needs) {
 	up.hello_time ??= '2';
 }
 
+// kept_here is the channel this AP keeps on each band for a client that
+// keeps to one (0411), where its keep names this AP (the manager marks
+// here in it): '<band> <channel>', the first rule by MAC of each band.
+// kept_for is every client that keeps to a channel: '<mac> <band>
+// <channel>'. Kept channels are 2.4 GHz ones alone, for now.
+const KEEP_BANDS = { '2g': [1, 14] };
+
+function kept_channel(band, ch) {
+	let r = KEEP_BANDS[band];
+	return r && type(ch) in ['int', 'double'] && ch == int(ch) && ch >= r[0] && ch <= r[1] ? int(ch) : null;
+}
+
+function kept_here(intent) {
+	let out = [], seen = {};
+	for (let mac in sort(keys(intent.homes ?? {}))) {
+		let h = intent.homes[mac];
+		if (!match(mac, /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/) || type(h?.keep) != 'object' || h.keep.here !== true)
+			continue;
+		for (let band in sort(keys(KEEP_BANDS))) {
+			let ch = kept_channel(band, h.keep[band]);
+			if (ch != null && !seen[band]) {
+				seen[band] = true;
+				push(out, band + ' ' + ch);
+			}
+		}
+	}
+	return out;
+}
+
+function kept_for(intent) {
+	let out = [];
+	for (let mac in sort(keys(intent.homes ?? {}))) {
+		let h = intent.homes[mac];
+		if (!match(mac, /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/) || type(h?.keep) != 'object')
+			continue;
+		for (let band in sort(keys(KEEP_BANDS))) {
+			let ch = kept_channel(band, h.keep[band]);
+			if (ch != null)
+				push(out, mac + ' ' + band + ' ' + ch);
+		}
+	}
+	return out;
+}
+
 // rrm turns radio resource management on (0073): the agent's daemon then
 // advertises this AP in its beacons, keeps neighbours with the others, and
 // moves its radios as the policy says, defaults written out. Off, there is
@@ -1810,6 +2255,8 @@ function rrm(a, w, intent, facts, keep) {
 		// strongly a lonely client should hear the AP; and how long a step
 		// back holds.
 		apc_clients: p ? p.clients ?? 'ask' : null, apc_client_floor: p ? p.client_floor ?? -80 : null, apc_hold: p ? p.hold ?? 24 : null,
+		// The channels kept for clients that keep to one (0411).
+		keep: length(kept_here(intent)) ? kept_here(intent) : null, keep_for: length(kept_for(intent)) ? kept_for(intent) : null,
 	});
 	keep['aeolus_rrm'] = true;
 }
@@ -1921,6 +2368,107 @@ function way_out(a, intent, keep) {
 	keep['aeolus_path'] = true;
 }
 
+// address_like says whether v is written as an address or a block of them,
+// IPv4 or IPv6: hex digits, dots, colons and a slash, and nothing else. By
+// its bytes, not by a pattern: one anchored at a line's ends lets a second
+// line through on a newer ucode.
+function address_like(v) {
+	if (type(v) != 'string' || !length(v) || length(v) > 64)
+		return false;
+	for (let i = 0; i < length(v); i++) {
+		let c = ord(v, i);
+		if (!(c >= 48 && c <= 58) && !(c >= 65 && c <= 70) && !(c >= 97 && c <= 102) && c != 46 && c != 47)
+			return false;
+	}
+	return true;
+}
+
+// device_like says the same of a network device's name.
+function device_like(v) {
+	if (type(v) != 'string' || !length(v) || length(v) > 15)
+		return false;
+	for (let i = 0; i < length(v); i++) {
+		let c = ord(v, i);
+		if (!(c >= 48 && c <= 57) && !(c >= 65 && c <= 90) && !(c >= 97 && c <= 122) && c != 45 && c != 46 && c != 95)
+			return false;
+	}
+	return true;
+}
+
+// iot_backbone gives the border router of an AP's Thread and Zigbee radio a
+// backbone on a VLAN of the uplink (0387), where the config names one and
+// the AP has the radio, and returns its device; null where there is nothing
+// to make. A border router announces itself on its backbone, and what
+// reaches its Thread devices, as a home hub, has to be on that network: its
+// announcements do not cross a router. So where the hub is on another VLAN
+// than the AP is managed on, the AP has an interface there for it.
+//
+// IPv6 alone, by the network's own router advertisements: Thread is IPv6.
+// An IPv4 address there would have the AP answer whatever is on that VLAN,
+// the manager and the hub among it, from an address that is not its
+// management's. It takes no default route and no DNS servers from that
+// network either: the AP's own way out stays its management's.
+//
+// The interface is in no firewall zone of Aeolus's: the radio's firmware
+// makes the zone for whatever device its backbone names. Where the VLAN is
+// the one the AP is managed on, the management interface is the backbone
+// already, and nothing is made.
+function iot_backbone(cfg, intent, facts, errors, keep) {
+	let vlan = intent.system?.iot_radio?.backbone_vlan;
+	if (cfg['iot-radio']?.main?.['.type'] != 'iot-radio' || type(vlan) != 'int')
+		return null;
+	let n = cfg.network, why = [];
+	if (managed_on(n, vlan, facts))
+		return null;
+	let bridge = uplink_bridge(n, facts.uplinks, why);
+	if (!bridge) {
+		push(errors, `system.iot_radio.backbone_vlan: ${why[0]}`);
+		return null;
+	}
+	let device = `${bridge}.${vlan}`;
+	ensure_vlan(n, bridge, facts.uplinks, vlan, keep);
+	put(n, IOT_BACKBONE, 'interface', { proto: 'dhcpv6', device: device, reqaddress: 'try', reqprefix: 'no', defaultroute: 0, peerdns: 0 });
+	keep[IOT_BACKBONE] = true;
+	return device;
+}
+
+// iot_radio sets an AP's Thread and Zigbee radio as the config says (0384),
+// where the AP has one: its firmware's own config, iot-radio, has a main
+// section. An AP without is left alone, and nothing is said: the setting is
+// one for a folder of APs of every kind.
+//
+// Aeolus owns what it sets there, as it does SNMP's: whether Thread and
+// Zigbee run, whether each is lent to a home hub, by a door of its own that
+// asks no password, and the addresses those doors are open to. What is
+// unset is as the firmware has it from new: both run, both doors shut. So
+// a door someone opened by hand on the AP is shut again unless the config
+// opens it.
+//
+// The border router's backbone, the device it announces itself on and
+// routes Thread to, is the management interface's: Aeolus moves that at
+// adoption (0152), and the firmware's own guess, the bridge, has no address
+// from then on. Or backbone, the device iot_backbone made on the VLAN the
+// config names (0387).
+//
+// The rest is the firmware's: whether the radio is on at all, its Bluetooth,
+// the doors' ports.
+function iot_radio(cfg, intent, facts, backbone) {
+	let main = cfg['iot-radio']?.main;
+	if (main?.['.type'] != 'iot-radio')
+		return;
+	let want = intent.system?.iot_radio ?? {};
+	for (let sw in IOT_RADIO)
+		main[sw[1]] = (type(want[sw[0]]) == 'bool' ? want[sw[0]] : sw[2]) ? '1' : '0';
+	let allowed = slice(filter(want.allowed ?? [], address_like), 0, IOT_ALLOWED);
+	if (length(allowed))
+		main.allowed = allowed;
+	else
+		delete main.allowed;
+	backbone ??= cfg.network?.[facts.management]?.device;
+	if (device_like(backbone))
+		main.backbone = backbone;
+}
+
 // host_port splits "host", "host:port", "[v6]" or "[v6]:port".
 function host_port(s) {
 	let m = match(s, /^\[([^\]]+)\](:([0-9]+))?$/);
@@ -1930,6 +2478,8 @@ function host_port(s) {
 	return m ? [m[1], m[2]] : [s, null];
 }
 
+// system sets the AP's own settings as the config says: its hostname, its
+// time zone, where its log goes and its time servers.
 function system(pkg, intent, facts) {
 	let want = intent.system ?? {};
 	let s = of_type(pkg, 'system')[0];
@@ -2052,6 +2602,11 @@ function homes(intent) {
 	for (let mac in sort(keys(intent.homes ?? {}))) {
 		let h = intent.homes[mac];
 		let aps = type(h?.aps) == 'array' ? h.aps : [];
+		// Left alone (0353): that alone, whatever else its rule says.
+		if (match(mac, /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/) && h?.alone === true) {
+			push(out, mac + ' alone');
+			continue;
+		}
 		if (!match(mac, /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/) || (!length(aps) && h?.nearest !== true))
 			continue;
 		let e = [mac];
@@ -2074,11 +2629,12 @@ function homes(intent) {
 // (0138): each of the three ways lists the networks it is on for, sticky
 // the signal under which a client is weak, and sticky_with the rest of
 // sticky's settings for each (0289); community the networks whose APs
-// share what their clients can use (0299); and keep_6g those whose 6 GHz
-// clients are kept there (0300). With none on, there is no
-// section, and the daemon stays idle.
+// share what their clients can use (0299); keep_6g those whose 6 GHz
+// clients are kept there (0300), and keep_6g_with the lines of each that has
+// its own (0421): from, as under where it is not set, and under, -72 where it
+// is not. With none on, there is no section, and the daemon stays idle.
 function steer(a, intent, keep) {
-	let suggest = [], hold = [], sticky = [], sticky_with = [], community = [], keep6 = [], scan = [];
+	let suggest = [], hold = [], sticky = [], sticky_with = [], community = [], keep6 = [], keep6_with = [], scan = [], balance = [];
 	for (let id in sort(keys(intent.network ?? {}))) {
 		let net = intent.network[id], s = steered(net);
 		if (net.enabled === false)
@@ -2089,8 +2645,15 @@ function steer(a, intent, keep) {
 			push(hold, id);
 		if (s.community)
 			push(community, id);
-		if (s.keep)
+		if (s.keep) {
 			push(keep6, id);
+			if (s.keep_from != null || s.keep_under != null) {
+				let under = s.keep_under ?? -72;
+				push(keep6_with, `${id} from=${s.keep_from ?? under} under=${under}`);
+			}
+		}
+		if (s.balance)
+			push(balance, `${id} clients=${s.balance_clients} by=${s.balance_by}`);
 		if (s.sticky) {
 			push(sticky, `${id}=${s.weak}`);
 			push(sticky_with, `${id} margin=${s.margin} floor=${s.floor} hold_down=${s.hold_down}`);
@@ -2102,7 +2665,7 @@ function steer(a, intent, keep) {
 	// Taken away here, where nothing is on, and not left to what is kept
 	// by name: a network called steer keeps a section of that name
 	// elsewhere.
-	if (!length(suggest) && !length(hold) && !length(sticky) && !length(community) && !length(keep6)) {
+	if (!length(suggest) && !length(hold) && !length(sticky) && !length(community) && !length(keep6) && !length(balance)) {
 		delete a.aeolus_steer;
 		return;
 	}
@@ -2111,6 +2674,8 @@ function steer(a, intent, keep) {
 		suggest: length(suggest) ? suggest : null, hold_back: length(hold) ? hold : null, sticky: length(sticky) ? sticky : null,
 		sticky_with: length(sticky_with) ? sticky_with : null, sticky_scan: length(scan) ? scan : null,
 		community: length(community) ? community : null, keep_6g: length(keep6) ? keep6 : null,
+		keep_6g_with: length(keep6_with) ? keep6_with : null,
+		balance: length(balance) ? balance : null,
 		home: length(home) ? home : null,
 	});
 	keep['aeolus_steer'] = true;
@@ -2156,11 +2721,287 @@ function snmp(cfg, intent, facts, errors) {
 	cfg.snmpd = pkg;
 }
 
+// reach makes the nftables file of what each network's clients may reach
+// from the rendered Wi-Fi config (0370), as clamp makes the clamp's: the
+// interfaces named for it, each network's together. Of what such a client
+// sends, none goes to another of the network's Wi-Fi interfaces on this AP,
+// whatever it is, nor to the AP itself; it finds its gateway (ARP, neighbour
+// discovery), asks for an address (DHCP), a name (DNS) and the time (NTP),
+// wherever those are served; it reaches what the network says it reaches
+// besides; and nothing else at an address that is local. The rest, the
+// internet, passes. It replaces the whole table each time it is loaded.
+// With no such network, the table is empty.
+function reach(wireless) {
+	let nets = {}, order = [];
+	for (let s in of_type(wireless ?? {}, 'wifi-iface')) {
+		let tag = match(s.ifname ?? '', /^aw([0-9a-f]{5})r[0-9]+$/)?.[1];
+		if (!tag || s.aeolus_reach != 'internet')
+			continue;
+		if (!nets[tag]) {
+			nets[tag] = { also: [] };
+			push(order, tag);
+		}
+		for (let a in (type(s.aeolus_reach_also) == 'array' ? s.aeolus_reach_also : (s.aeolus_reach_also ? [s.aeolus_reach_also] : []))) {
+			let r = reach_rule(a);
+			if (r && index(nets[tag].also, r) < 0)
+				push(nets[tag].also, r);
+		}
+	}
+	let chains = [], forward = [], input = [];
+	for (let tag in sort(order)) {
+		let ifs = `"aw${tag}r*"`;
+		push(chains,
+			`\tchain from_${tag} {`,
+			`\t\toifname ${ifs} drop`,
+			'\t\tether type arp accept',
+			'\t\tudp sport 68 udp dport 67 accept',
+			'\t\tudp sport 546 udp dport 547 accept',
+			'\t\tmeta l4proto { tcp, udp } th dport 53 accept',
+			'\t\tudp dport 123 accept',
+			'\t\ticmpv6 type { nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert, mld-listener-report, mld2-listener-report } accept',
+			...map(nets[tag].also, r => '\t\t' + r),
+			'\t\tip daddr @local4 drop',
+			'\t\tip6 daddr @local6 drop',
+			'\t}');
+		push(forward, `\t\tiifname ${ifs} jump from_${tag}`);
+		push(input, `\t\tiifname ${ifs} ether type { ip, ip6 } drop`);
+	}
+	if (!length(order))
+		return join('\n', [
+			'# Made by the Aeolus agent from its networks (0370); fw4 loads it.',
+			`table bridge ${REACH_TABLE}`,
+			`delete table bridge ${REACH_TABLE}`,
+			'',
+		]);
+	return join('\n', [
+		'# Made by the Aeolus agent from its networks (0370); fw4 loads it.',
+		`table bridge ${REACH_TABLE}`,
+		`delete table bridge ${REACH_TABLE}`,
+		`table bridge ${REACH_TABLE} {`,
+		'\tset local4 {',
+		'\t\ttype ipv4_addr',
+		'\t\tflags interval',
+		`\t\telements = { ${REACH_LOCAL4} }`,
+		'\t}',
+		'\tset local6 {',
+		'\t\ttype ipv6_addr',
+		'\t\tflags interval',
+		`\t\telements = { ${REACH_LOCAL6} }`,
+		'\t}',
+		...chains,
+		'\tchain forward {',
+		'\t\ttype filter hook forward priority filter; policy accept;',
+		...forward,
+		'\t}',
+		'\tchain input {',
+		'\t\ttype filter hook input priority filter; policy accept;',
+		...input,
+		'\t}',
+		'}',
+		'',
+	]);
+}
+
 // clamp makes the MSS clamp's nftables file from the rendered network
 // config (0054): on each tunnel's bridge whose MTU is below 1500, TCP's MSS
 // is held to the MTU less 40 for IPv4 and less 60 for IPv6. It replaces the
 // whole table each time fw4 loads it. With no such tunnel, the table is
 // empty.
+// traffic is how fast each network's clients go and what class their
+// traffic rides, as nftables has it (0373), made from the rendered Wi-Fi as
+// reach's file is: a table of the bridge family. For each network held to
+// something, of what its Wi-Fi interfaces carry:
+//   - its class is written on every packet, both ways, as a DSCP: to a
+//     client, that is which of the Wi-Fi's four queues it waits in; from
+//     one, it is what the wire is told;
+//   - what one client sends over its limit is dropped, and what is sent to
+//     it over its limit is: each client by its MAC, with a second's worth
+//     at the limit let through in a burst, so a page still starts at once;
+//   - and the same for all the network's clients on this AP together.
+// A limit drops; it does not queue. TCP slows to it within a second or
+// two, and what does not slow, loses what is over.
+function traffic(wireless) {
+	let nets = {}, order = [];
+	for (let s in of_type(wireless ?? {}, 'wifi-iface')) {
+		let tag = match(s.ifname ?? '', /^aw([0-9a-f]{5})r[0-9]+$/)?.[1];
+		if (!tag || nets[tag])
+			continue;
+		let h = {};
+		for (let k in ['down', 'up', 'total_down', 'total_up'])
+			if (match(s['aeolus_rate_' + k] ?? '', /^[1-9][0-9]{0,7}$/))
+				h[k] = +s['aeolus_rate_' + k];
+		if (TRAFFIC_CLASS[s.aeolus_class ?? ''])
+			h.class = TRAFFIC_CLASS[s.aeolus_class];
+		if (!length(h))
+			continue;
+		nets[tag] = h;
+		push(order, tag);
+	}
+	if (!length(order))
+		return `table bridge ${TRAFFIC_TABLE}\ndelete table bridge ${TRAFFIC_TABLE}\n`;
+	// kbit/s as bytes a second, and a second's worth as the burst.
+	let over = kbps => sprintf('limit rate over %d bytes/second burst %d bytes', kbps * 125, max(kbps * 125, 16000));
+	let sets = [], rules = [];
+	for (let tag in sort(order)) {
+		let h = nets[tag], ifs = `"aw${tag}r*"`;
+		if (h.class)
+			push(rules,
+				`\t\tiifname ${ifs} ip dscp set ${h.class}`, `\t\tiifname ${ifs} ip6 dscp set ${h.class}`,
+				`\t\toifname ${ifs} ip dscp set ${h.class}`, `\t\toifname ${ifs} ip6 dscp set ${h.class}`);
+		for (let way in [['up', 'iifname', 'saddr'], ['down', 'oifname', 'daddr']]) {
+			if (!h[way[0]])
+				continue;
+			push(sets, `\tset ${way[0]}_${tag} {`, '\t\ttype ether_addr', '\t\tsize 8192', '\t\tflags dynamic,timeout', '\t\ttimeout 10m', '\t}');
+			// A client is one MAC: what is sent to them all at once, as a
+			// broadcast, is no one client's.
+			let one = way[0] == 'down' ? ' ether daddr & 01:00:00:00:00:00 == 00:00:00:00:00:00' : '';
+			push(rules, `\t\t${way[1]} ${ifs}${one} update @${way[0]}_${tag} { ether ${way[2]} ${over(h[way[0]])} } drop`);
+		}
+		if (h.total_up)
+			push(rules, `\t\tiifname ${ifs} ${over(h.total_up)} drop`);
+		if (h.total_down)
+			push(rules, `\t\toifname ${ifs} ${over(h.total_down)} drop`);
+	}
+	return join('\n', [
+		`table bridge ${TRAFFIC_TABLE}`,
+		`delete table bridge ${TRAFFIC_TABLE}`,
+		`table bridge ${TRAFFIC_TABLE} {`,
+		...sets,
+		'\tchain forward {',
+		'\t\ttype filter hook forward priority 10; policy accept;',
+		...rules,
+		'\t}',
+		'}',
+	]) + '\n';
+}
+
+// portals_of is the AP's portals as rendered, in the aeolus package: each
+// with its tag, its interfaces, its ends and what its settings are.
+function portals_of(aeolus) {
+	let out = [];
+	for (let s in of_type(aeolus ?? {}, 'portal')) {
+		let ifnames = filter(list(s.ifname), x => match(x, /^aw[0-9a-f]{5}r[0-9]+$/));
+		if (!match(s.tag ?? '', /^[0-9a-f]{5}$/) || !length(ifnames) || !match(s.end ?? '', PORTAL_END) ||
+		    !match(s.own ?? '', /^apo[0-9a-f]{5}$/) || !match(s.mac ?? '', /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/))
+			continue;
+		push(out, { ...s, ifnames: ifnames, garden: filter(map(list(s.garden), reach_rule), r => r != null) });
+	}
+	return sort(out, (a, b) => a.tag < b.tag ? -1 : a.tag > b.tag ? 1 : 0);
+}
+
+// portal is the AP's portals as nftables has them (0371), made from what
+// was rendered: a table of the bridge family, and one of IPv4's. For each
+// network with a portal, of what comes in from its Wi-Fi:
+//   - a client the portal let on, whose MAC is in the network's set, is
+//     the firewall's no longer: it reaches what its network does;
+//   - one that is not finds its gateway, asks for an address, a name and
+//     the time, and reaches what the walled garden names;
+//   - what it sends to a web server (TCP port 80) goes to the portal: the
+//     frame's destination becomes the MAC of the AP's own end, and who sent
+//     it, by address, is kept, for the answer's way back;
+//   - a TCP connection to anything else is refused at once, so a browser
+//     is not kept waiting and the client's own check for a portal is what
+//     it sees; and the rest is dropped;
+//   - the portal's own address goes to the portal from everyone, let on or
+//     not, so its page still answers a client it has let on.
+// The portal's answers come in at the bridge's end of the pair for a MAC
+// there is none of, which becomes the client's, by the address they are
+// for; nothing else comes in there, and nothing goes out there but TCP
+// port 80 for the AP's own end. In the AP's own stack, what arrives at its
+// end is turned to the portal's port, and nothing else is taken.
+//
+// It is written so that loading it again changes nothing and keeps the
+// sets, who is let on: every chain is emptied and filled anew, and nothing
+// is deleted. A network that had a portal and has none leaves its set and
+// chains behind, in no one's way, until the agent, writing a new file,
+// deletes the table first.
+function portal(aeolus) {
+	let all = portals_of(aeolus);
+	if (!length(all))
+		return `table bridge ${PORTAL_TABLE}\ndelete table bridge ${PORTAL_TABLE}\ntable ip ${PORTAL_TABLE}\ndelete table ip ${PORTAL_TABLE}\n`;
+	let names = p => '{ ' + join(', ', map(p.ifnames, x => `"${x}"`)) + ' }';
+	let decl = [], flush = [], chains = [], pre = [], post = [], nat = [], input = [];
+	for (let p in all) {
+		let t = p.tag;
+		push(decl,
+			`\tset ok_${t} {`, '\t\ttype ether_addr', '\t\tflags timeout', '\t}',
+			`\tmap back_${t} {`, '\t\ttype ipv4_addr : ether_addr', '\t\tflags dynamic,timeout', '\t\tsize 4096', '\t}',
+			`\tchain to_${t} {`, '\t}', `\tchain new_${t} {`, '\t}', `\tchain from_${t} {`, '\t}', `\tchain out_${t} {`, '\t}');
+		for (let c in ['to', 'new', 'from', 'out'])
+			push(flush, `flush chain bridge ${PORTAL_TABLE} ${c}_${t}`);
+		push(chains,
+			`\tchain to_${t} {`,
+			`\t\tupdate @back_${t} { ip saddr timeout 10m : ether saddr } ether daddr set ${p.mac} accept`,
+			'\t}',
+			`\tchain new_${t} {`,
+			'\t\tether type arp accept',
+			'\t\tudp sport 68 udp dport 67 accept',
+			'\t\tudp sport 546 udp dport 547 accept',
+			'\t\tmeta l4proto { tcp, udp } th dport 53 accept',
+			'\t\tudp dport 123 accept',
+			'\t\ticmpv6 type { nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert, mld-listener-report, mld2-listener-report } accept',
+			...map(p.garden, r => '\t\t' + r),
+			`\t\tether type ip tcp dport 80 jump to_${t}`,
+			'\t\tmeta l4proto tcp reject with tcp reset',
+			'\t\tdrop',
+			'\t}',
+			`\tchain from_${t} {`,
+			`\t\tether type ip ip protocol tcp ether daddr ${PORTAL_AWAY} ether daddr set ip daddr map @back_${t} accept`,
+			'\t\tdrop',
+			'\t}',
+			`\tchain out_${t} {`,
+			`\t\tether type ip ether daddr ${p.mac} tcp dport 80 accept`,
+			'\t\tdrop',
+			'\t}');
+		push(pre,
+			`\t\tiifname "${p.end}" jump from_${t}`,
+			`\t\tiifname ${names(p)} ip daddr ${PORTAL_ADDRESS} tcp dport 80 jump to_${t}`,
+			`\t\tiifname ${names(p)} ether saddr != @ok_${t} jump new_${t}`);
+		push(post,
+			`\t\toifname "${p.end}" jump out_${t}`,
+			`\t\tether daddr ${p.mac} drop`);
+		push(nat, `\t\tiifname "${p.own}" tcp dport 80 redirect to :${p.port ?? PORTAL_PORT}`);
+		push(input, `\t\tiifname "${p.own}" tcp dport ${p.port ?? PORTAL_PORT} accept`, `\t\tiifname "${p.own}" drop`);
+	}
+	return join('\n', [
+		`table bridge ${PORTAL_TABLE} {`,
+		...decl,
+		'\tchain pre {', '\t\ttype filter hook prerouting priority -300; policy accept;', '\t}',
+		'\tchain post {', '\t\ttype filter hook postrouting priority 0; policy accept;', '\t}',
+		'}',
+		`flush chain bridge ${PORTAL_TABLE} pre`,
+		`flush chain bridge ${PORTAL_TABLE} post`,
+		...flush,
+		`table bridge ${PORTAL_TABLE} {`,
+		...chains,
+		'\tchain pre {', ...pre, '\t}',
+		'\tchain post {', ...post, '\t}',
+		'}',
+		`table ip ${PORTAL_TABLE} {`,
+		'\tchain pre {', '\t\ttype nat hook prerouting priority dstnat; policy accept;', '\t}',
+		'\tchain in {', '\t\ttype filter hook input priority -10; policy accept;', '\t}',
+		'}',
+		`flush chain ip ${PORTAL_TABLE} pre`,
+		`flush chain ip ${PORTAL_TABLE} in`,
+		`table ip ${PORTAL_TABLE} {`,
+		'\tchain pre {', ...nat, '\t}',
+		'\tchain in {', ...input, '\t}',
+		'}',
+	]) + '\n';
+}
+
+// portal_in is what the firewall puts at the head of its own input chain
+// (0371): the clients sent to a portal are let in to it. Empty where the
+// AP has no portal.
+function portal_in(aeolus) {
+	return join('', map(portals_of(aeolus), p => `iifname "${p.own}" tcp dport ${p.port ?? PORTAL_PORT} accept comment "Aeolus: the portal of ${p.tag}"\n`));
+}
+
+// clamp is the MSS clamp's nftables file (0054), from the rendered network
+// and aeolus configs: for each bridge a tunnel with an MTU under 1500 is
+// in, a rule that lowers the MSS of the TCP connections begun through it to
+// what the tunnel carries, IPv4 and IPv6. A table with no rule where no
+// tunnel is that small.
 function clamp(network, aeolus) {
 	let rules = [];
 	let rule = (bridge, mtu) => {
@@ -2328,6 +3169,9 @@ function render(intent, current, facts) {
 	networks(cfg, intent, facts ?? {}, errors, keep, replaced);
 	ports(cfg, intent, facts ?? {}, errors, keep);
 	bridged(cfg, intent, facts ?? {}, errors, keep);
+	// A border router's backbone on a VLAN of its own (0387): made before
+	// what Aeolus made earlier and no longer needs goes.
+	let backbone = iot_backbone(cfg, intent, facts ?? {}, errors, keep);
 	hold_bridges(cfg.network, keep);
 	// What Aeolus made earlier and no longer needs goes. The prober's plan
 	// follows what is left, and then goes the same way.
@@ -2359,6 +3203,7 @@ function render(intent, current, facts) {
 	rebind(cfg, intent);
 	steering(cfg.usteer);
 	snmp(cfg, intent, facts ?? {}, errors);
+	iot_radio(cfg, intent, facts ?? {}, backbone);
 	let changed = filter(PACKAGES, p => text(p, cfg[p]) != text(p, current[p] ?? {}));
 	return { config: cfg, changed: changed, errors: errors, needs: needs, replaced: replaced };
 }
@@ -2375,4 +3220,7 @@ function without_keys(pkg) {
 
 // Exported in one statement: this ucode version cannot parse a comment
 // that follows an exported function declaration.
-export { PACKAGES, CLAMP, VLAN_END, FT_DIR, iface_name, render, clamp, without_keys };
+export {
+	PACKAGES, CLAMP, REACH, REACH_TABLE, TRAFFIC, TRAFFIC_TABLE, PORTAL, PORTAL_IN, PORTAL_TABLE, PORTAL_END, VLAN_END, FT_DIR,
+	iface_name, render, clamp, reach, traffic, portal, portal_in, portals_of, without_keys
+};

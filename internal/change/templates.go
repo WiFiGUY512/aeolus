@@ -57,6 +57,11 @@ func TemplateFieldOK(p hierarchy.Path) bool {
 	if s == "system.agent" || strings.HasPrefix(s, "system.agent.") {
 		return false
 	}
+	// Nor the firmware the manager flashes (0367): a folder's releases
+	// already go to each AP by its board.
+	if strings.HasPrefix(s, "system.firmware.") {
+		return false
+	}
 	// Where the manager signs in, and with what, is no template's (0168).
 	for _, c := range Credentials {
 		if strings.HasPrefix(s, c) {
@@ -88,10 +93,13 @@ type TemplatePickError struct {
 	Why      string
 }
 
+// Error says which node picks which template for a board, and why it may not.
 func (e *TemplatePickError) Error() string {
 	return fmt.Sprintf("%s at %s picks %v: %s", TemplatePath(e.Board), e.Node, e.Template, e.Why)
 }
 
+// validateTemplate says whether a change of an AP template (0085) is well
+// formed.
 func validateTemplate(op Op) error {
 	if op.Template == "" {
 		return ErrNoTemplateID
@@ -146,6 +154,8 @@ func templateView(t library.Template) map[string]any {
 	return map[string]any{"id": t.ID, "name": t.Name, "at": string(t.At), "boards": t.Boards}
 }
 
+// applyTemplate makes a change of an AP template (0085). A template is
+// added at a folder, never at an AP or in a folder outside inheritance.
 func applyTemplate(s *State, op Op) (Effect, error) {
 	lib, t := s.Library, s.Org.Locations
 	switch op.Kind {

@@ -48,13 +48,13 @@ type Suggestion struct {
 
 const suggestionColumns = `id, at, account, body, contact, route, title, version, sent_at, sent_to, tries, last_error`
 
+// scanSuggestion reads one suggestion, of suggestionColumns, from a row.
 func scanSuggestion(sc interface{ Scan(...any) error }) (Suggestion, error) {
 	var x Suggestion
-	var at, sent int64
-	if err := sc.Scan(&x.ID, &at, &x.Account, &x.Text, &x.Contact, &x.Route, &x.Title, &x.Version, &sent, &x.SentTo, &x.Tries, &x.LastError); err != nil {
+	var sent int64
+	if err := sc.Scan(&x.ID, msOf(&x.At), &x.Account, &x.Text, &x.Contact, &x.Route, &x.Title, &x.Version, &sent, &x.SentTo, &x.Tries, &x.LastError); err != nil {
 		return Suggestion{}, err
 	}
-	x.At = time.UnixMilli(at).UTC()
 	if sent > 0 {
 		t := time.UnixMilli(sent).UTC()
 		x.SentAt = &t
@@ -62,20 +62,9 @@ func scanSuggestion(sc interface{ Scan(...any) error }) (Suggestion, error) {
 	return x, nil
 }
 
+// scanSuggestions reads every suggestion a query gives, and closes its rows.
 func scanSuggestions(rows *sql.Rows, err error) ([]Suggestion, error) {
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []Suggestion{}
-	for rows.Next() {
-		x, err := scanSuggestion(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, x)
-	}
-	return out, rows.Err()
+	return collect(rows, err, func(rows *sql.Rows) (Suggestion, error) { return scanSuggestion(rows) })
 }
 
 // AddSuggestion keeps a suggestion, made now, and returns it as kept.

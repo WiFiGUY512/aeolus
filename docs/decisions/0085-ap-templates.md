@@ -1,6 +1,6 @@
 # 0085. The library holds AP templates, and only those
 
-- Status: Proposed; the library, picking, precedence, new kinds' templates and the API are built (branch hardware-profiles). Built-in templates and the radio plan as a setting are next.
+- Status: Accepted (built: the library, picking, precedence, new kinds' templates and the API. What it named as next was left to later records: built-in templates came as 0090's files. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-09
 - Proposed by: Griff: hardware profiles, so every C-360 is set as one thing, every C-260 as another, every AX6000 or whatever as another. A site with two or three kinds of OpenWrt AP has each set as it comes online. This should be the library's only use; tunnels stay in Interfaces. A new kind of AP makes a template in the library, and templates are applied at any folder level: one location's without 6 GHz, another's with it. In a folder, the library shows the templates offered there; at another level, others. Written up by Claude
 - Supersedes: 0015 and 0023 (what the library holds)

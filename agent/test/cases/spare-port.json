@@ -1,0 +1,68 @@
+{
+	"about": "An AP's spare ports brought in (0382): the agent says lan5, lan6 and lan7 are spare, LAN ports by its board that its config has on nothing. lan5, set native, joins the uplink's bridge, untagged in VLAN 1 as the uplink is; lan6, an access port on VLAN 30, joins it on a VLAN the uplink then carries tagged; lan7, which nothing sets, stays out; and lan9, which is neither in the bridge nor spare, is not on this AP.",
+	"current": "shed-current.json",
+	"facts": {
+		"prober": true,
+		"veth": true,
+		"ap": "ap-a0046082275e",
+		"uplink": "wan",
+		"management": "lan",
+		"vxlan": true,
+		"nft_bridge": true,
+		"radios": {
+			"radio0": {
+				"htmodes": [
+					"HT20",
+					"HT40",
+					"VHT20",
+					"VHT40",
+					"VHT80",
+					"VHT80+80",
+					"VHT160"
+				]
+			},
+			"radio1": {
+				"htmodes": [
+					"HT20",
+					"HT40"
+				]
+			}
+		},
+		"spare": [
+			"lan5",
+			"lan6",
+			"lan7"
+		]
+	},
+	"intent": {
+		"system": {
+			"country": "US",
+			"poll": 60
+		},
+		"network": {
+			"lab": {
+				"ssid": "Aeolus Lab",
+				"security": "wpa2-psk",
+				"passphrase": "fixture-passphrase-1",
+				"transport": {
+					"primary": {
+						"type": "vlan",
+						"vlan": 20
+					}
+				}
+			}
+		},
+		"ports": {
+			"lan5": {
+				"mode": "native"
+			},
+			"lan6": {
+				"mode": "access",
+				"untagged": 30
+			},
+			"lan9": {
+				"mode": "native"
+			}
+		}
+	}
+}

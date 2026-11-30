@@ -11,10 +11,11 @@
 //   state reports (0103).
 
 import { h, link } from '../dom.js';
+import { spanPicker } from '../chart.js';
 import { get } from '../api.js';
 import { redrawNow } from '../refresh.js';
 import { given, called, itsName, nameClient } from '../names.js';
-import { bandName, ago } from '../format.js';
+import { bandName, ago, dateTime, minutesSaid } from '../format.js';
 import { attemptsPanel, where, PAGE, kept } from './connections.js';
 import { leavingPanel } from './leaving.js';
 import { askButton } from './advisor.js';
@@ -30,8 +31,7 @@ import { clientStrip, clientChart, lately, minutesOf } from './clientdash.js';
 // Its page's tabs (0337).
 const TABS = [['overview', 'Overview'], ['activity', 'Activity'], ['stays', 'Where it stayed']];
 
-const when = (t) => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-
+// span says how long a session lasted: in minutes, or in hours past 90 of them.
 function span(s) {
 	const min = Math.max(1, Math.round((new Date(s.to) - new Date(s.from)) / 60000));
 	return min < 90 ? `${min} min` : `${Math.round(min / 6) / 10} h`;
@@ -96,9 +96,13 @@ function homeOf(page, mac) {
 	// Of the nearest (0321): wherever it is heard best, among the APs where
 	// it names some.
 	const nearest = at('nearest') === true;
+	// Left alone (0353): no steering asks anything of it.
+	const alone = at('alone') === true;
+	// The 2.4 GHz channel it keeps to, and the APs that keep it (0411).
+	const keep = at('keep.2g') != null ? { channel: at('keep.2g'), aps: at('keep.aps') || [] } : null;
 	// Where it is set: changed there, not shadowed below it.
-	const from = f[`homes.${mac}.aps`]?.from || f[`homes.${mac}.nearest`]?.from;
-	return at('aps')?.length || nearest ? { aps: at('aps') || [], bands: at('bands') || [], hold: at('hold'), nearest, from } : null;
+	const from = f[`homes.${mac}.aps`]?.from || f[`homes.${mac}.nearest`]?.from || f[`homes.${mac}.alone`]?.from || f[`homes.${mac}.keep.2g`]?.from;
+	return at('aps')?.length || nearest || alone || keep ? { aps: at('aps') || [], bands: at('bands') || [], hold: at('hold'), nearest, alone, keep, from } : null;
 }
 
 // siteOf is the site an AP is in: the folder under the Org it is below, or
@@ -132,6 +136,12 @@ function homeSaid(ctx, r) {
 	return `${where}${r.bands.length ? ` · ${r.bands.map((b) => BAND_NAMES[b]).join(', ')}` : ''}`;
 }
 
+// keepSaid says a channel kept for a client (0411) in a few words: the
+// channel, and the APs that keep it.
+function keepSaid(ctx, k) {
+	return `keeps 2.4 GHz channel ${k.channel}${k.aps.length ? ` on ${k.aps.map((id) => ctx.name('locations', id)).join(', ')}` : ''}`;
+}
+
 // nearestAPs are the APs of aps that heard a client over the last week
 // (0341), the best heard first: on the band it was on most, each AP's
 // middle signal over its minutes there, of ten at least. A client is
@@ -154,8 +164,6 @@ async function nearestAPs(mac, aps) {
 		.sort((a, b) => b.signal - a.signal || b.minutes - a.minutes);
 }
 
-const minutesSaid = (n) => (n >= 120 ? `${Math.round(n / 60)} h` : `${n} min`);
-
 // homeForm is client steering (0319, 0321), in slot: Steer to, a pulldown
 // of Off, Nearest AP or One AP, and for one AP a box that finds it by name
 // as it is typed, among the APs of the client's site, site; and the bands,
@@ -164,15 +172,20 @@ const minutesSaid = (n) => (n >= 120 ? `${Math.round(n / 60)} h` : `${n} min`);
 // APs, is kept as it is, as its own entry. It is set where the rule is set,
 // else at the site, in one change previewed first.
 let lists = 0;
+// homeForm is the form that sets where a client is steered (0319): off, to
+// the nearest AP, or pinned to one.
 function homeForm(ctx, slot, mac, who, rule, site) {
 	const node = rule?.from || site;
 	const aps = apsIn(ctx, site);
 	const byName = new Map(aps.map((n) => [n.name.toLowerCase(), n.id]));
-	const now = !rule ? 'off' : rule.nearest && !rule.aps.length ? 'nearest' : !rule.nearest && rule.aps.length === 1 ? 'ap' : 'kept';
+	// A rule that only keeps a channel (0411) steers nothing.
+	const steered = rule && (rule.aps.length || rule.nearest || rule.alone);
+	const now = !steered ? 'off' : rule.alone ? 'alone' : rule.nearest && !rule.aps.length ? 'nearest' : !rule.nearest && rule.aps.length === 1 ? 'ap' : 'kept';
 	const to = h('select', { 'aria-label': 'Steer to' },
 		h('option', { value: 'off' }, 'Off'),
 		h('option', { value: 'nearest' }, 'Nearest AP'),
 		h('option', { value: 'ap' }, 'Pin to an AP…'),
+		h('option', { value: 'alone' }, 'Leave alone'),
 		now === 'kept' && h('option', { value: 'kept' }, homeSaid(ctx, { ...rule, bands: [] })));
 	to.value = now;
 	const id = `steer-aps-${++lists}`;
@@ -193,6 +206,7 @@ function homeForm(ctx, slot, mac, who, rule, site) {
 			...aps.filter((n) => !named.has(n.id)).map((n) => h('option', { value: n.name })));
 		near.replaceChildren(`closest: ${closest.name}, heard at ${closest.signal} dBm on ${BAND_NAMES[closest.band]} this week`);
 		if (to.value === 'ap' && !ap.value) ap.value = closest.name;
+		if (keepCh.value !== '' && !keepAP.value) keepAP.value = closest.name;
 	});
 	// Pinned to an AP, the steering that picks an AP is no longer a thing
 	// for it (Griff, 2026-11-08): the nearest AP, sticky's moves and its
@@ -203,11 +217,33 @@ function homeForm(ctx, slot, mac, who, rule, site) {
 	const shown = () => {
 		apRow.hidden = to.value !== 'ap';
 		moves.hidden = to.value !== 'ap';
+		bandRow.hidden = to.value === 'alone';
 		if (!apRow.hidden && !ap.value && closest) ap.value = closest.name;
 		if (!apRow.hidden) ap.focus();
 	};
 	to.addEventListener('change', shown);
 	const band = new Map(Object.keys(BAND_NAMES).map((b) => [b, h('input', { type: 'checkbox', checked: !!rule?.bands.includes(b) })]));
+	const tick = (el, label) => h('label', { class: 'tick' }, el, ` ${label}`);
+	const bandRow = h('div', { class: 'field' }, h('span', { class: 'label' }, 'Bands'), h('div', { class: 'chiprow flush' }, [...band].map(([b, el]) => tick(el, BAND_NAMES[b])),
+		h('span', { class: 'sub' }, 'none ticked: any')));
+	// The 2.4 GHz channel it keeps to (0411), for a device that remembers
+	// the channel it was set up on and looks nowhere else; and the AP that
+	// keeps it there, its closest picked for it. It holds whatever the
+	// steering above, Leave alone too.
+	const keepCh = h('select', { 'aria-label': 'Keeps to channel' }, h('option', { value: '' }, 'Off'),
+		[...Array(13).keys()].map((i) => h('option', { value: String(i + 1) }, `channel ${i + 1}`)));
+	keepCh.value = rule?.keep ? String(rule.keep.channel) : '';
+	const keepId = `keep-aps-${lists}`;
+	const keepAP = h('input', { type: 'search', list: keepId, placeholder: 'The AP that keeps it', 'aria-label': 'The AP that keeps it',
+		value: rule?.keep?.aps.length ? ctx.name('locations', rule.keep.aps[0]) : '' });
+	const keepList = h('datalist', { id: keepId }, aps.map((n) => h('option', { value: n.name })));
+	const keepRow = h('div', { class: 'field' }, h('span', { class: 'label' }, 'Keeps to'), keepCh, keepAP, keepList,
+		h('span', { class: 'sub' }, 'a device that keeps to one 2.4 GHz channel: that AP moves there and stays'));
+	const keepShown = () => {
+		keepAP.hidden = keepCh.value === '';
+		if (!keepAP.hidden && !keepAP.value && closest) keepAP.value = closest.name;
+	};
+	keepCh.addEventListener('change', keepShown);
 	const msg = h('div', { class: 'error' });
 	const path = (k) => `homes.${mac}.${k}`;
 	const save = async () => {
@@ -218,17 +254,27 @@ function homeForm(ctx, slot, mac, who, rule, site) {
 			msg.replaceChildren(`No AP called “${ap.value.trim()}” in ${ctx.name('locations', site)}.`);
 			return;
 		}
+		const keepTo = keepCh.value === '' ? null : Number(keepCh.value);
+		const keeper = keepTo != null ? byName.get(keepAP.value.trim().toLowerCase()) : null;
+		if (keepTo != null && !keeper) {
+			msg.replaceChildren(`No AP called “${keepAP.value.trim()}” in ${ctx.name('locations', site)} to keep channel ${keepTo}.`);
+			return;
+		}
 		const bands = [...band].filter(([, el]) => el.checked).map(([b]) => b);
 		const ops = [];
 		const set = (k, v) => ops.push({ kind: 'set', tree: 'locations', node, path: path(k), value: v });
 		const unset = (k) => ops.push({ kind: 'unset', tree: 'locations', node, path: path(k) });
-		if (pick === 'off') {
-			// The rule is taken away, all of it.
+		if (pick === 'off' || pick === 'alone') {
+			// The rule is taken away, all of it; left alone (0353), that is
+			// the whole of it.
 			if (rule?.aps.length) unset('aps');
 			if (rule?.nearest) unset('nearest');
 			if (rule?.bands.length) unset('bands');
 			if (rule?.hold != null) unset('hold');
+			if (pick === 'alone' && !rule?.alone) set('alone', true);
+			if (pick === 'off' && rule?.alone) unset('alone');
 		} else {
+			if (rule?.alone) unset('alone');
 			if (pick === 'nearest') {
 				if (!rule?.nearest) set('nearest', true);
 				if (rule?.aps.length) unset('aps');
@@ -242,6 +288,17 @@ function homeForm(ctx, slot, mac, who, rule, site) {
 				else unset('bands');
 			}
 		}
+		// The channel it keeps to (0411), apart from where it is steered.
+		const steering = ops.length > 0;
+		const keptWas = rule?.keep;
+		if (keepTo == null && keptWas) {
+			unset('keep.2g');
+			if (keptWas.aps.length) unset('keep.aps');
+		} else if (keepTo != null) {
+			if (keptWas?.channel !== keepTo) set('keep.2g', keepTo);
+			if (keptWas?.aps.length !== 1 || keptWas.aps[0] !== keeper) set('keep.aps', [keeper]);
+		}
+		const keepChanged = (keepTo ?? null) !== (keptWas?.channel ?? null) || (keepTo != null && keptWas?.aps[0] !== keeper);
 		if (!ops.length) {
 			slot.replaceChildren();
 			return;
@@ -251,32 +308,65 @@ function homeForm(ctx, slot, mac, who, rule, site) {
 		slot.replaceChildren(box);
 		const p = await ask(box, op);
 		if (!p) return;
-		const after = pick === 'off' ? null : pick === 'kept' ? { ...rule, bands } : { aps: pick === 'nearest' ? [] : [one], bands, nearest: pick === 'nearest' };
+		const after = pick === 'off' || pick === 'alone' ? null : pick === 'kept' ? { ...rule, bands } : { aps: pick === 'nearest' ? [] : [one], bands, nearest: pick === 'nearest' };
 		confirm(ctx, box, op, p, [
-			h('div', null, h('strong', null, after ? `${after.nearest || after.aps.length !== 1 ? 'Steer' : 'Pin'} ${who} to ${homeSaid(ctx, after)}` : `Client steering off for ${who}`)),
-			h('div', { class: 'sub' }, !after
+			steering && h('div', null, h('strong', null, pick === 'alone' ? `Leave ${who} alone` : after ? `${after.nearest || after.aps.length !== 1 ? 'Steer' : 'Pin'} ${who} to ${homeSaid(ctx, after)}` : `Client steering off for ${who}`)),
+			!steering && h('div', null, h('strong', null, keepTo != null ? `${who} keeps to 2.4 GHz channel ${keepTo}, on ${ctx.name('locations', keeper)}` : `${who} keeps to no channel`)),
+			steering && h('div', { class: 'sub' }, pick === 'alone'
+				? `On every network, no steering asks anything of it: band steering neither asks it up nor holds it off 2.4 GHz, keep on 6 GHz bars it from no band, and neither sticky nor community sharing moves it. It roams by its own lights. Set for ${ctx.name('locations', node)}.`
+				: !after
 				? 'Its rule is taken away: steering treats it as any other client.'
 				: `${after.nearest
 					? 'On a steered network, the APs compare how strongly each hears it, by its probes and their scan radios, and send it to one that hears it 5 dB or more better than the AP it is on; kept off for 30 seconds if it stays. Back on an AP twice after that, it is left there a week.'
 					: 'On a steered network, an AP it is on that is not the one it is pinned to sends it there, and keeps it off for 30 seconds if it stays; only to a band it is known to use, so a client seen only on 2.4 GHz is never sent up. Pinned, no other steering moves it off its AP: not the nearest AP, nor sticky. Aeolus warns if its signal there falls far below its usual, as when it is moved (pin-moved).'} Set for ${ctx.name('locations', node)}.`),
-		], [h('div', { class: 'sub' }, 'Applying changes only the steering daemon’s settings: no Wi-Fi restarts.')]);
+			keepChanged && h('div', { class: 'sub' }, keepTo != null
+				? `It keeps to 2.4 GHz channel ${keepTo}: ${ctx.name('locations', keeper)} moves its 2.4 GHz there by an announced switch, as radio resource management moves a radio, and holds it there; no AP moves its 2.4 GHz off that channel while ${who} is on it. A channel set for that radio comes first.`
+				: `It keeps to no channel: ${ctx.name('locations', keptWas.aps[0] || site)} is free to move its 2.4 GHz again.`),
+		], [h('div', { class: 'sub' }, keepChanged && keepTo != null
+			? 'Applying changes the steering daemon’s and radio resource management’s settings: no Wi-Fi restarts. The move is an announced switch, which most clients follow; a device that keeps to its channel may not.'
+			: 'Applying changes only the steering daemon’s settings: no Wi-Fi restarts.')]);
 	};
-	const tick = (el, label) => h('label', { class: 'tick' }, el, ` ${label}`);
 	slot.replaceChildren(h('div', { class: 'fieldform', 'data-editing': true },
 		h('label', { class: 'field' }, h('span', { class: 'label' }, 'Steer to'), to),
 		apRow,
 		moves,
-		h('div', { class: 'field' }, h('span', { class: 'label' }, 'Bands'), h('div', { class: 'chiprow flush' }, [...band].map(([b, el]) => tick(el, BAND_NAMES[b])),
-			h('span', { class: 'sub' }, 'none ticked: any'))),
+		bandRow,
+		keepRow,
 		msg,
 		h('div', { class: 'actions' }, ...[
 			h('button', { type: 'button', class: 'button primary', onclick: save }, 'Preview'),
 			h('button', { type: 'button', class: 'button', onclick: () => slot.replaceChildren() }, 'Cancel')])));
 	shown();
+	keepShown();
 }
 
 // The hours of sessions shown, kept as the page is drawn again.
 const view = { hours: 24 };
+
+// How a client is now, as the manager's verdict says it (0364), and the bar
+// an issue crossed, each with its chip. The manager weighs a client by the
+// rules its alerts go by, so its page and an alert of it say the same.
+const VERDICT = { trouble: ['bad', 'in trouble'], look: ['warn', 'worth a look'], ok: ['ok', 'fine'] };
+const BAR = { trouble: ['bad', 'Trouble'], look: ['warn', 'Look at'] };
+
+// toLookAt is how the client is now, and why: the verdict, and each thing
+// found of it, those of now first. One of before says how long ago, and is
+// no part of the verdict: a bad Tuesday does not make it in trouble today.
+function toLookAt(j) {
+	const [cls, word] = VERDICT[j.verdict] || [];
+	const line = (i) => {
+		const [chip, label] = BAR[i.bar] || ['', 'Note'];
+		return h('li', { class: i.now ? null : 'sub' }, h('span', { class: `chip ${i.now ? chip : 'idle'}` }, label), ' ', i.message, !i.now && ` · ${ago(i.at)}`);
+	};
+	return h('section', { class: 'panel' },
+		h('h2', null, 'To look at', word && h('span', { class: 'note' },
+			h('span', { class: `chip ${cls}`, title: 'How it is now: by what began in the last two hours, and what is true of the stay it is in or was last in. Its alerts go by the same rules.' }, word))),
+		j.issues.length
+			? h('ul', { class: 'issues' }, [...j.issues.filter((i) => i.now), ...j.issues.filter((i) => !i.now)].map(line))
+			: h('p', { class: 'sub pad' }, 'Nothing: no trouble seen with it over the day.'));
+}
+// The spans its stays are listed over, after the last few hours.
+const STAYS = [[24, 'A day'], [168, 'A week']];
 
 // The attempt a page was opened at, once brought into view: drawn again, the
 // page stays where its reader scrolled.
@@ -321,7 +411,7 @@ export async function clientPage(ctx, mac, tab, at) {
 	const rule = homeOf(org, mac);
 	const homeSlot = h('div', { class: 'edit flush' });
 	// Client steering (0319, 0321): Griff named it, 2026-11-05.
-	const homeButton = !j.tester && mayAt('locations', rule?.from || site, 'clients') && h('button', { type: 'button', class: 'button small', title: 'Steer this client to the nearest AP, or pin it to an AP, and the bands you pick',
+	const homeButton = !j.tester && mayAt('locations', rule?.from || site, 'clients') && h('button', { type: 'button', class: 'button small', title: 'Steer this client to the nearest AP, pin it to an AP, or leave it alone, and the bands you pick',
 		onclick: () => homeForm(ctx, homeSlot, mac, name || j.host || mac, rule, site) }, 'Steering…');
 	// Where it is now, by its latest session: one the latest reports still
 	// have it in.
@@ -354,8 +444,11 @@ export async function clientPage(ctx, mac, tab, at) {
 			cl?.private ? h('span', { class: 'chip idle', title: 'A private (random) address, which a phone makes up for each network' }, 'private address') : cl?.maker && h('span', { class: 'chip idle' }, cl.maker),
 			cl?.user && h('span', { class: 'chip idle', title: 'Who it signed in as, by 802.1X' }, `signed in as ${cl.user}`),
 			j.tester && h('span', { class: 'chip from' }, 'Aeolus test client'),
-			rule && h('span', { class: 'chip ok', title: 'Client steering (0319, 0321): on a steered network it is sent there' }, `${!rule.nearest && rule.aps.length === 1 ? 'pinned' : 'steered'} to ${homeSaid(ctx, rule)}`)),
-		h('div', { class: 'sub' }, now
+			rule && (rule.aps.length || rule.nearest || rule.alone) && h('span', { class: 'chip ok', title: rule.alone ? 'Client steering (0353): no steering asks anything of it' : 'Client steering (0319, 0321): on a steered network it is sent there' }, rule.alone ? 'left alone' : `${!rule.nearest && rule.aps.length === 1 ? 'pinned' : 'steered'} to ${homeSaid(ctx, rule)}`),
+			rule?.keep && h('span', { class: 'chip ok', title: 'A channel kept (0411): the AP named moves its 2.4 GHz there and stays, and no AP moves off it while this client is on it' }, keepSaid(ctx, rule.keep))),
+		// Where it is now: on its Overview, the strip's first cell says it
+		// (0363).
+		!(tab === 'overview' && (now || latest)) && h('div', { class: 'sub' }, now
 			? ['Now on ', link(`/aps/${encodeURIComponent(now.ap)}/clients`, where(ctx, now.ap, now.name)), ` · ${[now.ssid || now.network, bandName(now.band), now.signal_avg != null && `${now.signal_avg} dBm`, now.address].filter(Boolean).join(' · ')}`]
 			: latest ? ['Last seen ', ago(latest.to), ' on ', link(`/aps/${encodeURIComponent(latest.ap)}/clients`, where(ctx, latest.ap, latest.name))]
 				: cl?.last_seen ? `Last seen ${ago(cl.last_seen)}` : 'Not seen by any AP you may view in this time.'),
@@ -363,7 +456,6 @@ export async function clientPage(ctx, mac, tab, at) {
 		j.tester && h('div', { class: 'sub' }, `${j.tester === 'an AP' ? 'An AP' : j.tester}'s scan radio, joining as a client would to test the network. Its short stays and its signal are the tests', and nothing to look into.`),
 		tools.length > 0 && h('div', { class: 'controls' }, tools),
 		homeSlot);
-	const pick = (v, label) => h('button', { type: 'button', class: view.hours === v ? 'on' : '', 'aria-pressed': view.hours === v, onclick: () => { view.hours = v; redrawNow(); } }, label);
 	const tabs = tabBar(base.slice(1), TABS, tab);
 	const top = h('div', { class: 'head' }, head);
 	if (tab === 'activity') {
@@ -374,12 +466,8 @@ export async function clientPage(ctx, mac, tab, at) {
 		shown = key;
 		return { main: [top, tabs, attemptsPanel(ctx, mac, res, at, true, PAGE)], refresh: 60 };
 	}
-	const issues = j.issues.length > 0 && h('section', { class: 'panel' },
-		h('h2', null, 'To look at'),
-		h('ul', { class: 'issues' }, j.issues.map((i) => h('li', null,
-			h('span', { class: `chip ${i.severity === 'warning' ? 'warn' : ''}` }, i.severity === 'warning' ? 'Look at' : 'Note'), ' ', i.message))));
 	const stays = h('section', { class: 'panel' },
-		h('h2', null, h('span', { class: 'title' }, 'Where it stayed', h('span', { class: 'segmented', role: 'group' }, pick(24, 'A day'), pick(168, 'A week'))),
+		h('h2', null, h('span', { class: 'title' }, 'Where it stayed', spanPicker(view.hours, (v) => { view.hours = v; redrawNow(); }, STAYS)),
 			h('span', { class: 'note' }, sessions.length
 				? `${sessions.length} session${sessions.length === 1 ? '' : 's'}, ${j.roams} roam${j.roams === 1 ? '' : 's'}, from the APs’ reports every few minutes`
 				: 'from the APs’ reports every few minutes')),
@@ -387,7 +475,7 @@ export async function clientPage(ctx, mac, tab, at) {
 			? h('div', { class: 'widetable scrollbox' }, h('table', { class: 'list dense' },
 				h('tr', null, ['From', 'For', 'Where', 'Band', 'Network', 'Signal', 'Rate', 'Retries', 'Address'].map((t) => h('th', t === 'Retries' ? { title: 'Over its busy minutes alone' } : null, t))),
 				sessions.map((s) => h('tr', null,
-					h('td', { class: 'mono' }, when(s.from)),
+					h('td', { class: 'mono' }, dateTime(s.from)),
 					h('td', null, span(s)),
 					h('td', null, link(`/aps/${encodeURIComponent(s.ap)}/clients`, where(ctx, s.ap, s.name))),
 					h('td', null, bandName(s.band) || '—', s.gen && h('span', { class: 'sub' }, ` · 802.11${s.gen}`)),
@@ -407,8 +495,7 @@ export async function clientPage(ctx, mac, tab, at) {
 		main: [top, tabs,
 			clientStrip(ctx, j, res, mins, now, latest, base),
 			h('div', { class: 'overgrid' }, chartPanel,
-				h('div', { class: 'side' }, issues || h('section', { class: 'panel' }, h('h2', null, 'To look at'), h('p', { class: 'sub pad' }, 'Nothing: no trouble seen with it over the day.')),
-					lately(ctx, mac, res, base))),
+				h('div', { class: 'side' }, toLookAt(j), lately(ctx, mac, res, base))),
 			left],
 		refresh: 60,
 	};

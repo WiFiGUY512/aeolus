@@ -18,6 +18,7 @@
 'use strict';
 
 import { REASONS } from 'aeolus.capture';
+import { get16, get32, mac_text, ip4_text } from 'aeolus.frames';
 
 const STAGES = ['auth', 'assoc', 'signin', 'key', 'dhcp', 'gateway', 'dns', 'internet'];
 const EVENTS = 48;       // steps kept of one attempt
@@ -33,22 +34,6 @@ const GAVE_UP_GATEWAY = 4;   // and without one from its gateway
 const SAME = 1;          // seconds after a client is let on in which "associated" again is the same association, said twice
 const DROPPED = 2;       // seconds after hostapd let go of a client not yet let on in which its coming must go on
 const CARRIED = 3;       // seconds before a coming in which what hostapd said of its asking is of it
-
-function get16(s, at) {
-	return ord(s, at) << 8 | ord(s, at + 1);
-}
-
-function get32(s, at) {
-	return get16(s, at) * 65536 + get16(s, at + 2);
-}
-
-function mac_text(s, at) {
-	return join(':', map([0, 1, 2, 3, 4, 5], i => sprintf('%02x', ord(s, at + i))));
-}
-
-function ip4_text(s, at) {
-	return join('.', map([0, 1, 2, 3], i => ord(s, at + i)));
-}
 
 // ip6_text is an IPv6 address's groups, written out in full.
 function ip6_text(s, at) {

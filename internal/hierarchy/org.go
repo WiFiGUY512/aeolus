@@ -50,6 +50,7 @@ type NetworkConflictError struct {
 	A, B    NodeID
 }
 
+// Error says which network two service folders both provide.
 func (e *NetworkConflictError) Error() string {
 	return fmt.Sprintf("network %s is provided by both %s and %s", e.Network, e.A, e.B)
 }
@@ -140,6 +141,8 @@ func (c APConfig) NetworkIDs() []string {
 	return ids
 }
 
+// splitNetworkPath splits a path of a network's field, network.<id>.<field>,
+// into the network and the field: not ok for any other path.
 func splitNetworkPath(p Path) (id, field string, ok bool) {
 	rest, ok := strings.CutPrefix(string(p), networkPrefix)
 	if !ok {

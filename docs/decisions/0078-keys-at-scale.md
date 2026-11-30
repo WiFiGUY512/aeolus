@@ -1,6 +1,6 @@
 # 0078. Per-user keys at scale, with RADIUS as an option
 
-- Status: Proposed
+- Status: Not built (2026-11-13: nothing of it is in the code. 0115, passphrases from RADIUS, names it as a step for later)
 - Date: 2026-10-06
 - Proposed by: Griff: stay with local keys for now, a revocable key per user is enough; but with a thousand residents in a building, build RADIUS as an option for larger deployments. Written up by Claude
 - Refines: 0014, 0070

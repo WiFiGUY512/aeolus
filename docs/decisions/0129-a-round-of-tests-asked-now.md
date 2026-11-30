@@ -1,6 +1,6 @@
 # 0129. A round of tests, asked now
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-11
 - Proposed by: Claude, as what a test over the wire (0128) is most wanted for: a site just built, or just changed, checked before its clients find out
 - Refines: 0123, 0128

@@ -1,0 +1,13 @@
+hex "00017f80ff417a", of nothing ""
+unhex "00017f80ff", upper case "deadbeef", nothing ""
+unhex an odd count null, no digit null, no string null null
+unhex with a newline: at the end null, in the middle null, alone null, after what is no hex null
+unhex with a byte of nothing: null null
+16 bits: high byte first 65534, low byte first 65279
+32 bits: high byte first 4294901244, low byte first 4244504319
+past the end: 0 64765 4227858432 0
+written: 3412 0000 4d3c2b1a ffffffff 01000000
+and read back: 65534 4294967294
+read at 2998 places in 208 strings: 0 differ from what capture, esphome, journey, rrm and btad had
+wrote 210 numbers: 0 differ from what capture had, or do not read back
+hex of 208 strings and back, and 832 that are not hex: 0 differ from what clienttest, rrm and radius had

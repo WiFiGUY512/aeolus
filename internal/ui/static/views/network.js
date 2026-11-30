@@ -9,7 +9,7 @@
 
 import { h } from '../dom.js';
 import { get } from '../api.js';
-import { chart, at as plotTime, series, spanPicker, spanName, SPANS, HOW } from '../chart.js';
+import { chart, at as plotTime, series, spanPicker, spanName, spanOf, keepSpan, SPANS, HOW } from '../chart.js';
 
 // The steps shown, with what each is in full for a hover. A whole sign-in
 // is shown only where one was tried, whether or not any was answered:
@@ -67,10 +67,13 @@ function overTime(v, id, segment, timed) {
 	});
 }
 
+// networkTab is Network Paths for the folder or AP id (0141), over the
+// time and of the VLAN last chosen there.
 export async function networkTab(ctx, id) {
 	const box = h('div');
-	const at = view.get(id) || { hours: SPANS[0][0], segment: '' };
+	const at = view.get(id) || { segment: '' };
 	view.set(id, at);
+	at.hours = spanOf('network', SPANS[0][0]);
 	// Only the latest asking is drawn: an answer to an earlier choice that
 	// comes in late does not replace it.
 	let asked = 0;
@@ -91,7 +94,7 @@ export async function networkTab(ctx, id) {
 			return draw();
 		}
 		const pick = (set) => { set(); draw(); };
-		const spans = spanPicker(at.hours, (t) => pick(() => { at.hours = t; }));
+		const spans = spanPicker(at.hours, (t) => pick(() => { at.hours = t; keepSpan('network', t); }));
 		const which = h('select', { 'aria-label': 'Which VLAN', onchange: (e) => pick(() => { at.segment = e.target.value; }) },
 			h('option', { value: '', selected: !at.segment }, 'All VLANs'),
 			v.segments.map((s) => h('option', { value: s.id, selected: at.segment === s.id }, named(s))));

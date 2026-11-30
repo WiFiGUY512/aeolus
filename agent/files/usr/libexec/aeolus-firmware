@@ -1,0 +1,150 @@
+#!/bin/sh
+# aeolus-firmware: flash this AP with an image the manager keeps (0361).
+#
+#	aeolus-firmware flash <sha256> <size>
+#
+# The agent starts it, apart from its own service, when a flash is asked of
+# the AP. Everything that can be checked is checked before anything is
+# written: that /tmp has room for the image, that what came from the manager
+# is the image asked for, by its size and its SHA-256, and that the AP's own
+# sysupgrade takes it, which reads the boards the image names and tries the
+# config it would keep (sysupgrade -T). Where any of them fails, nothing is
+# written, and the AP says why.
+#
+# Then the copies of the packages beyond the image are brought up to date,
+# so that they go back before the network after the flash (0248, 0343), and
+# the AP says that it flashes. The agent tells the manager, and leaves a
+# mark; this waits for the mark, a while at the most, and runs sysupgrade,
+# which keeps the config as any sysupgrade does.
+#
+# It says what came of it in $DIR/result: "ok" or "failed", and on the next
+# line what to tell the person who asked.
+
+DIR=${AEOLUS_FIRMWARE_DIR:-/tmp/aeolus-firmware}
+IMAGE=$DIR/image.bin
+CA=${AEOLUS_CA:-/etc/aeolus/manager.crt}
+PACKAGES=${AEOLUS_PACKAGES:-/usr/libexec/aeolus-packages}
+SYSUPGRADE=${AEOLUS_SYSUPGRADE:-sysupgrade}
+FETCH=${AEOLUS_FETCH:-uclient-fetch}
+SAID_WAIT=${AEOLUS_SAID_WAIT:-120}   # how long it waits for the agent to tell the manager
+KEEP_WAIT=${AEOLUS_KEEP_WAIT:-180}   # how long the copies of the packages may take
+RETRY_WAIT=${AEOLUS_RETRY_WAIT:-5}   # between two tries at the image
+SPARE_KB=4096                        # room /tmp keeps beside the image
+
+say() {
+	logger -t aeolus-firmware "$*" 2>/dev/null
+	return 0
+}
+
+# result writes what came of it, whole or not at all.
+result() {
+	printf '%s\n%s\n' "$1" "$2" >$DIR/result.new && mv $DIR/result.new $DIR/result
+}
+
+fail() {
+	rm -f $IMAGE
+	result failed "$1"
+	say "not flashed: $1"
+	exit 1
+}
+
+# leave_service takes this out of the agent's service, so that neither the
+# agent's restart nor its stop takes the flash with it (0079).
+leave_service() {
+	grep -q ':/services/' /proc/$$/cgroup 2>/dev/null &&
+		echo $$ >/sys/fs/cgroup/cgroup.procs 2>/dev/null
+	return 0
+}
+
+# plain is text as one line of what can be shown, at most 200 characters:
+# the printable characters by their range, since BusyBox's tr knows no
+# classes, and took [:print:] for the letters of its name (W-318,
+# 2026-11-14).
+plain() {
+	tr '\n\t' '  ' | tr -cd ' -~' | sed 's/  */ /g; s/^ //; s/ $//' | cut -c1-200
+}
+
+flash() {
+	sha=$1 size=$2
+	case $sha in *[!0-9a-f]* | '') return 2 ;; esac
+	[ ${#sha} -eq 64 ] || return 2
+	case $size in *[!0-9]* | '') return 2 ;; esac
+	url=${AEOLUS_URL:-$(uci -q get aeolus.agent.url 2>/dev/null)}
+	url=${url%/}
+	mkdir -p $DIR || exit 1
+	rm -f $DIR/result $DIR/said $IMAGE
+	echo $$ >$DIR/pid
+	leave_service
+	[ -n "$url" ] || fail "the AP does not know its manager's address"
+
+	# Room for the image in /tmp, which is memory, with some to spare.
+	need=$((size / 1024 + SPARE_KB))
+	avail=$(df -Pk "$DIR" 2>/dev/null | awk 'NR == 2 { print $4 }')
+	[ -n "$avail" ] && [ "$avail" -ge "$need" ] ||
+		fail "too little room in /tmp for the image: $((need / 1024)) MiB wanted, ${avail:+$((avail / 1024)) MiB }free"
+
+	# The image, from the manager, over its pinned certificate. A fetch
+	# cut short goes on from where it stopped.
+	say "fetching the image, $((size / 1024)) KiB"
+	tries=0
+	while :; do
+		tries=$((tries + 1))
+		$FETCH -q -c -T 60 --ca-certificate="$CA" -O $IMAGE "$url/v1/firmware/files/$sha" >/dev/null 2>&1
+		got=$(wc -c <$IMAGE 2>/dev/null | tr -d ' ')
+		[ "${got:-0}" -ge "$size" ] && break
+		[ $tries -lt 4 ] || fail "the image did not come whole from the manager: ${got:-0} of $size bytes"
+		sleep "$RETRY_WAIT"
+	done
+	[ "$got" -eq "$size" ] || fail "what came from the manager is not the size of the image: $got bytes, not $size"
+	sum=$(sha256sum $IMAGE 2>/dev/null | cut -d' ' -f1)
+	[ "$sum" = "$sha" ] || fail "what came from the manager is not the image asked for: its SHA-256 differs"
+
+	# The AP's own sysupgrade says whether it takes the image: its board,
+	# its form, and the config it would keep.
+	if ! out=$($SYSUPGRADE -T $IMAGE 2>&1); then
+		# Its own words, without the time each line begins with, or its
+		# word on how to force an image.
+		why=$(echo "$out" | sed 's/^.* upgrade: //' | grep -v -e '^$' -e 'sysupgrade -F' | tail -3 | plain)
+		fail "this AP's sysupgrade does not take the image: ${why:-it says no more}"
+	fi
+
+	# The copies of the packages beyond the image, as they are now and as
+	# the next build has them, for after the flash (0248, 0343). What
+	# cannot be kept goes back once the network is up, as after a flash
+	# by hand.
+	if [ -x "$PACKAGES" ]; then
+		$PACKAGES keep >/dev/null 2>&1 &
+		kp=$!
+		t=0
+		while kill -0 $kp 2>/dev/null && [ $t -lt "$KEEP_WAIT" ]; do
+			sleep 2
+			t=$((t + 2))
+		done
+		kill -0 $kp 2>/dev/null && say "the copies of the packages took over $KEEP_WAIT s; flashing without waiting for them"
+	fi
+
+	result ok "the image is checked and the AP flashes it now; it is back in a few minutes"
+	say "the image is checked; flashing"
+	# The agent tells the manager, and marks that it has.
+	t=0
+	while [ ! -e $DIR/said ] && [ $t -lt "$SAID_WAIT" ]; do
+		sleep 1
+		t=$((t + 1))
+	done
+	sync
+	$SYSUPGRADE $IMAGE
+	# It came back: nothing was flashed.
+	say "sysupgrade came back without flashing"
+	rm -f $IMAGE $DIR/pid
+	exit 1
+}
+
+case $1 in
+flash)
+	flash "$2" "$3" || { echo "usage: aeolus-firmware flash <sha256> <size>" >&2; exit 2; }
+	;;
+*)
+	echo "usage: aeolus-firmware flash <sha256> <size>" >&2
+	exit 2
+	;;
+esac

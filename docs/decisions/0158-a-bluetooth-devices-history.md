@@ -1,6 +1,6 @@
 # 0158. A Bluetooth device's history
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-14
 - Proposed by: Griff, to "a device's history over days: where it was heard, when": "Lets do history now". Written up by Claude
 - Refines: 0157, 0118, 0140

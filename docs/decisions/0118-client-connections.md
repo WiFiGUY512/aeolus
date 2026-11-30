@@ -1,6 +1,6 @@
 # 0118. Every client, and each time it came online
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-11
 - Proposed by: Griff: "I also want a historic database of every client. I want to be able to click on a client and see his connection history, and opening each one (pass or fail) shows me the whole process of the client getting online: probes, association, authentication, DORA, DNS exchange and hitting the gateway." Written up by Claude
 - Refines: 0065, 0066, 0103

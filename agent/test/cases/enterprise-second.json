@@ -1,0 +1,64 @@
+{
+	"about": "The C-360 with a WPA2/WPA3-Enterprise network that has a second RADIUS server (0376): OpenWrt's options name the first, 192.168.20.5, for sign-ins and accounting; hostapd's own lines name the second after it, 192.168.20.6, at a port and with a secret of its own for sign-ins, and for accounting at the first's port with the second's secret; and the first is tried again after 300 seconds on the second.",
+	"current": "c360-current.json",
+	"facts": {
+		"uplink": "eth0",
+		"radios": {
+			"radio0": {
+				"htmodes": [
+					"HE20",
+					"HE40",
+					"HE80",
+					"HE160"
+				]
+			},
+			"radio1": {
+				"htmodes": [
+					"HE20",
+					"HE40"
+				]
+			},
+			"radio3": {
+				"htmodes": [
+					"HE20",
+					"HE40",
+					"HE80",
+					"HE160"
+				]
+			}
+		},
+		"eap": true
+	},
+	"intent": {
+		"system": {
+			"country": "US",
+			"poll": 60
+		},
+		"network": {
+			"corp": {
+				"ssid": "Aeolus Corp",
+				"security": "wpa2-wpa3-enterprise",
+				"radius": {
+					"auth_server": "192.168.20.5",
+					"auth_secret": "fixture-radius-secret",
+					"acct_server": "192.168.20.5",
+					"nas_id": "aeolus-c360",
+					"backup": {
+						"auth_server": "192.168.20.6",
+						"auth_port": 1645,
+						"auth_secret": "fixture-second-secret",
+						"acct_server": "192.168.20.6"
+					},
+					"retry_primary": 300
+				},
+				"transport": {
+					"primary": {
+						"type": "vlan",
+						"vlan": 20
+					}
+				}
+			}
+		}
+	},
+	"errors": []
+}

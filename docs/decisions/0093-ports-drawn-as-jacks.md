@@ -1,6 +1,6 @@
 # 0093. Ports drawn as jacks, bonds broken out, and what the far end offers
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-09
 - Proposed by: Griff, on 0092's Ethernet. bond0 is two 10 GbE ports, on 2.5 GbE switch ports, and should be shown broken out. Ports should look like Ethernet ports rather than cards: on a folder, white configured and grey unconfigured or shut down; on an AP, green active, white configured but inactive, grey unconfigured or shut down (red, later, for a locked MAC). An AP's Ethernet should say what is known of its PoE. Written up by Claude
 - Refines: 0053, 0064, 0092

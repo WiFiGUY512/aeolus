@@ -229,6 +229,24 @@ func (s *Store) expireTests() {
 		stamp(s.now()), stamp(s.now().Add(-ActionWait)))
 }
 
+// LatestActions is each AP's latest action of a kind, by AP: what the
+// manager goes by where it asks the APs for one in turn, as a flash (0367).
+// Those that waited too long for their AP are expired first, whichever
+// AP's, by actions_kind, as the client tests are.
+func (s *Store) LatestActions(kind string) (map[hierarchy.NodeID]Action, error) {
+	s.db.Exec(`UPDATE actions SET state = 'expired', done_at = ? WHERE kind = ? AND state IN ('pending', 'running') AND at < ?`,
+		stamp(s.now()), kind, stamp(s.now().Add(-ActionWait)))
+	list, err := s.actions(`SELECT `+actionCols+` FROM actions WHERE id IN (SELECT MAX(id) FROM actions WHERE kind = ? GROUP BY ap)`, kind)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[hierarchy.NodeID]Action, len(list))
+	for _, a := range list {
+		out[hierarchy.NodeID(a.AP)] = a
+	}
+	return out, nil
+}
+
 // TestHead is a client test's ID and state, without what it found: enough
 // to tell whether what was read of it before still stands (0285).
 type TestHead struct {
@@ -324,6 +342,7 @@ func (s *Store) OpenAction(ap hierarchy.NodeID, id int64) (Action, error) {
 	return out[0], nil
 }
 
+// action is the action of an ID: ErrNoAction where there is none.
 func (s *Store) action(id int64) (Action, error) {
 	out, err := s.actions(`SELECT `+actionCols+` FROM actions WHERE id = ?`, id)
 	if err != nil || len(out) == 0 {
@@ -332,19 +351,14 @@ func (s *Store) action(id int64) (Action, error) {
 	return out[0], nil
 }
 
+// actions reads the actions a query gives, of actionCols.
 func (s *Store) actions(q string, args ...any) ([]Action, error) {
 	rows, err := s.db.Query(q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []Action{}
-	for rows.Next() {
+	return collect(rows, err, func(rows *sql.Rows) (Action, error) {
 		var a Action
-		var at, params, detail string
-		var done sql.NullString
-		if err := rows.Scan(&a.ID, &a.AP, &a.Kind, &a.Target, &a.Actor, &at, &a.State, &done, &a.Result, &params, &detail); err != nil {
-			return nil, err
+		var params, detail string
+		if err := rows.Scan(&a.ID, &a.AP, &a.Kind, &a.Target, &a.Actor, stampOf(&a.At), &a.State, stampOrNil(&a.DoneAt), &a.Result, &params, &detail); err != nil {
+			return a, err
 		}
 		if params != "" {
 			a.Params = json.RawMessage(params)
@@ -352,17 +366,6 @@ func (s *Store) actions(q string, args ...any) ([]Action, error) {
 		if detail != "" {
 			a.Detail = json.RawMessage(detail)
 		}
-		if a.At, err = time.Parse(time.RFC3339Nano, at); err != nil {
-			return nil, err
-		}
-		if done.Valid {
-			t, err := time.Parse(time.RFC3339Nano, done.String)
-			if err != nil {
-				return nil, err
-			}
-			a.DoneAt = &t
-		}
-		out = append(out, a)
-	}
-	return out, rows.Err()
+		return a, nil
+	})
 }

@@ -28,17 +28,7 @@ func (s *Server) EndChanges(ctx context.Context, every time.Duration) {
 			slog.Info("ends: change ended at its until", "change", seq, "end", e.Seq, "put_back", len(e.Op.Ops), "left", len(left))
 		}
 	}
-	look()
-	tick := time.NewTicker(every)
-	defer tick.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-tick.C:
-			look()
-		}
-	}
+	nowAndEvery(ctx, every, look)
 }
 
 // endStep is a step of an end as it is shown: where, and not the values,

@@ -1,6 +1,6 @@
 # 0082. Per-user keys' VLANs need AP/VLAN interfaces
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-09
 - Proposed by: Griff: a radio that cannot carry a network's per-user VLANs should be caught before the config reaches the AP, not by the apply's revert; and a setting meant for some models must not take the others down. Written up by Claude
 - Refines: 0070, 0057

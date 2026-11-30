@@ -20,6 +20,7 @@ import (
 	"log/slog"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/WiFiGUY512/aeolus/internal/access"
@@ -28,9 +29,11 @@ import (
 	"github.com/WiFiGUY512/aeolus/internal/changelog"
 	"github.com/WiFiGUY512/aeolus/internal/conditions"
 	"github.com/WiFiGUY512/aeolus/internal/dhcpwatch"
+	"github.com/WiFiGUY512/aeolus/internal/firmware"
 	"github.com/WiFiGUY512/aeolus/internal/hierarchy"
 	"github.com/WiFiGUY512/aeolus/internal/keys"
 	"github.com/WiFiGUY512/aeolus/internal/library"
+	"github.com/WiFiGUY512/aeolus/internal/managercert"
 	"github.com/WiFiGUY512/aeolus/internal/schema"
 	"github.com/WiFiGUY512/aeolus/internal/secret"
 	"github.com/WiFiGUY512/aeolus/internal/sessions"
@@ -42,31 +45,38 @@ type Server struct {
 	schema    *schema.Schema
 	box       *secret.Box
 	conds     *conditions.Store
-	started   time.Time       // when this manager began: what was done before it was counted by none (0141)
-	watch     *dhcpwatch.Book // what the manager's DHCP listeners hear (0068); nil if none
-	psks      pskCache        // per-user keys' PSKs, worked out (0070)
-	agents    *bundle.Store   // the agent bundles it offers its APs (0079); nil if none
-	agent     bundle.Bundle   // its own release's bundle
-	updates   string          // where the updater takes requests and says what came of them (0183); "" if none
-	files     []string        // the manager's database files, whose sizes its health says (0219)
-	version   string          // its own release, as whoami says it; "" unless told
-	install   *Install        // what it hands out to an AP installing from it (0083); nil if nothing
-	arrive    arrivals        // the times given to attempts from APs whose clocks are unset (0118)
-	said      factsSaid       // when each AP last changed what it says it is (0122)
-	rounds    rounds          // the rounds of tests asked by hand that are being worked at (0129)
-	traces    traceBook       // the clients traced, and what the APs say of them (0144)
-	live      liveHub         // the lines the APs hold open to the manager (0145)
-	watching  watchHub        // who watches which APs live, and their last 5-second points (0207)
-	active    activity        // the AP each client was last active on (0185)
-	pcapDir   string          // where the captures people start are kept (0148); none are taken where it is empty
-	terms     terms           // the terminals open on APs (0198)
-	adv       advising        // the advisor (0205)
-	ft        ftBook          // each AP's 802.11r key holders, as it last said them (0224)
-	trust     trustFleet      // what the fleet calls its own, for airscan to trust (0304)
-	reports   reportBook      // what the manager could not take of each AP's state reports lately (0290)
-	read      testsRead       // the client tests over, as they were read (0285)
-	pcapMu    sync.Mutex      // one at a time at a capture's files and what is noted beside them
-	suggestTo string          // where suggestions are sent on (0323); "" keeps them here
+	started   time.Time         // when this manager began: what was done before it was counted by none (0141)
+	watch     *dhcpwatch.Book   // what the manager's DHCP listeners hear (0068); nil if none
+	psks      pskCache          // per-user keys' PSKs, worked out (0070)
+	portalGen atomic.Uint64     // counts each client a portal let on or a person ended (0371): what an AP's held request waits on
+	agents    *bundle.Store     // the agent bundles it offers its APs (0079); nil if none
+	agent     bundle.Bundle     // its own release's bundle
+	firmware  *firmware.Store   // the sysupgrade images it keeps for its APs (0361); nil if none
+	updates   string            // where the updater takes requests and says what came of them (0183); "" if none
+	files     []string          // the manager's database files, whose sizes its health says (0219)
+	version   string            // its own release, as whoami says it; "" unless told
+	install   *Install          // what it hands out to an AP installing from it (0083); nil if nothing
+	arrive    arrivals          // the times given to attempts from APs whose clocks are unset (0118)
+	said      factsSaid         // when each AP last changed what it says it is (0122)
+	rounds    rounds            // the rounds of tests asked by hand that are being worked at (0129)
+	traces    traceBook         // the clients traced, and what the APs say of them (0144)
+	live      liveHub           // the lines the APs hold open to the manager (0145)
+	watching  watchHub          // who watches which APs live, and their last 5-second points (0207)
+	active    activity          // the AP each client was last active on (0185)
+	pcapDir   string            // where the captures people start are kept (0148); none are taken where it is empty
+	terms     terms             // the terminals open on APs (0198)
+	adv       advising          // the advisor (0205)
+	ft        ftBook            // each AP's 802.11r key holders, as it last said them (0224)
+	trust     trustFleet        // what the fleet calls its own, for airscan to trust (0304)
+	reports   reportBook        // what the manager could not take of each AP's state reports lately (0290)
+	read      testsRead         // the client tests over, as they were read (0285)
+	pcapMu    sync.Mutex        // one at a time at a capture's files and what is noted beside them
+	soaks     soakBook          // how each AP has held up on its firmware, as last worked out (0396)
+	suggestTo string            // where suggestions are sent on (0323); "" keeps them here
+	switches  switchBook        // the switches' ports, as last read (0357)
+	backups   *Backups          // where it keeps backups of itself, and of what (0374); nil if it keeps none
+	backing   backupBook        // how its backups go
+	certs     *managercert.Book // its TLS certificate, and the one after it (0375); nil where it is not its to renew
 
 	sessions *sessions.Store   // sign-in sessions and the record of sign-ins (0176); nil signs in with tokens only
 	limiter  *sessions.Limiter // failed sign-ins and tokens, which lock for a while (0176)
@@ -133,6 +143,13 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /v1/system/update", s.auth(s.updateView))
 	mux.Handle("GET /v1/system/health", s.auth(s.managerHealth))
 	mux.Handle("POST /v1/system/update", s.auth(s.updateAsk))
+	// The manager's backups of itself (0374).
+	mux.Handle("GET /v1/system/certificate", s.auth(s.certView))
+	mux.Handle("POST /v1/system/certificate", s.auth(s.certAsk))
+	mux.Handle("GET /v1/backups", s.auth(s.backupList))
+	mux.Handle("POST /v1/backups", s.auth(s.backupMake))
+	mux.Handle("GET /v1/backups/{name}", s.auth(s.backupFile))
+	mux.Handle("DELETE /v1/backups/{name}", s.auth(s.backupRemove))
 	mux.Handle("GET /v1/advisor", s.auth(s.advice))
 	mux.Handle("POST /v1/advisor/run", s.auth(s.adviseNow))
 	mux.Handle("POST /v1/advisor/findings/{id}", s.auth(s.adviceState))
@@ -148,6 +165,10 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /v1/threats", s.auth(s.threatsList))
 	mux.Handle("GET /v1/usage", s.auth(s.usageView))
 	mux.Handle("GET /v1/clients", s.auth(s.clientList))
+	mux.Handle("GET /v1/wired", s.auth(s.wiredList))
+	// The devices the APs heard asking that are on none of their networks
+	// (0413).
+	mux.Handle("GET /v1/heard", s.auth(s.heardList))
 	mux.Handle("GET /v1/clients/{mac}", s.auth(s.clientJourney))
 	mux.Handle("PUT /v1/clients/{mac}/name", s.auth(s.clientRename))
 	mux.Handle("GET /v1/clients/{mac}/lookups", s.auth(s.clientLookups))
@@ -163,12 +184,12 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("PUT /v1/bluetooth/devices/{mac}/name", s.auth(s.bluetoothRename))
 	mux.Handle("GET /v1/client-names", s.auth(s.clientNames))
 	mux.Handle("GET /v1/clients/{mac}/connections", s.auth(s.clientConnections))
+	mux.Handle("GET /v1/connections", s.auth(s.connectionsIn))
 	mux.Handle("GET /v1/clients/{mac}/trace", s.auth(s.traceRead))
 	mux.Handle("GET /v1/clients/{mac}/trace/live", s.auth(s.traceLive))
 	mux.Handle("POST /v1/clients/{mac}/trace", s.auth(s.traceStart))
 	mux.Handle("DELETE /v1/clients/{mac}/trace", s.auth(s.traceStop))
 	mux.Handle("GET /v1/connections/{id}/capture", s.auth(s.connectionCapture))
-	mux.Handle("GET /v1/connections/{id}/capture/frames", s.auth(s.connectionFrames))
 	// Captures people start (0148).
 	mux.Handle("POST /v1/aps/{ap}/pcaps", s.auth(s.pcapStart))
 	mux.Handle("GET /v1/pcaps", s.auth(s.pcapList))
@@ -201,9 +222,10 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /v1/aps/{ap}/config", s.auth(s.apConfig))
 	mux.Handle("GET /v1/aps/{ap}/history", s.auth(s.apHistory))
 	mux.Handle("GET /v1/aps/{ap}/health", s.auth(s.apHealthView))
-	mux.Handle("GET /v1/aps/{ap}/timeline", s.auth(s.apTimeline))
 	mux.Handle("GET /v1/aps/{ap}/activity", s.auth(s.apActivity))
 	mux.Handle("GET /v1/aps/{ap}/uplink", s.auth(s.apUplink))
+	mux.Handle("GET /v1/switches", s.auth(s.switchesList))
+	mux.Handle("GET /v1/switches/port", s.auth(s.switchPort))
 	mux.Handle("GET /v1/aps/{ap}/actions", s.auth(s.actionList))
 	mux.Handle("GET /v1/aps/{ap}/actions/{id}", s.auth(s.action))
 	mux.Handle("POST /v1/aps/{ap}/actions", s.auth(s.addAction))
@@ -217,6 +239,11 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /v1/dhcp/relayed", s.auth(s.relayed))
 	mux.Handle("GET /v1/detected", s.auth(s.detected))
 	mux.Handle("GET /v1/keys", s.auth(s.keyList))
+	mux.Handle("GET /v1/portal/sessions", s.auth(s.portalSessions))
+	mux.Handle("POST /v1/portal/sessions/end", s.auth(s.portalEnd))
+	mux.Handle("GET /v1/portal/vouchers", s.auth(s.portalVouchers))
+	mux.Handle("POST /v1/portal/vouchers", s.auth(s.portalVouchersMake))
+	mux.Handle("POST /v1/portal/vouchers/revoke", s.auth(s.portalVoucherRevoke))
 	mux.Handle("POST /v1/changes", s.auth(s.commit))
 	mux.Handle("POST /v1/preview", s.auth(s.preview))
 	mux.Handle("POST /v1/tokens", s.auth(s.issueToken))
@@ -226,8 +253,25 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/enroll", s.enroll)
 	mux.Handle("GET /v1/ap/config", s.apAuth(s.apPoll))
 	mux.Handle("GET /v1/ap/agent", s.apAuth(s.agentManifest))
+	mux.Handle("GET /v1/ap/cert/{sha256}", s.apAuth(s.apCert))
 	mux.Handle("GET /v1/ap/agent/files/{sha256}", s.apAuth(s.agentFile))
 	mux.Handle("GET /v1/agent/versions", s.auth(s.agentVersions))
+	// The firmware the manager keeps for its APs (0361).
+	mux.Handle("GET /v1/firmware", s.auth(s.firmwareList))
+	mux.Handle("POST /v1/firmware", s.auth(s.firmwareAdd))
+	mux.Handle("DELETE /v1/firmware/{sha256}", s.auth(s.firmwareRemove))
+	mux.HandleFunc("GET /v1/firmware/files/{sha256}", s.firmwareFile)
+	mux.Handle("POST /v1/aps/{ap}/firmware", s.auth(s.flash))
+	mux.Handle("GET /v1/firmware/rollout", s.auth(s.firmwareRollout))
+	mux.Handle("GET /v1/firmware/soak", s.auth(s.firmwareSoak))
+	// How alerts are handled (0369): the kinds there are, a person's word
+	// that they have one in hand, and a test of where a node's go.
+	mux.Handle("GET /v1/alerts/kinds", s.auth(s.alertKinds))
+	mux.Handle("POST /v1/alerts/ack", s.auth(s.alertAck))
+	mux.Handle("DELETE /v1/alerts/ack", s.auth(s.alertAck))
+	mux.Handle("POST /v1/notify/test", s.auth(s.notifyTest))
+	// The clients a fault touches, counted by the lines a site sets (0368).
+	mux.Handle("GET /v1/clients/health", s.auth(s.clientsHealth))
 	mux.Handle("POST /v1/ap/render", s.apAuth(s.render))
 	mux.Handle("POST /v1/ap/applied", s.apAuth(s.applied))
 	mux.Handle("POST /v1/ap/state", s.apAuth(s.state))
@@ -237,6 +281,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /v1/ap/live", s.apAuth(s.apLive))
 	mux.Handle("POST /v1/ap/live", s.apKnown(s.apLiveSaid))
 	mux.Handle("GET /v1/ap/keys", s.apAuth(s.apKeys))
+	mux.Handle("POST /v1/ap/portal", s.apAuth(s.apPortal))
 	mux.Handle("GET /v1/ap/ft", s.apAuth(s.apFT))
 	mux.Handle("GET /v1/ap/trust", s.apAuth(s.apTrust))
 	mux.Handle("GET /v1/ap/actions", s.apAuth(s.apActions))
@@ -303,11 +348,13 @@ func meantToWait(w http.ResponseWriter) {
 	}
 }
 
+// WriteHeader notes the status the answer goes out with, and sends it.
 func (w *statusWriter) WriteHeader(code int) {
 	w.status = code
 	w.ResponseWriter.WriteHeader(code)
 }
 
+// Unwrap is the writer beneath, for http.ResponseController to reach.
 func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 // call is one authenticated request: who is asking, and the state they see.
@@ -372,14 +419,22 @@ type apiError struct {
 	msg  string
 }
 
+// Error is the message, as the caller is told it.
 func (e *apiError) Error() string { return e.msg }
 
 var errNotFound = &apiError{http.StatusNotFound, "not found"}
 
+// badRequest is a 400 with a message, written as fmt.Sprintf does.
 func badRequest(format string, args ...any) error {
 	return &apiError{http.StatusBadRequest, fmt.Sprintf(format, args...)}
 }
 
+// status is the HTTP status an error is answered with: the one an apiError
+// names; 403 for what the caller may not do; 404 for what is not there; 409
+// for what conflicts with what is there, a lock or a name in use; 410 for an
+// invite that has run out; 400 for a change that is not well formed; 503
+// where Landing Zone is full; and 500 for anything else, which is the
+// manager's own fault.
 func status(err error) int {
 	var ae *apiError
 	var le *hierarchy.LockedError
@@ -442,6 +497,8 @@ func status(err error) int {
 	return http.StatusInternalServerError
 }
 
+// writeJSON answers with a status and v as JSON. A value that cannot be
+// written is logged: the status has gone out by then.
 func writeJSON(w http.ResponseWriter, code int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
@@ -450,6 +507,7 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 	}
 }
 
+// writeError answers with a status and {"error": msg}.
 func writeError(w http.ResponseWriter, code int, msg string) {
 	writeJSON(w, code, map[string]string{"error": msg})
 }
@@ -472,6 +530,8 @@ func root(w http.ResponseWriter, _ *http.Request) {
 	})
 }
 
+// health says the manager is up, and how far its change log has come: GET
+// /healthz, which asks for no sign-in.
 func (s *Server) health(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "seq": s.log.Seq()})
 }
@@ -520,6 +580,8 @@ func may(c call, tree change.TreeName, t *hierarchy.Tree, node hierarchy.NodeID,
 	return c.state.Access.May(c.actor, string(tree), chain, x)
 }
 
+// treeOf is the tree a path names, locations or services: not found for any
+// other name.
 func treeOf(state *change.State, name string) (change.TreeName, *hierarchy.Tree, error) {
 	switch change.TreeName(name) {
 	case change.Locations:

@@ -90,6 +90,7 @@ func CheckPassphrase(p string) error {
 // ValidID says whether id can name a key.
 func ValidID(id string) bool { return idRE.MatchString(id) }
 
+// printable says a text is printable ASCII throughout.
 func printable(s string) bool {
 	for i := 0; i < len(s); i++ {
 		if s[i] < ' ' || s[i] > '~' {

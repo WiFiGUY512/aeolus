@@ -48,7 +48,7 @@ func New(api http.Handler, version string) http.Handler {
 
 // Server is the adapter's MCP server over api, with no Authorization of its
 // own: for the manager's use in its own process, where api is the API as
-// one of its accounts (api.As), as the advisor reads it (0205).
+// one of its accounts, as the advisor reads it (0205).
 func Server(api http.Handler, version string) *mcp.Server {
 	return server(client{api: api}, version)
 }
@@ -65,8 +65,11 @@ type apiError struct {
 	Message string
 }
 
+// Error is the manager's message with its HTTP status.
 func (e *apiError) Error() string { return fmt.Sprintf("%s (HTTP %d)", e.Message, e.Status) }
 
+// call makes one request of the API, as the caller, and gives its answer
+// as it reads: an apiError with the manager's reason where it refused.
 func (c client) call(ctx context.Context, method, path string, body any) (any, error) {
 	var rd *bytes.Reader
 	if body != nil {
@@ -160,6 +163,13 @@ type clientsIn struct {
 	Offset int    `json:"offset,omitempty" jsonschema:"optional: how many to pass over, to page through"`
 }
 
+type wiredIn struct {
+	Under  string `json:"under,omitempty" jsonschema:"optional: a Locations folder or AP; only hosts on the ports of the APs below it"`
+	Find   string `json:"find,omitempty" jsonschema:"optional: part of a MAC, a name or an address, or a port's whole name, such as lan2"`
+	Limit  int    `json:"limit,omitempty" jsonschema:"optional: how many, 100 unless set, at most 500"`
+	Offset int    `json:"offset,omitempty" jsonschema:"optional: how many to pass over, to page through"`
+}
+
 type connectionsIn struct {
 	MAC    string `json:"mac" jsonschema:"the client's MAC, such as aa:bb:cc:00:11:22"`
 	Limit  int    `json:"limit,omitempty" jsonschema:"optional: how many attempts, 50 unless set, at most 200"`
@@ -231,6 +241,50 @@ type keysIn struct {
 	Network string `json:"network" jsonschema:"the network's ID"`
 }
 
+// A backup of the manager asked for now (0374).
+type backupIn struct {
+	Records bool `json:"records,omitempty" jsonschema:"optional: true for one that holds what the manager has recorded of the APs and clients too; gigabytes, and minutes to make"`
+}
+
+// A flash asked of one AP (0361).
+type flashIn struct {
+	AP      string `json:"ap" jsonschema:"AP ID in the Locations tree"`
+	Release string `json:"release" jsonschema:"the release to flash, as list_firmware names it, one that fits the AP's board"`
+	Again   bool   `json:"again,omitempty" jsonschema:"optional: true to flash a release the AP already runs, which is otherwise refused"`
+}
+
+type underIn struct {
+	Under string `json:"under,omitempty" jsonschema:"optional: a Locations folder or AP; only the APs below it"`
+}
+
+type soakIn struct {
+	Under string `json:"under,omitempty" jsonschema:"optional: a Locations folder or AP; only the APs below it"`
+	Since string `json:"since,omitempty" jsonschema:"optional: a time to count from for every AP, as 2026-11-12T03:00:00Z, in place of each AP's own since; no further back than 30 days"`
+}
+
+// What a network's portal takes (0371, 0372).
+type portalEndIn struct {
+	Folder  string `json:"folder" jsonschema:"the Services folder the network is defined in"`
+	Network string `json:"network" jsonschema:"the network's ID"`
+	MAC     string `json:"mac" jsonschema:"the client's MAC, as aa:bb:cc:dd:ee:ff"`
+}
+
+type vouchersMakeIn struct {
+	Folder    string `json:"folder" jsonschema:"the Services folder the network is defined in"`
+	Network   string `json:"network" jsonschema:"the network's ID"`
+	Count     int    `json:"count" jsonschema:"how many to make, 1 to 200"`
+	Minutes   int    `json:"minutes" jsonschema:"the minutes each is good for, from its first use: 5 to 43200"`
+	Devices   int    `json:"devices,omitempty" jsonschema:"optional: the devices each allows, 1 unless set, at most 32"`
+	ValidDays int    `json:"valid_days,omitempty" jsonschema:"optional: the days in which each may be first used, 30 unless set, at most 365"`
+	Note      string `json:"note,omitempty" jsonschema:"optional: a note, as who they are for"`
+}
+
+type voucherRevokeIn struct {
+	Folder  string `json:"folder" jsonschema:"the Services folder the network is defined in"`
+	Network string `json:"network" jsonschema:"the network's ID"`
+	ID      string `json:"id" jsonschema:"the voucher's ID, as list_vouchers gives it"`
+}
+
 type treeIn struct {
 	Tree string `json:"tree" jsonschema:"locations or services"`
 }
@@ -275,6 +329,8 @@ type changeIn struct {
 
 type empty struct{}
 
+// server is the MCP server: each tool one request of the API, or a few, made
+// as the caller, so that a tool can do no more than its caller may.
 func server(c client, version string) *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{Name: "aeolus", Version: version}, &mcp.ServerOptions{Instructions: instructions})
 	readOnly := &mcp.ToolAnnotations{ReadOnlyHint: true}
@@ -299,7 +355,7 @@ func server(c client, version string) *mcp.Server {
 			out, err := c.call(ctx, "GET", "/v1/trees/"+url.PathEscape(in.Tree)+"/nodes/"+url.PathEscape(in.Node), nil)
 			return nil, out, err
 		})
-	mcp.AddTool(s, &mcp.Tool{Name: "get_ap_config", Description: "An AP's fully resolved config: Location fields, networks from its service folders, its version, and whether the whole config passes its check. Its condition says when it was last seen and from where, the version it last reported running and whether that is current (in_sync), and its latest render check, apply and state report.", Annotations: readOnly},
+	mcp.AddTool(s, &mcp.Tool{Name: "get_ap_config", Description: "An AP's fully resolved config: Location fields, networks from its service folders, its version, and whether the whole config passes its check. Its condition says when it was last seen and from where, stale ({why, since}: offline, or reports where its state reports stopped) where its last report no longer speaks for it and who that lists is not on it now (0392), the version it last reported running and whether that is current (in_sync), and its latest render check, apply and state report.", Annotations: readOnly},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in apIn) (*mcp.CallToolResult, any, error) {
 			out, err := c.call(ctx, "GET", "/v1/aps/"+url.PathEscape(in.AP)+"/config", nil)
 			return nil, out, err
@@ -323,7 +379,7 @@ func server(c client, version string) *mcp.Server {
 			out, err := c.call(ctx, "GET", "/v1/dhcp/relayed", nil)
 			return nil, out, err
 		})
-	mcp.AddTool(s, &mcp.Tool{Name: "list_alerts", Description: "What needs attention on the APs you can view (0099), most urgent first, with counts by severity; an AP in maintenance (0218, maintenance.on with until and why at a Locations node; with maintenance.hold too, a test window, 0344, in which the AP holds still: no RRM channel or power moves, no steering, no agent update, no client test on a schedule, until it ends by the AP's own clock) has its alerts last, each with maintenance saying so, counted apart as maintenance and never sent: critical (clients are or will be without service: an AP offline, a config refused or put back, a network with no transport, a loop, netifd's lost wireless object, a radio with none of its networks on the air for 4 minutes or more, 0216; a radio whose firmware crashed and did not come back, fw-crash, 0310, two minutes on or said lost), warning (a radio whose firmware crashed and came back, in the last 6 hours, or is starting again, fw-crash, 0310; a config held, a radio with some of its networks not on the air for 4 minutes or more (0216), a client the APs served heard sending to a rogue in the last 15 minutes (client-on-rogue, 0160), an agent update rolled back, a tunnel down, a network on its fallback, a VLAN silent on the uplink, DHCP that does not answer, an AP behind its version, a network that failed its last two client tests on an AP, a client that came online at an AP 20 times or more in the last hour and drops its connection itself, rejoins, 0190: it blames the AP's radio only where the client stayed on another AP in that hour, and the client or what is beyond the APs where it did the same on the others, 0200, and the weaker link where the AP it stayed on heard it 10 dB or more more strongly and this one at -75 dBm or under, 0312, a client a person named that struggles over two hours, on the AP it struggles on (0306), with where it did better in the last two days, if it did (0309), struggling, 0233: four moves or more between that AP's bands, 30% or more of the frames to it sent again, or slow for its signal on 5 or 6 GHz, under 120 Mbit/s at -60 dBm or better and a bar 6.5 lower a dB below that to -75, 0242 and 0250; a radio that runs slowly, slow-radio, 0242: its last three client tests that measured speed each got under a third of their tester's usual from it, down or up, and no other tester got its usual from it since (0308); state reports the manager refused whole in the last 15 minutes, reports-refused, or took without elements of a list it could not read, report-trimmed, keyed by the list, 0290; an AP that calls, has been up 10 minutes and serves networks, whose radios sent no minute for 10 minutes, or one serving radio that sent none while the others' come, minutes-stopped, 0311; an AP that calls whose state reports stopped over 15 minutes ago, reports-stopped, 0315; a client pinned to it heard there far weaker than its usual over the last half hour, moved perhaps, pin-moved, 0340; a library some process on the AP holds two builds of at once, mixed-libs, keyed by the library, 0317) and info (waiting in Landing Zone, a clock not synced). With under, only the APs below that Locations node. Worked out from what the manager has on each call, so an alert ends when its cause does.", Annotations: readOnly},
+	mcp.AddTool(s, &mcp.Tool{Name: "list_alerts", Description: "What needs attention on the APs you can view (0099), most urgent first, with counts by severity; an AP in maintenance (0218, maintenance.on with until and why at a Locations node; with maintenance.hold too, a test window, 0344, in which the AP holds still: no RRM channel or power moves, no steering, no agent update, no client test on a schedule, until it ends by the AP's own clock) has its alerts last, each with maintenance saying so, counted apart as maintenance and never sent; so has an alert that stands on what happened while its AP was in maintenance that has ended since (0398: it says when the last of it happened, last, and maintenance says it happened in that maintenance and not since, with maintenance_ended when that ended; more of it after makes it an alert as any, and so is one that was there before that maintenance began, 0400): critical (clients are or will be without service: an AP offline, a config refused or put back, a network with no transport, a loop, netifd's lost wireless object, a radio with none of its networks on the air for 4 minutes or more, 0216; a radio whose firmware crashed and did not come back, fw-crash, 0310, two minutes on or said lost), warning (a radio whose firmware crashed and came back, in the last 6 hours, or is starting again, fw-crash, 0310; a config held, a radio with some of its networks not on the air for 4 minutes or more (0216), a radio with networks on the air that said it sent at 0 dBm or less in each of its last three minutes, so that they reach a fraction of how far they should, radio-no-power, keyed by the band (0408), a client the APs served heard sending to a rogue in the last 15 minutes (client-on-rogue, 0160), an agent update rolled back, an AP whose firewall for the networks whose clients reach the internet alone is not loaded, so they reach everything their network does, reach-open (0370), an AP whose flash by the manager did not go as it should (0367): firmware-refused, its own checks turned the image down and nothing was written, or firmware-failed, it came back on another release, never restarted, or has not been heard from since it said it flashes, which holds the rest of its folder's APs unflashed, a tunnel down, a network on its fallback, a VLAN silent on the uplink, DHCP that does not answer, an AP behind its version, a network that failed its last two client tests on an AP, a client that came online at an AP 20 times or more in the last hour and drops its connection itself, rejoins, 0190: it blames the AP's radio only where the client stayed on another AP in that hour, and the client or what is beyond the APs where it did the same on the others, 0200, and the weaker link where the AP it stayed on heard it 10 dB or more more strongly and this one at -75 dBm or under, 0312, a client a person named that struggles over two hours, on the AP it struggles on (0306), with where it did better in the last two days, if it did (0309), struggling, 0233: four moves or more between that AP's bands, 30% or more of the frames to it sent again, or slow for its signal on 5 or 6 GHz, under 120 Mbit/s at -60 dBm or better and a bar 6.5 lower a dB below that to -75, 0242 and 0250; a radio that runs slowly, slow-radio, 0242: its last three client tests that measured speed each got under a third of their tester's usual from it, down or up, and no other tester got its usual from it since (0308); state reports the manager refused whole in the last 15 minutes, reports-refused, or took without elements of a list it could not read, report-trimmed, keyed by the list, 0290; an AP that calls, has been up 10 minutes and serves networks, whose radios sent no minute for 10 minutes, or one serving radio that sent none while the others' come, minutes-stopped, 0311; an AP that calls whose state reports stopped over 15 minutes ago, reports-stopped, 0315; a client pinned to it heard there far weaker than its usual over the last half hour, moved perhaps, pin-moved, 0340; a library some process on the AP holds two builds of at once, mixed-libs, keyed by the library, 0317) and info (waiting in Landing Zone, a clock not synced, no image for its board among the firmware releases its folders name, firmware-no-image). With under, only the APs below that Locations node. The switches read for those APs (system.switches, 0357) have warnings too, each the Locations node's they are set at (in ap) and named by the switch: switch-unread, a switch the manager could not read for five minutes, with why; and of a port an AP is plugged in to, the port the way out leaves by, or a link to another switch: switch-port-full (70% of its link or more on average in three minutes of the last 15; not an AP's port), switch-port-drops (100 frames or more discarded of what it was to send in 15 minutes), switch-port-errors (10 or more in 15 minutes) and switch-port-flaps (its link lost twice or more in an hour; not an AP's port). An alert a person has in hand (0369) has acknowledged {by, at, note?}: it is listed after the rest, counted apart as acknowledged, and not sent. Worked out from what the manager has on each call, so an alert ends when its cause does.", Annotations: readOnly},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in alertsIn) (*mcp.CallToolResult, any, error) {
 			path := "/v1/alerts"
 			if in.Under != "" {
@@ -332,7 +388,7 @@ func server(c client, version string) *mcp.Server {
 			out, err := c.call(ctx, "GET", path, nil)
 			return nil, out, err
 		})
-	mcp.AddTool(s, &mcp.Tool{Name: "get_assurance", Description: "Service assurance (0123): the client tests (0121) of the APs you can view that can test, through the air with a scan radio or over the wire (0128), over the last hours (24 unless set, at most 720). testers: each such AP, how often it is asked for a test on a schedule (every, in minutes; 0 for never; set with make_change on assurance.tests.every at a folder, assurance.tests.speed for a measurement against the local speed server in them and assurance.tests.speed_remote for one against the remote server (0134), and assurance.tests.over for which tests, 0131: air, through the air by an AP with a scan radio, which it is unless set; wire, over the wire by every AP below, a scan radio or none, each of its networks, 0128; or both. A tester says which in over, has wire true where it is asked for tests over the wire and can make them, and what it tests over the wire has wire for its band) and how many things it tests in turn. checks: each thing tested, a network on an AP on a band, by which AP, with how many of its tests passed and failed, its latest, and whether it is failing (its last two failed, which is also an alert on the AP it failed on), the failing first; way is what its tests' ways online come to, a point at a time (0130): at each point how many passed it, how many stopped there, and the middle (ms), least and most of their times in ms. A test's own detail.way is its points in order, each ok, bad, begun or none, with how long it took. tests: the latest 50, newest first, each as ap_action lists it. round: a round of every test asked by hand that the APs are in (ask_assurance_round, 0129), with which tests it is of (over: air, wire or both, 0131), how many things that is, and how many were asked for and are done since. joins: how the clients' own attempts to come online went over the same time (0127), a network each, on every AP you can view, scan radio or none: how many clients tried, got on (online) and did not (failed), each counted by the latest of its attempts to come to anything, how long one typically took to come online (typical_ms: until the network had let it on and given its address, 0322; not until it first asked for anything, which an IoT device may not do for seconds), where the failed attempts stopped and why (stops, the most clients first), each AP's part (aps), the attempts' way online a point at a time as a check's is (way, over way_of attempts), and failing where three clients or more were let on at an AP in the last hour and got no further (no address, no gateway, no DNS), being half or more of those let on there, which is the alert joins-failing on that AP. With under, only the APs below that Locations node.", Annotations: readOnly},
+	mcp.AddTool(s, &mcp.Tool{Name: "get_assurance", Description: "Service assurance (0123): the client tests (0121) of the APs you can view that can test, through the air with a scan radio or over the wire (0128), over the last hours (24 unless set, at most 720). testers: each such AP, how often it is asked for a test on a schedule (every, in minutes; 0 for never; set with make_change on assurance.tests.every at a folder, assurance.tests.speed for a measurement against the local speed server in them and assurance.tests.speed_remote for one against the remote server (0134), each AP measuring once every assurance.tests.speed_every minutes (0406: 240 unless set, at a time of its own, never two APs against one server at once, each time the radio it measured longest ago; a test that came back with no speed, as of a network that cannot reach the server, was no measurement, and the AP measures at its next turn through another thing, 0407; 0 for with every test; a tester says it in speed_every), and assurance.tests.over for which tests, 0131: air, through the air by an AP with a scan radio, which it is unless set; wire, over the wire by every AP below, a scan radio or none, each of its networks, 0128; or both. A tester says which in over, has wire true where it is asked for tests over the wire and can make them, and what it tests over the wire has wire for its band) and how many things it tests in turn. checks: each thing tested, a network on an AP on a band, by which AP, with how many of its tests passed and failed, its latest, and whether it is failing (its last two failed, which is also an alert on the AP it failed on), the failing first; way is what its tests' ways online come to, a point at a time (0130): at each point how many passed it, how many stopped there, and the middle (ms), least and most of their times in ms. A test's own detail.way is its points in order, each ok, bad, begun or none, with how long it took. tests: the latest 50, newest first, each as ap_action lists it. round: a round of every test asked by hand that the APs are in (ask_assurance_round, 0129), with which tests it is of (over: air, wire or both, 0131), how many things that is, and how many were asked for and are done since. joins: how the clients' own attempts to come online went over the same time (0127), a network each, on every AP you can view, scan radio or none: how many clients tried, got on (online) and did not (failed), each counted by the latest of its attempts to come to anything, how long one typically took to come online (typical_ms: until the network had let it on and given its address, 0322; not until it first asked for anything, which an IoT device may not do for seconds), where the failed attempts stopped and why (stops, the most clients first), each AP's part (aps), the attempts' way online a point at a time as a check's is (way, over way_of attempts), and failing where three clients or more were let on at an AP in the last hour and got no further (no address, no gateway, no DNS), being half or more of those let on there, which is the alert joins-failing on that AP. With under, only the APs below that Locations node.", Annotations: readOnly},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in usageIn) (*mcp.CallToolResult, any, error) {
 			q := url.Values{}
 			if in.Under != "" {
@@ -354,6 +410,18 @@ func server(c client, version string) *mcp.Server {
 				q.Set("hours", fmt.Sprint(in.Hours))
 			}
 			out, err := c.call(ctx, "GET", "/v1/roaming?"+q.Encode(), nil)
+			return nil, out, err
+		})
+	mcp.AddTool(s, &mcp.Tool{Name: "get_client_health", Description: "The clients a fault touches, counted by cause (0368), on the APs you can view, over the last hours (2 unless set, at most 24); with under, the APs below that Locations node. Each client is judged where it was heard last, by the lines its AP's folders set (health.weak_signal, -80 dBm unless set; health.slow_rate, 30 Mbit/s; health.resent, 20 percent; health.rejoins, 20 an hour). clients is how many there were and affected how many a fault touches. causes, each {cause, clients}: no-join (its latest attempt to get on a network failed), rejoins (it came online at one AP that many times in the last hour), weak (the middle of its signal is at or under the line, over five minutes or more), resent (more of what was sent to it was sent again than the line, over three busy minutes or more) and slow (on 5 or 6 GHz, its middle rate over its busy minutes is under the line). by has the same by band, ssid and ap, each {key, name?, clients, affected}. list is the clients a fault touches, those with the most faults first, each {mac, name?, ap, ap_name, band?, ssid?, signal?, rate?, resent?, minutes?, busy?, times?, stage?, causes, last}.", Annotations: readOnly},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in usageIn) (*mcp.CallToolResult, any, error) {
+			q := url.Values{}
+			if in.Under != "" {
+				q.Set("under", in.Under)
+			}
+			if in.Hours > 0 {
+				q.Set("hours", fmt.Sprint(in.Hours))
+			}
+			out, err := c.call(ctx, "GET", "/v1/clients/health?"+q.Encode(), nil)
 			return nil, out, err
 		})
 	mcp.AddTool(s, &mcp.Tool{Name: "get_compatibility", Description: "How each maker's Wi-Fi clients fare on each model of AP, a band at a time (0193), on the APs you can view, over the last hours (24 unless set, at most 720); with under, the APs below that Locations node. groups: each {maker (from the MAC's OUI; a private address, or unknown), model (the AP's), band, clients, attempts, online, failed, per_hour (how many times an hour the middle client came online again at an AP while it was there: 0 for one that stayed; counted over an hour at least where a client came online fewer than 20 times there, so one rejoin is not a loop), looping (clients that came online again 20 times an hour or more, as one that drops its connection itself, 0190), aps, worst (up to 5 clients, the most often first: mac, host, ap, ap_name, joins, per_hour), trouble, everywhere}. trouble is said where a maker's clients loop on one model and band, with where, on other models, they stay: a device that does not get on with a kind of radio, not one client's bad day. Where they loop on other models too, it is everywhere instead, and no trouble: the looping is no model's, and points at the clients or the path beyond the APs (0200). The troubled come first. The APs' own test clients are left out.", Annotations: readOnly},
@@ -380,7 +448,7 @@ func server(c client, version string) *mcp.Server {
 			out, err := c.call(ctx, "GET", "/v1/network?"+q.Encode(), nil)
 			return nil, out, err
 		})
-	mcp.AddTool(s, &mcp.Tool{Name: "get_steering", Description: "Whether steering works (0139): what the steering of the APs you can view asked of clients and what came of it (0138), over the last hours (24 unless set, at most 720); with under, the APs below that Locations node. The manager keeps each asking an AP's steering says in its state reports, once, so the counts are of the time asked for and not since an AP's steering last started. networks: each {network, counts, aps}, counts being for each way (suggest: a client asked to move to a higher band by 802.11v; hold: one kept off 2.4 GHz a moment as it came to join; sticky: a client told to go, weak or heard more strongly by another AP by its probes, or saying it hears another AP more strongly, 802.11k (0289)) how many were asked and how many came to each end: moved (it went to a better band here), refused (it said no), stayed, left (it went elsewhere), joined (held off, it joined 2.4 GHz all the same), recovered (a weak client was heard well again), back (moved up, it came back down within five minutes; or, put off by sticky, it came back within ten minutes, as a record of its own where its asking had ended as left, 0289). aps: the same an AP at a time, each {ap, name, counts}. clients: the 20 asked most, each {mac, host, asked, moved, refused, back, last}. latest: the latest 100 askings, each {at, ap, ap_name, mac, host, network, method, from, to, asked, answer, code, signal, outcome, took, why, elsewhere}: from the band it was on, to the bands it was pointed at, asked btm (a transition request), held, kick or none, answer accepted or refused with the client's 802.11v status code, signal in dBm, took in seconds; for sticky, why (weak; better: another AP heard it more strongly, or it said it hears another AP more strongly; home: it was not where a person said it belongs, homes.<mac> at a Locations folder, 0319; or nearest: another AP heard it 5 dB or more better and its rule, homes.<mac>.nearest, sends it to the AP that hears it best, 0321) and elsewhere, that AP {ap, name, signal} where you may view it, signal only where it was heard there; after (0291), where the client was let on next within five minutes of the asking's end {ap, ap_name (where you may view it), band, signal, at}, looked for only on an asking (not a came-back record that asks nothing) that ended moved, left, came back or joined, and result, what that came to: back (where it was asked from), band (on another band, not compared), stronger or weaker (heard 3 dB or more better or worse there, on the same band), alike, or unknown (a signal not known). networks and their aps gain results, those counted over the latest askings weighed (at most 300). The tests' own clients are left out.", Annotations: readOnly},
+	mcp.AddTool(s, &mcp.Tool{Name: "get_steering", Description: "Whether steering works (0139): what the steering of the APs you can view asked of clients and what came of it (0138), over the last hours (24 unless set, at most 720); with under, the APs below that Locations node. The manager keeps each asking an AP's steering says in its state reports, once, so the counts are of the time asked for and not since an AP's steering last started. networks: each {network, counts, aps}, counts being for each way (suggest: a client asked to move to a higher band by 802.11v; hold: one kept off 2.4 GHz a moment as it came to join; sticky: a client told to go, weak or heard more strongly by another AP by its probes, or saying it hears another AP more strongly, 802.11k (0289); balance: a client on a full radio asked, never put off, to another AP whose radio of its band has fewer clients and hears it well (0381), elsewhere naming that AP) how many were asked and how many came to each end: moved (it went to a better band here), refused (it said no), stayed, left (it went elsewhere), joined (held off, it joined 2.4 GHz all the same), recovered (a weak client was heard well again), back (moved up, it came back down within five minutes; or, put off by sticky, it came back within ten minutes, as a record of its own where its asking had ended as left, 0289). aps: the same an AP at a time, each {ap, name, counts}. clients: the 20 asked most, each {mac, host, asked, moved, refused, back, last}. latest: the latest 100 askings, each {at, ap, ap_name, mac, host, network, method, from, to, asked, answer, code, signal, outcome, took, why, elsewhere}: from the band it was on, to the bands it was pointed at, asked btm (a transition request), held, kick or none, answer accepted or refused with the client's 802.11v status code, signal in dBm (of an asking by a rule of the nearest, the average of the client's looks over the last half minute, which it was judged by, 0380), took in seconds; for sticky, why (weak; better: another AP heard it more strongly, or it said it hears another AP more strongly; home: it was not where a person said it belongs, homes.<mac> at a Locations folder, 0319; or nearest: another AP heard it 5 dB or more better and its rule, homes.<mac>.nearest, sends it to the AP that hears it best, 0321) and elsewhere, that AP {ap, name, signal} where you may view it, signal only where it was heard there; after (0291), where the client was let on next within five minutes of the asking's end {ap, ap_name (where you may view it), band, signal, at}, looked for only on an asking (not a came-back record that asks nothing) that ended moved, left, came back or joined, and result, what that came to: back (where it was asked from), band (on another band, not compared), stronger or weaker (heard 3 dB or more better or worse there, on the same band), alike, or unknown (a signal not known). networks and their aps gain results, those counted over the latest askings weighed (at most 300). The tests' own clients are left out.", Annotations: readOnly},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in usageIn) (*mcp.CallToolResult, any, error) {
 			q := url.Values{}
 			if in.Under != "" {
@@ -472,7 +540,7 @@ func server(c client, version string) *mcp.Server {
 			out, err := c.call(ctx, "GET", "/v1/alerts/history?"+q.Encode(), nil)
 			return nil, out, err
 		})
-	mcp.AddTool(s, &mcp.Tool{Name: "list_airspace", Description: "The Wi-Fi networks the APs you can view hear (0106), once each by BSSID, with its SSID, band and channel, and every AP that hears it with its signal and when it last did, the strongest first. Each is a rogue (it broadcasts one of Aeolus's SSIDs from a BSSID no AP names as its own: an evil twin, or a same-named AP Aeolus does not manage), known (such a BSSID a folder's rogues.known says is no rogue; set it with make_change to quiet one), aeolus (one of the APs' own, heard by an AP that is not its radio neighbour) or other; rogues first. Only APs with radio resource management on listen. With under, only the APs below that Locations node.", Annotations: readOnly},
+	mcp.AddTool(s, &mcp.Tool{Name: "list_airspace", Description: "The Wi-Fi networks the APs you can view hear (0106, 0362), once each by BSSID, with its maker by the BSSID's prefix (maker; maker_derived where taken from a sibling BSSID heard with it, or its own with the locally administered bit cleared), its SSID (empty where hidden), band and channel, every AP that hears it with its signal and when it last did, the strongest first, wire: what the scan radios' wire check found (on, with the VLANs; off, with how many looks; unchecked: no scan radio hears it), and clients: how many clients were heard on it over the last 24 hours. One rule says what each is, here, in list_threats and in the alerts: rogue (not one of the APs' and on your wire: in your network for certain), suspect (one of Aeolus's SSIDs from a BSSID no AP names as its own, not seen on your wire: an evil twin, a neighbour's AP of that name, or one of yours out of reach), known (either, where a folder's rogues.known or rogues.named names the BSSID; quiet one with make_change, best as rogues.named.<bssid> {name, until}: each entry its own, until a UTC day or day and time, known ten minutes past it, 0417; known_as and known_until say what a named one is), aeolus (one of the APs' own, heard by an AP that is not its radio neighbour) or other; rogues first, then suspects. list_threats gives the rogues, suspects and known ones of this list, with the clients heard on them. An AP listens with radio resource management on, or with a scan radio; one that stopped reporting hears nothing. With under, only the APs below that Locations node.", Annotations: readOnly},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in alertsIn) (*mcp.CallToolResult, any, error) {
 			path := "/v1/airspace"
 			if in.Under != "" {
@@ -481,7 +549,7 @@ func server(c client, version string) *mcp.Server {
 			out, err := c.call(ctx, "GET", path, nil)
 			return nil, out, err
 		})
-	mcp.AddTool(s, &mcp.Tool{Name: "list_threats", Description: "The threats the APs you can view find (0160). rogues: the rogue APs, suspects and known ones the APs hear now, once each by BSSID, with its maker by the BSSID's prefix (maker; maker_derived where taken from a sibling BSSID heard with it, or its own with the locally administered bit cleared), its SSID, band and channel, the APs that hear it, the strongest first, and wire: what the scan radios' wire check found (on: frames sent on your network came out of its radio, with the VLANs; off: they looked, looks times, and never saw that; unchecked: no scan radio hears it). Its kind is rogue (not one of the APs' and on your wire: in your network for certain), suspect (one of Aeolus's SSIDs, not seen on your wire: an evil twin, a neighbour's AP of that name, or one of yours out of reach) or known (marked known by a folder's rogues.known; set it with make_change). clients: the clients the scan radios heard on a rogue or suspect over the last hours (24 unless set, at most 2160), the last heard first: MAC, the rogue's BSSID, SSID and kind now, first and last heard, frames, the APs that heard it, whether it is one the APs have served (ours, with its host name) and the networks that block it. dhcp: the networks on which more than one DHCP server answered in the last hour, or, where a network lists the servers it has (network.<id>.dhcp_servers, by address or MAC), one that is not among them; each server with its address, MAC, answers, when it last answered, the APs that saw it, and known where it is one the network lists. Only APs with a scan radio check the wire and hear clients. With under, only the APs below that Locations node.", Annotations: readOnly},
+	mcp.AddTool(s, &mcp.Tool{Name: "list_threats", Description: "The threats the APs you can view find (0160). rogues: the rogue APs, suspects and known ones the APs hear now, as list_airspace lists them and by the same rule (0362), once each by BSSID, with its maker by the BSSID's prefix (maker; maker_derived where taken from a sibling BSSID heard with it, or its own with the locally administered bit cleared), its SSID, band and channel, the APs that hear it, the strongest first, and wire: what the scan radios' wire check found (on: frames sent on your network came out of its radio, with the VLANs; off: they looked, looks times, and never saw that; unchecked: no scan radio hears it). Its kind is rogue (not one of the APs' and on your wire: in your network for certain), suspect (one of Aeolus's SSIDs, not seen on your wire: an evil twin, a neighbour's AP of that name, or one of yours out of reach) or known (marked known by a folder's rogues.known or rogues.named, 0417; set it with make_change). clients: the clients the scan radios heard on a rogue or suspect over the last hours (24 unless set, at most 2160), the last heard first: MAC, the rogue's BSSID, SSID and kind now, first and last heard, frames, the APs that heard it, whether it is one the APs have served (ours, with its host name) and the networks that block it. dhcp: the networks on which more than one DHCP server answered in the last hour, or, where a network lists the servers it has (network.<id>.dhcp_servers, by address or MAC), one that is not among them; each server with its address, MAC, answers, when it last answered, the APs that saw it, and known where it is one the network lists. Only APs with a scan radio check the wire and hear clients. With under, only the APs below that Locations node.", Annotations: readOnly},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in usageIn) (*mcp.CallToolResult, any, error) {
 			q := url.Values{}
 			if in.Under != "" {
@@ -505,7 +573,7 @@ func server(c client, version string) *mcp.Server {
 			out, err := c.call(ctx, "GET", "/v1/usage?"+q.Encode(), nil)
 			return nil, out, err
 		})
-	mcp.AddTool(s, &mcp.Tool{Name: "get_client_journey", Description: "One Wi-Fi client's history across the APs you can view (0103), by its MAC, over the last hours (24 unless set, at most 720): its sessions, each on one AP, band and network, from and to, with its signal (min, max, mean), mean rate, retries (the share sent again over its busy minutes alone, those it moved a megabyte or more in, and busy_minutes, how many; none where it had none, or its minutes, kept 7 days, are gone: 0303), address and DHCP verdict; how often it roamed; and issues: a weak signal, many retries (over a fifth, over 3 busy minutes or more), a slow rate, no DHCP or a static address, moving back and forth between two APs, or coming online at one AP 20 times or more within an hour (rejoins, 0190: it drops its connection itself; read from the APs' records of its attempts, and where it is, moving back and forth is not said; it blames that AP's radio only where the client stayed on another AP, and the client or what is beyond the APs where it did the same on the others, 0200), or dropping off and coming back 4 times or more within an hour on whichever APs, away 10 s or more each time (drops, 0259: from why it left, 0255, and where it went next, 0258; a client moving between rooms is back at once, so is not one). Built from the APs' state reports, every few minutes, so a session's edges are to within a report.", Annotations: readOnly},
+	mcp.AddTool(s, &mcp.Tool{Name: "get_client_journey", Description: "One Wi-Fi client's history across the APs you can view (0103), by its MAC, over the last hours (24 unless set, at most 720): its sessions, each on one AP, band and network, from and to, with its signal (min, max, mean), mean rate, retries (the share sent again over its busy minutes alone, those it moved a megabyte or more in, and busy_minutes, how many; none where it had none, or its minutes, kept 7 days, are gone: 0303), address and DHCP verdict; how often it roamed; and issues: a weak signal, many retries (over a fifth, over 3 busy minutes or more), a slow rate, no DHCP or a static address, moving back and forth between two APs, or coming online at one AP 20 times or more within an hour (rejoins, 0190: it drops its connection itself; read from the APs' records of its attempts, and where it is, moving back and forth is not said; it blames that AP's radio only where the client stayed on another AP, and the client or what is beyond the APs where it did the same on the others, 0200), or dropping off and coming back 4 times or more within an hour on whichever APs, away 10 s or more each time (drops, 0259: from why it left, 0255, and where it went next, 0258; a client moving between rooms is back at once, so is not one), or struggling over the last two hours whatever hours is (0233, 0364: band-flips, four moves or more between one AP's bands; resent, 30% or more of the frames to it sent again over ten busy minutes or more; and, of a client a person named, slow-for-signal, slow on 5 or 6 GHz for how well it heard the AP: the function a named client's struggling alert asks, so the two say the same). Each issue has bar, the bar it crossed (trouble: rejoins, drops and the three it struggles by; look: any other warning; none: a note), and now, whether it began in the last two hours or is of the session the client is in or was last in. verdict is how the client is now: trouble, look or ok, the worst bar an issue of now crossed; an older issue stays listed and is no part of it. Built from the APs' state reports, every few minutes, so a session's edges are to within a report.", Annotations: readOnly},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in journeyIn) (*mcp.CallToolResult, any, error) {
 			path := "/v1/clients/" + url.PathEscape(in.MAC)
 			if in.Hours > 0 {
@@ -538,20 +606,14 @@ func server(c client, version string) *mcp.Server {
 		})
 	mcp.AddTool(s, &mcp.Tool{Name: "list_clients", Description: "Every Wi-Fi client ever seen whose last AP you can view (0118), the latest first, kept for good: each one's MAC, when it was first and last seen and on which AP and network, the host name it gives, who it signed in as, its address, how many times it tried to come online and how many of those failed, and how its latest attempt went. Find one by part of its MAC, host name, user or address.", Annotations: readOnly},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in clientsIn) (*mcp.CallToolResult, any, error) {
-			q := url.Values{}
-			if in.Under != "" {
-				q.Set("under", in.Under)
-			}
-			if in.Find != "" {
-				q.Set("q", in.Find)
-			}
-			if in.Limit > 0 {
-				q.Set("limit", fmt.Sprint(in.Limit))
-			}
-			if in.Offset > 0 {
-				q.Set("offset", fmt.Sprint(in.Offset))
-			}
+			q := pageQuery(in.Under, in.Find, in.Limit, in.Offset)
 			out, err := c.call(ctx, "GET", "/v1/clients?"+q.Encode(), nil)
+			return nil, out, err
+		})
+	mcp.AddTool(s, &mcp.Tool{Name: "list_wired", Description: "The hosts on the Ethernet ports of the APs you can view that are not their uplinks (0378): a device plugged into an AP's spare port, as the bridge the port is in learned it. Those there now first, then the latest heard: each {ap, ap_name, port, mac, vlan (0 where its bridge has none), first_seen, last_seen, here (its AP's latest report lists it), on (here, and its AP reports), name (what a person called it, set with name_client), host and address (as the DHCP the manager is relayed heard it, else as it was as a Wi-Fi client), maker or private, kind and os (a guess), is_ap (it is another of Aeolus's APs, by name), wifi_on (the AP it was a Wi-Fi client of in the last ten minutes: it is behind another AP on that port, or has both)}; total, and here, how many their APs list now. An AP lists a host for a quarter of an hour after it was last heard while its port's link is up, and 64 of a port. Find one by part of its MAC, name or address, or by a port's whole name. Only hosts an agent of v0.346.0 or later said are here.", Annotations: readOnly},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in wiredIn) (*mcp.CallToolResult, any, error) {
+			q := pageQuery(in.Under, in.Find, in.Limit, in.Offset)
+			out, err := c.call(ctx, "GET", "/v1/wired?"+q.Encode(), nil)
 			return nil, out, err
 		})
 	mcp.AddTool(s, &mcp.Tool{Name: "get_leaving", Description: "Why clients left (0255), on the APs you can view, over the last hours (24 unless set, at most 2160), a band at a time (never added together); with under, the APs below that Locations node; with mac, one client; with band, one band. Each leaving is named by who sent it off and with what reason, as the AP's hostapd frames said: leaving (the client said so), client-other (the client left saying something was wrong), idle, unheard (too many frames went unacknowledged: the client gone or out of reach), keys, signin, busy, state, sent-off (the AP sent it off, by its reason), network (the AP's frame to every station: the network went down or started anew), moved (Aeolus let go of it as it joined another AP, 0226), asked (a person disconnected it, 0107), steered (steering put it off, or a BSS transition), off-air (its network was taken off the air), silent (no frame from it or the AP: gone with no word). trouble marks the kinds worth a look. bands: each band's total and its kinds with counts, the most first; latest: the latest 50, each {at, ap, ap_name, mac, band, ssid, kind, words, trouble, by, frame, reason, reason_words, signal, last, inactive_ms, inactive_ago_s, next}, signal how strongly the AP last heard it, last its last minute there (tx_packets, tx_retries, tx_failed, rx_packets), inactive_ms how long it had sent nothing by the AP's latest report, and next where it went after (0258): its next attempt {ap, ap_name, after_s, outcome} on any AP within 10 minutes, after_s below 0 where it was joining another AP already; none where it made no attempt, as a client switched off. dropping: the clients that kept dropping (0259), the most first, each {mac, times, first, every_s, away_s, aps}: 4 times or more within an hour, on whichever APs, each a leaving that was not Aeolus's doing nor its network's, after which it tried to join again 10 s to 10 minutes later. The APs' own test clients are left out. Only leavings an agent of v0.206.0 or later said are here.", Annotations: readOnly},
@@ -589,6 +651,82 @@ func server(c client, version string) *mcp.Server {
 		func(ctx context.Context, _ *mcp.CallToolRequest, in keysIn) (*mcp.CallToolResult, any, error) {
 			q := url.Values{"folder": {in.Folder}, "network": {in.Network}}
 			out, err := c.call(ctx, "GET", "/v1/keys?"+q.Encode(), nil)
+			return nil, out, err
+		})
+	mcp.AddTool(s, &mcp.Tool{Name: "get_certificate", Description: "The manager's TLS certificate and its renewal (0375), for an admin at the Org. Every AP knows the manager by this certificate alone, and it is made for two years. current, and where there are such next and previous, each {sha256, fingerprint, from, ends, names, pem}; renews, when the manager makes the next one by itself (half a year before the current one ends); with a next one: aps, how many APs called in the last 30 days, hold, how many of them hold the next one, lacking, those that do not, switches, when the manager serves it by itself once every AP holds it, and switches_whoever, when it does whoever holds it. After a switch a script or adapter that pins the certificate needs the new one. Renewing by hand is done on the Org's Settings, not here.", Annotations: readOnly},
+		func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
+			out, err := c.call(ctx, "GET", "/v1/system/certificate", nil)
+			return nil, out, err
+		})
+	mcp.AddTool(s, &mcp.Tool{Name: "list_backups", Description: "The manager's backups of itself (0374), for an admin at the Org: kept says whether it keeps any, dir where on its host; every (hours), keep, records and sealed what the Org says of them, sealed that a passphrase is set and the backups can be taken away; making that one is being made; tried and error what came of the last one tried; and backups, the newest first, each {name, made, size, records, sealed}. A backup holds every setting, the sign-ins and the keys the APs know the manager by; aeolus restore, on the manager's host, puts one back.", Annotations: readOnly},
+		func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
+			out, err := c.call(ctx, "GET", "/v1/backups", nil)
+			return nil, out, err
+		})
+	mcp.AddTool(s, &mcp.Tool{Name: "make_backup", Description: "Make a backup of the manager now (0374), as before a change that is hard to take back: an admin's at the Org. It is kept on the manager's host with the others, sealed where the Org has set a passphrase, and the oldest past what the Org keeps is let go of. Without records it is made at once and is the answer; with records it takes minutes, and list_backups says how it went.", Annotations: &mcp.ToolAnnotations{DestructiveHint: ptr(false)}},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in backupIn) (*mcp.CallToolResult, any, error) {
+			out, err := c.call(ctx, "POST", "/v1/backups", map[string]any{"records": in.Records})
+			return nil, out, err
+		})
+	mcp.AddTool(s, &mcp.Tool{Name: "list_firmware", Description: "The firmware images the manager keeps (0361) and how each AP stands by them (0367). images: each release with its boards, version, revision, size and when it was added. rollout: for the APs you can view, each one's board, the release it runs, the releases its folder names for it (system.firmware.releases), whether it runs one of them, and where a flash was asked, how that goes: asked, flashing, flashed, refused, not taken or not back. With under, only the APs below that Locations node.", Annotations: readOnly},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in underIn) (*mcp.CallToolResult, any, error) {
+			images, err := c.call(ctx, "GET", "/v1/firmware", nil)
+			if err != nil {
+				return nil, nil, err
+			}
+			path := "/v1/firmware/rollout"
+			if in.Under != "" {
+				path += "?" + url.Values{"under": {in.Under}}.Encode()
+			}
+			rollout, err := c.call(ctx, "GET", path, nil)
+			return nil, map[string]any{"images": images, "rollout": rollout}, err
+		})
+	mcp.AddTool(s, &mcp.Tool{Name: "get_soak", Description: "How each AP you can view has held up on the firmware it runs (0396), for judging a build tried on some APs before it is given to all. Each AP with its board, release and build, and reported, when it last reported; since, and since_is: flashed, the restart it came up on its build at (the latest restart before which it reported another build), asked, the time you gave, or record, as far back as what is kept of it goes (30 days, or its first report), its build being older than that; up_since, its last start; restarts, each restart after since with its time, what its timeline says, and maintenance where it was in the AP's maintenance (0414: a test window's or a flash's, which says nothing of the build and is no part of steady_since); fw_crashes, each spell of a radio's firmware crashing since (its fw-crash alert as logged: at, ended, key, text; crashes of one radio within six hours are one spell); radios, each radio's minutes since: minutes it has a record of, missed, the minutes it has none of, at_updates, minutes missing at an update of its agent, which are the record's and not the radio's (before 0395 an update could cost one), at_maintenance, minutes missing all in the AP's maintenance (0414), at_idle, minutes missing while its AP's report from within the gap gave it no network to have on the air (0414), first and last, ended where its minutes stopped and its AP's report gives it no networks to have on the air (taken out of service: no gap; a radio the report gives no count of while others have one has none, 0414), and gaps, the newest first, at most 50, each at, minutes, update, maintenance, idle and ongoing (it should be on the air and sends none now). A minute without a record is one its radio gave no survey of: off the air, or its AP could not reach the manager for over an hour. steady_since is the latest of since, a restart, a crash's beginning and a gap's end, none of them in maintenance, left out while a gap goes on outside maintenance and of an AP that has not reported for 15 minutes, of whose radios nothing is said since. With under, only the APs below that Locations node. Worked out anew at most every two minutes."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in soakIn) (*mcp.CallToolResult, any, error) {
+			q := url.Values{}
+			if in.Under != "" {
+				q.Set("under", in.Under)
+			}
+			if in.Since != "" {
+				q.Set("since", in.Since)
+			}
+			path := "/v1/firmware/soak"
+			if len(q) > 0 {
+				path += "?" + q.Encode()
+			}
+			out, err := c.call(ctx, "GET", path, nil)
+			return nil, out, err
+		})
+	mcp.AddTool(s, &mcp.Tool{Name: "flash_ap", Description: "Ask one AP to flash a firmware release the manager keeps (0361): the AP fetches the image from the manager on its next poll, checks its size and hash and that it is for its board, keeps its config and the packages Aeolus needs, and flashes; it is off the air for a few minutes, its clients with it, so say so to the person first. A release the AP already runs is refused unless again is true. It needs the aps right on the AP. Read how it went with list_firmware, or the AP's actions.", Annotations: &mcp.ToolAnnotations{DestructiveHint: ptr(true)}},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in flashIn) (*mcp.CallToolResult, any, error) {
+			out, err := c.call(ctx, "POST", "/v1/aps/"+url.PathEscape(in.AP)+"/firmware", map[string]any{"release": in.Release, "again": in.Again})
+			return nil, out, err
+		})
+	mcp.AddTool(s, &mcp.Tool{Name: "list_portal_guests", Description: "Who a network's guest portal let on (0371), as the Services folder it is defined in has it: live, how many are let on now; sessions, each client with its MAC, its name where it has one, the AP it agreed at, at and until, live, the voucher that let it on where one did (0372), and ended_by and ended_at where a person ended it; those let on now first, then those of the last day whose time ran out or was ended. A network has a portal where its portal field is click (guests agree on a page the AP serves) or voucher (they type a code); each AP lets clients on by itself and the manager keeps the network's APs of one mind. can_end says whether you may end one.", Annotations: readOnly},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in keysIn) (*mcp.CallToolResult, any, error) {
+			q := url.Values{"folder": {in.Folder}, "network": {in.Network}}
+			out, err := c.call(ctx, "GET", "/v1/portal/sessions?"+q.Encode(), nil)
+			return nil, out, err
+		})
+	mcp.AddTool(s, &mcp.Tool{Name: "end_portal_guest", Description: "End a client's time on a network with a portal now (0371): its APs take it off within seconds, and it is shown the portal again. What an AP still holds of it does not bring it back; agreeing again, or a voucher's code, does. It needs the clients right at the network's folder. Nothing is in the change log.", Annotations: &mcp.ToolAnnotations{DestructiveHint: ptr(true)}},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in portalEndIn) (*mcp.CallToolResult, any, error) {
+			out, err := c.call(ctx, "POST", "/v1/portal/sessions/end", in)
+			return nil, out, err
+		})
+	mcp.AddTool(s, &mcp.Tool{Name: "list_vouchers", Description: "The vouchers of a network whose portal takes them (0372, portal: voucher): each its code (shown to one with the keys right there, empty otherwise), the minutes it is good for from its first use, the devices it allows and the MACs that used it, until when it may be first used, its note, who made it and when, when it was first used, its state (unused, in use, used up, expired: never used in its time, or revoked) and ends, when it lets no one on any longer. usable counts those that still let someone on.", Annotations: readOnly},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in keysIn) (*mcp.CallToolResult, any, error) {
+			q := url.Values{"folder": {in.Folder}, "network": {in.Network}}
+			out, err := c.call(ctx, "GET", "/v1/portal/vouchers?"+q.Encode(), nil)
+			return nil, out, err
+		})
+	mcp.AddTool(s, &mcp.Tool{Name: "make_vouchers", Description: "Make vouchers for a network whose portal takes them (0372): count of them, each a code of eight letters and digits, good for minutes from its first use on so many devices, and to be first used within valid_days. Returns them, codes and all, to hand out; the network's APs are sent their hashes within seconds and check a code themselves. It needs the keys right at the network's folder. Nothing is in the change log, and no AP is re-versioned.", Annotations: &mcp.ToolAnnotations{DestructiveHint: ptr(false)}},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in vouchersMakeIn) (*mcp.CallToolResult, any, error) {
+			out, err := c.call(ctx, "POST", "/v1/portal/vouchers", in)
+			return nil, out, err
+		})
+	mcp.AddTool(s, &mcp.Tool{Name: "revoke_voucher", Description: "Revoke a voucher now (0372): it lets no one on any longer, and those it let on are off every AP within seconds. It needs the keys right at the network's folder.", Annotations: &mcp.ToolAnnotations{DestructiveHint: ptr(true)}},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in voucherRevokeIn) (*mcp.CallToolResult, any, error) {
+			out, err := c.call(ctx, "POST", "/v1/portal/vouchers/revoke", in)
 			return nil, out, err
 		})
 	mcp.AddTool(s, &mcp.Tool{Name: "get_advice", Description: "What a folder's advisor found (0205, 0212): each Locations folder that sets system.advisor.key itself has an advisor, which reviews that folder and what is below it (but a folder below with a key of its own), billed to that key. In its reviews, Claude reads the manager as the account aeolus-advisor, held to that folder, and records problems with clients, APs, networks and settings, each with what it saw and what to do, and resolves those it finds gone; a review may answer one question a person asked instead (0215). scopes: the advisors you may view, each {scope, name, enabled, model, every, web, budget, running, open, may_review, may_dismiss}; scope: the one shown. findings: its, the open first, each {id, scope, key, kind (client, compatibility, ap, network, config), severity, title, saw, todo, subjects (clients, aps, networks), state (open, dismissed, or resolved: its problem gone), state_by, state_why (for resolved: what was seen), times found, first_at, at}. runs: its latest reviews, with the question each answered where it was asked one (its summary is then the answer), their model, requests, tokens, cost in US dollars, outcome (done, budget, failed) and summary or error. account_set: whether the advisor's account is set up.", Annotations: readOnly},
@@ -694,4 +832,25 @@ func server(c client, version string) *mcp.Server {
 	return s
 }
 
+// ptr is a pointer to a value.
 func ptr[T any](v T) *T { return &v }
+
+// pageQuery is the query of a list that is paged through: under which
+// node, what to find, how many and how many to pass over, each where it is
+// given.
+func pageQuery(under, find string, limit, offset int) url.Values {
+	q := url.Values{}
+	if under != "" {
+		q.Set("under", under)
+	}
+	if find != "" {
+		q.Set("q", find)
+	}
+	if limit > 0 {
+		q.Set("limit", fmt.Sprint(limit))
+	}
+	if offset > 0 {
+		q.Set("offset", fmt.Sprint(offset))
+	}
+	return q
+}

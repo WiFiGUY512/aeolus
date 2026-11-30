@@ -93,6 +93,7 @@ func (h *watchHub) leave(id int) []hierarchy.NodeID {
 	return out
 }
 
+// watchedLocked says someone watches ap. The caller holds the hub's lock.
 func (h *watchHub) watchedLocked(ap hierarchy.NodeID) bool {
 	for _, w := range h.watchers {
 		if w.aps[ap] {
@@ -259,12 +260,7 @@ func (s *Server) liveView(w http.ResponseWriter, r *http.Request, c call) error 
 		return put(append(b, '\n'))
 	}
 	t := c.state.Org.Locations
-	name := func(ap hierarchy.NodeID) string {
-		if n, ok := t.Node(ap); ok {
-			return n.Name
-		}
-		return string(ap)
-	}
+	name := namer(t)
 	id, watcher := s.watching.join(aps)
 	defer func() {
 		for _, ap := range s.watching.leave(id) {

@@ -1,6 +1,7 @@
 package conditions
 
 import (
+	"database/sql"
 	"encoding/json"
 	"math"
 	"time"
@@ -63,19 +64,13 @@ func (s *Store) RecordBeacons(ap hierarchy.NodeID, radios []RadioBeacons) error 
 func (s *Store) BeaconsSince(ap hierarchy.NodeID, since time.Time) ([]RadioBeacons, error) {
 	rows, err := s.db.Query(`SELECT radio, band, sum(sent), sum(failed), sum(over) FROM beacons
 		WHERE ap = ? AND at >= ? GROUP BY radio, band ORDER BY radio, band`, string(ap), since.UnixMilli())
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []RadioBeacons
-	for rows.Next() {
+	return orNil(collect(rows, err, func(rows *sql.Rows) (RadioBeacons, error) {
 		var b RadioBeacons
 		if err := rows.Scan(&b.Radio, &b.Band, &b.Sent, &b.Failed, &b.Over); err != nil {
-			return nil, err
+			return b, err
 		}
-		out = append(out, b)
-	}
-	return out, rows.Err()
+		return b, nil
+	}))
 }
 
 // BeaconsStretch is what a radio's beacons came to over the reports of one
@@ -108,24 +103,16 @@ func (s *Store) BeaconsOver(aps []hierarchy.NodeID, band string, since time.Time
 		step = math.MaxInt64
 	}
 	rows, err := s.db.Query(beaconsOver, start, step, string(ids), start, band, band, most)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []BeaconsStretch{}
-	for rows.Next() {
+	return collect(rows, err, func(rows *sql.Rows) (BeaconsStretch, error) {
 		var b BeaconsStretch
-		var ap string
 		var i int64
-		if err := rows.Scan(&ap, &b.Radio, &b.Band, &i, &b.Sent, &b.Failed, &b.Over); err != nil {
-			return nil, err
+		if err := rows.Scan(&b.AP, &b.Radio, &b.Band, &i, &b.Sent, &b.Failed, &b.Over); err != nil {
+			return b, err
 		}
-		b.AP = hierarchy.NodeID(ap)
 		b.At = since
 		if every > 0 {
 			b.At = since.Add(time.Duration(i) * every)
 		}
-		out = append(out, b)
-	}
-	return out, rows.Err()
+		return b, nil
+	})
 }

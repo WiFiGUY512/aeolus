@@ -21,6 +21,11 @@ func kinds(as []Alert) string {
 		if a.Short == "" || len(a.Short) > shortest {
 			k += ":SHORT(" + a.Short + ")"
 		}
+		// A kind the table of kinds does not have (0369) cannot be muted
+		// or sent by its group: it says so in its place too.
+		if !KnownKind(a.Kind) {
+			k += ":NOT-IN-THE-TABLE"
+		}
 		out = append(out, k)
 	}
 	return strings.Join(out, " ")
@@ -350,6 +355,63 @@ func TestRadioDown(t *testing.T) {
 	}
 	if a := as[1]; a.Key != "radio-short:2g" || a.Message != "2 of its 4 networks on 2.4 GHz are not on the air (Home Wi-Fi, Home_Wi-Fi_IoT): their clients have no 2.4 GHz service here" {
 		t.Errorf("short: %+v", a)
+	}
+}
+
+// A radio that said it sent at 0 dBm or less in each of its three newest
+// minutes warns (0408), from when that run began: not one that said so for
+// a minute or two, as one that starts, one whose newest minute says its
+// power again, one that does not say its power, one the report says has
+// none of its networks on the air, nor on minutes from before the window.
+func TestRadioNoPower(t *testing.T) {
+	min := func(radio, band string, ago int, power any) conditions.RadioMinute {
+		m := conditions.RadioMinute{AP: "ap-1", At: now.Truncate(time.Minute).Add(-time.Duration(ago) * time.Minute), Radio: radio, Band: band}
+		if p, is := power.(int); is {
+			m.Power = &p
+		}
+		return m
+	}
+	report := map[string]any{"radios": []any{
+		map[string]any{"radio": "radio3", "band": "6g", "bss": 1, "bss_want": 1},
+		map[string]any{"radio": "radio4", "band": "5g", "bss": 0, "bss_want": 2, "short_for": 30},
+	}}
+	raw, _ := json.Marshal(report)
+	in := Input{AP: "ap-1", Name: "Living-Room-C-360", Now: now, Poll: time.Minute, Version: 7}
+	in.Latest.Seen = seen(10*time.Second, 7)
+	in.Latest.State = &conditions.State{At: now.Add(-30 * time.Second), Version: 7, Report: raw}
+	in.RadioMinutes = []conditions.RadioMinute{
+		// At its power, then at none for four minutes: the alert, since the first of them.
+		min("radio3", "6g", 6, 18), min("radio3", "6g", 4, 0), min("radio3", "6g", 3, 0), min("radio3", "6g", 2, 0), min("radio3", "6g", 1, 0),
+		// Two minutes at none, as it started: not yet.
+		min("radio0", "5g", 3, 17), min("radio0", "5g", 2, 0), min("radio0", "5g", 1, 0),
+		// At none, and at its power again in its newest minute.
+		min("radio1", "2g", 4, 0), min("radio1", "2g", 3, 0), min("radio1", "2g", 2, 0), min("radio1", "2g", 1, 15),
+		// Its power not said.
+		min("radio5", "2g", 3, nil), min("radio5", "2g", 2, nil), min("radio5", "2g", 1, nil),
+		// None of its networks on the air now, the report says: radio-down's, when it has lasted.
+		min("radio4", "5g", 5, 0), min("radio4", "5g", 4, 0), min("radio4", "5g", 3, 0),
+		// From before the window.
+		min("radio6", "6g", 40, 0), min("radio6", "6g", 39, 0), min("radio6", "6g", 38, 0),
+	}
+	as := For(in)
+	if got := kinds(as); got != "warning:radio-no-power" {
+		t.Fatalf("alerts = %s", got)
+	}
+	if a := as[0]; a.Key != "radio-no-power:6g" || a.Short != "6 GHz at no power" ||
+		a.Message != "its 6 GHz radio (radio3) has its networks on the air and says it sends at 0 dBm: they reach a fraction of how far they should, and clients a little way off lose them. A radio's firmware can come up so after a restart; starting the AP again puts it right" ||
+		!a.Since.Equal(now.Truncate(time.Minute).Add(-4*time.Minute)) {
+		t.Errorf("the alert: %+v, since %v", a, a.Since)
+	}
+	// Under 0 dBm is no power too; three minutes are enough, in whatever
+	// order they come.
+	in.RadioMinutes = []conditions.RadioMinute{min("radio1", "2g", 1, -3), min("radio1", "2g", 3, -1), min("radio1", "2g", 2, 0)}
+	if as := For(in); kinds(as) != "warning:radio-no-power" || as[0].Key != "radio-no-power:2g" || !strings.Contains(as[0].Message, "(radio1) has its networks on the air and says it sends at -3 dBm") {
+		t.Fatalf("under 0 dBm: %s", kinds(as))
+	}
+	// 1 dBm, as a person may set it, is a power.
+	in.RadioMinutes = []conditions.RadioMinute{min("radio1", "2g", 3, 1), min("radio1", "2g", 2, 1), min("radio1", "2g", 1, 1)}
+	if as := For(in); len(as) != 0 {
+		t.Fatalf("1 dBm: %s", kinds(as))
 	}
 }
 
@@ -968,6 +1030,44 @@ func TestUplinkChokes(t *testing.T) {
 			t.Errorf("%s:\n got %q\nwant %q", k, got[k], m)
 		}
 	}
+	// Whose traffic it was (0404), by what its Wi-Fi clients moved in the
+	// minutes it ran full, the way each was full. Most of it theirs: as
+	// before. Little of it: the AP's own, or of what is plugged in to it.
+	// A full minute their minutes do not have: not said either way.
+	for i := range in.Uplink {
+		in.Uplink[i].RxBytes, in.Uplink[i].TxBytes = int64(*in.Uplink[i].Rx*7.5e6), int64(*in.Uplink[i].Tx*7.5e6)
+	}
+	air := func(share float64, of ...int) []AirMinute {
+		var out []AirMinute
+		for _, i := range of {
+			m := in.Uplink[i]
+			out = append(out, AirMinute{At: m.At, In: int64(share * float64(m.RxBytes)), Out: int64(share * float64(m.TxBytes))})
+		}
+		return out
+	}
+	full := func() string {
+		for _, a := range For(in) {
+			if a.Key == "uplink-full:lan1" {
+				return a.Message
+			}
+		}
+		return ""
+	}
+	in.Air = air(0.9, 2, 3, 4)
+	if got := full(); got != want["uplink-full:lan1"] {
+		t.Errorf("its clients':\n got %q", got)
+	}
+	in.Air = air(0.04, 2, 3, 4)
+	if got, want := full(), "lan1, its 2.5 Gbit/s uplink, ran full in 3 minutes of the last 15, at 2.4 Gbit/s at its busiest, into the AP: its Wi-Fi clients moved 4% of that, so it was the AP's own traffic, or that of what is plugged in to it"; got != want {
+		t.Errorf("not its clients':\n got %q\nwant %q", got, want)
+	}
+	in.Air = air(0.04, 2, 3)
+	if got := full(); got != want["uplink-full:lan1"] {
+		t.Errorf("a full minute not known:\n got %q", got)
+	}
+	if !UplinkRanFull(in.Uplink, now) || UplinkRanFull(in.Uplink[:3], now) {
+		t.Errorf("ran full: %v, and with one full minute %v", UplinkRanFull(in.Uplink, now), UplinkRanFull(in.Uplink[:3], now))
+	}
 
 	// Quiet: two full minutes, nine errors, a link lost once, none.
 	in.Uplink = []conditions.UplinkMinute{
@@ -979,5 +1079,490 @@ func TestUplinkChokes(t *testing.T) {
 	in.Latest.State.Report, _ = json.Marshal(map[string]any{"radios": []any{}})
 	if as := For(in); len(as) != 0 {
 		t.Errorf("quiet uplink = %s", kinds(as))
+	}
+}
+
+// A silent VLAN names the switch port its uplink is on, as LLDP says
+// (0352): by the port's name, or by its description where the switch names
+// its ports by MAC; and what the switch says the port carries.
+func TestVLANSilentNamesThePort(t *testing.T) {
+	cases := []struct {
+		name string
+		n    map[string]any
+		want string
+	}{
+		{"none", nil, "VLAN 20 is silent on the uplink: the switch port may not carry it"},
+		{"arista", map[string]any{"system": "homelab.example.com", "port": "Ethernet17", "port_kind": "interface name", "port_description": "Living room AP"},
+			"VLAN 20 is silent on the uplink: nothing on it reaches the AP, so homelab.example.com's port Ethernet17 may not carry it"},
+		{"by mac", map[string]any{"system": "Lab 2", "chassis": "b0:7c:51:75:51:18", "port": "b0:7c:51:75:51:18", "port_kind": "mac", "port_description": "2.5GigabitEthernet1/1/1"},
+			"VLAN 20 is silent on the uplink: nothing on it reaches the AP, so Lab 2's port 2.5GigabitEthernet1/1/1 may not carry it"},
+		{"says", map[string]any{"system": "sw1", "port": "ge-0/0/3", "vlans": []any{1, 50}},
+			"VLAN 20 is silent on the uplink: nothing on it reaches the AP, so sw1's port ge-0/0/3 may not carry it; the switch says that port carries VLANs 1 and 50"},
+		{"carries it", map[string]any{"system": "sw1", "port": "ge-0/0/3", "vlans": []any{1, 20}},
+			"VLAN 20 is silent on the uplink: nothing on it reaches the AP, so sw1's port ge-0/0/3 may not carry it"},
+		{"no name", map[string]any{"chassis": "00:11:22:33:44:55", "port": "00:11:22:33:44:56"},
+			"VLAN 20 is silent on the uplink: nothing on it reaches the AP, so its port on 00:11:22:33:44:55 may not carry it"},
+	}
+	for _, c := range cases {
+		report := map[string]any{"uplink_vlans": []any{map[string]any{"vlan": 20, "verdict": "silent"}}}
+		if c.n != nil {
+			report["uplink_neighbor"] = c.n
+		}
+		raw, _ := json.Marshal(report)
+		in := Input{AP: "ap-1", Name: "C200", Now: now, Poll: time.Minute, Version: 7}
+		in.Latest.Seen = seen(10*time.Second, 7)
+		in.Latest.State = &conditions.State{At: now.Add(-time.Minute), Version: 7, Report: raw}
+		var got string
+		for _, a := range For(in) {
+			if a.Kind == "vlan-silent" {
+				got = a.Message
+			}
+		}
+		if got != c.want {
+			t.Errorf("%s: %q\nwant %q", c.name, got, c.want)
+		}
+	}
+}
+
+// An AP whose flash did not go as it should says so (0367): refused by its
+// own checks, not taken, or not back, with how many others wait behind it;
+// and one whose board the folder's releases have no image for.
+func TestFirmwareAlerts(t *testing.T) {
+	asked := now.Add(-20 * time.Minute)
+	in := Input{AP: "ap-1", Name: "Hall", Now: now, Poll: time.Minute, Version: 7}
+	in.Latest.Seen = seen(10*time.Second, 7)
+	if got := kinds(For(in)); got != "" {
+		t.Fatalf("with nothing of its firmware: %s", got)
+	}
+	for _, c := range []struct {
+		f     Firmware
+		want  string
+		says  []string
+		since bool
+	}{
+		{Firmware{State: "refused", Release: "25.12.6-r2", Why: "this AP's sysupgrade does not take the image: Image check failed.", Since: &asked},
+			"warning:firmware-refused", []string{"was not flashed with 25.12.6-r2", "Image check failed", "Nothing was written"}, true},
+		{Firmware{State: "not-taken", Release: "25.12.6-r2", Why: "it runs 25.12.5-r1 after its flash", Since: &asked, Waiting: 3},
+			"warning:firmware-failed", []string{"did not take: it runs 25.12.5-r1 after its flash", "The other 3 that wait"}, true},
+		{Firmware{State: "not-back", Release: "25.12.6-r2", Since: &asked, Waiting: 1},
+			"warning:firmware-failed", []string{"has not been heard from since it said it flashes 25.12.6-r2", "The other AP that waits"}, true},
+		{Firmware{State: "no-image", Release: "25.12.6-r2", Why: "none of the releases has an image for its board, glinet,gl-mt6000"},
+			"info:firmware-no-image", []string{"its folders name the firmware 25.12.6-r2", "glinet,gl-mt6000", "keeps what it runs"}, false},
+	} {
+		f := c.f
+		in.Firmware = &f
+		as := For(in)
+		if got := kinds(as); got != c.want {
+			t.Errorf("%s: %s, want %s", c.f.State, got, c.want)
+			continue
+		}
+		for _, s := range c.says {
+			if !strings.Contains(as[0].Message, s) {
+				t.Errorf("%s: %q does not say %q", c.f.State, as[0].Message, s)
+			}
+		}
+		if (as[0].Since != nil) != c.since || as[0].Short == "" {
+			t.Errorf("%s: since %v, short %q", c.f.State, as[0].Since, as[0].Short)
+		}
+	}
+}
+
+// The firewall that holds the clients of a network that reaches the
+// internet alone, where the AP says it is not loaded (0370), is an alert;
+// loaded, or with no such network, it is none.
+func TestReachOpen(t *testing.T) {
+	in := Input{AP: "ap-1", Name: "Hall", Now: now, Poll: time.Minute, Version: 7}
+	in.Latest.Seen = seen(10*time.Second, 7)
+	for _, c := range []struct {
+		reach any
+		want  string
+	}{
+		{nil, ""},
+		{map[string]any{"interfaces": 2, "loaded": true}, ""},
+		{map[string]any{"interfaces": 2, "loaded": false}, "warning:reach-open"},
+		{map[string]any{"interfaces": 0, "loaded": false}, ""},
+	} {
+		report := map[string]any{"time": map[string]any{"synced": true}}
+		if c.reach != nil {
+			report["reach"] = c.reach
+		}
+		raw, _ := json.Marshal(report)
+		in.Latest.State = &conditions.State{At: now.Add(-time.Minute), Version: 7, Report: raw}
+		if got := kinds(For(in)); got != c.want {
+			t.Errorf("reach %v: %q, want %q", c.reach, got, c.want)
+		}
+	}
+}
+
+// A network's portal (0371): its rules not loaded, no one is sent to it;
+// loaded and not answering, no one new is let on.
+func TestPortalAlerts(t *testing.T) {
+	in := Input{AP: "ap-1", Name: "Hall", Now: now, Poll: time.Minute, Version: 7}
+	in.Latest.Seen = seen(10*time.Second, 7)
+	for _, c := range []struct {
+		portal any
+		want   string
+	}{
+		{nil, ""},
+		{map[string]any{"networks": 1, "loaded": true, "serving": true, "sessions": 3}, ""},
+		{map[string]any{"networks": 1, "loaded": false, "serving": true}, "warning:portal-open"},
+		{map[string]any{"networks": 1, "loaded": false, "serving": false}, "warning:portal-open"},
+		{map[string]any{"networks": 2, "loaded": true, "serving": false}, "warning:portal-down"},
+		{map[string]any{"networks": 0, "loaded": false, "serving": false}, ""},
+	} {
+		report := map[string]any{"time": map[string]any{"synced": true}}
+		if c.portal != nil {
+			report["portal"] = c.portal
+		}
+		raw, _ := json.Marshal(report)
+		in.Latest.State = &conditions.State{At: now.Add(-time.Minute), Version: 7, Report: raw}
+		if got := kinds(For(in)); got != c.want {
+			t.Errorf("portal %v: %q, want %q", c.portal, got, c.want)
+		}
+	}
+}
+
+// The limits and classes of an AP's networks not held (0373).
+func TestTrafficOpen(t *testing.T) {
+	in := Input{AP: "ap-1", Name: "Hall", Now: now, Poll: time.Minute, Version: 7}
+	in.Latest.Seen = seen(10*time.Second, 7)
+	for _, c := range []struct {
+		traffic any
+		want    string
+	}{
+		{nil, ""},
+		{map[string]any{"interfaces": 2, "loaded": true}, ""},
+		{map[string]any{"interfaces": 2, "loaded": false}, "warning:traffic-open"},
+		{map[string]any{"interfaces": 0, "loaded": false}, ""},
+	} {
+		report := map[string]any{"time": map[string]any{"synced": true}}
+		if c.traffic != nil {
+			report["traffic"] = c.traffic
+		}
+		raw, _ := json.Marshal(report)
+		in.Latest.State = &conditions.State{At: now.Add(-time.Minute), Version: 7, Report: raw}
+		if got := kinds(For(in)); got != c.want {
+			t.Errorf("traffic %v: %q, want %q", c.traffic, got, c.want)
+		}
+	}
+}
+
+// The manager's backups of itself (0374): one that was due and not made.
+func TestForBackup(t *testing.T) {
+	day := 24 * time.Hour
+	at := func(ago time.Duration) *time.Time {
+		x := now.Add(-ago)
+		return &x
+	}
+	for name, c := range map[string]struct {
+		in   BackupInput
+		want string
+	}{
+		"none are made":                       {BackupInput{Every: 0, Started: now.Add(-72 * time.Hour)}, ""},
+		"made an hour ago":                    {BackupInput{Every: day, Last: at(time.Hour), Started: now.Add(-72 * time.Hour)}, ""},
+		"a day and a half-hour ago":           {BackupInput{Every: day, Last: at(day + 30*time.Minute), Started: now.Add(-72 * time.Hour)}, ""},
+		"two days ago":                        {BackupInput{Every: day, Last: at(2 * day), Started: now.Add(-72 * time.Hour)}, "none was made when one was due"},
+		"two days ago, and why":               {BackupInput{Every: day, Last: at(2 * day), Err: "the disk is full", Started: now.Add(-72 * time.Hour)}, "the disk is full"},
+		"asked by hand, failed, one is young": {BackupInput{Every: day, Last: at(time.Hour), Err: "the disk is full", Started: now.Add(-72 * time.Hour)}, ""},
+		"the first of all failed":             {BackupInput{Every: day, Err: "no such directory", Started: now.Add(-time.Minute)}, "it has none: no such directory"},
+		"just started, none yet":              {BackupInput{Every: day, Started: now.Add(-time.Minute)}, ""},
+		"up three days with none":             {BackupInput{Every: day, Started: now.Add(-72 * time.Hour)}, "it has none"},
+	} {
+		c.in.Node, c.in.Now = "org", now
+		got := ForBackup(c.in)
+		switch {
+		case c.want == "" && len(got) != 0:
+			t.Errorf("%s: %+v", name, got)
+		case c.want != "" && (len(got) != 1 || got[0].Kind != "backup-failed" || got[0].AP != "org" || got[0].Name != ManagerName || !strings.Contains(got[0].Message, c.want)):
+			t.Errorf("%s: %+v, want one that says %q", name, got, c.want)
+		}
+	}
+}
+
+// The manager's certificate (0375): said once it ends within a month and
+// the next one is not served.
+func TestForCert(t *testing.T) {
+	day := 24 * time.Hour
+	for name, c := range map[string]struct {
+		in        CertInput
+		sev, want string
+	}{
+		"a year left":                      {CertInput{Ends: now.Add(365 * day)}, "", ""},
+		"31 days, no next":                 {CertInput{Ends: now.Add(31 * day)}, "", ""},
+		"20 days, no next":                 {CertInput{Ends: now.Add(20 * day)}, Warning, "the next one is not made"},
+		"20 days, every AP holds the next": {CertInput{Ends: now.Add(20 * day), Next: true}, "", ""},
+		"20 days, two APs lack it":         {CertInput{Ends: now.Add(20 * day), Next: true, Lacking: []string{"Attic", "Barn"}}, Warning, "do not hold the next one yet: Attic, Barn"},
+		"5 days, one AP lacks it":          {CertInput{Ends: now.Add(5 * day), Next: true, Lacking: []string{"Attic"}}, Critical, "Attic"},
+		"ended":                            {CertInput{Ends: now.Add(-day), Next: true}, Critical, "ended on"},
+	} {
+		c.in.Node, c.in.Now = "org", now
+		got := ForCert(c.in)
+		switch {
+		case c.want == "" && len(got) != 0:
+			t.Errorf("%s: %+v", name, got)
+		case c.want != "" && (len(got) != 1 || got[0].Kind != "certificate-ends" || got[0].Severity != c.sev || got[0].AP != "org" || !strings.Contains(got[0].Message, c.want)):
+			t.Errorf("%s: %+v, want %s that says %q", name, got, c.sev, c.want)
+		}
+	}
+}
+
+// A network with a second RADIUS server (0376): on its second, a warning;
+// its second down, a warning; both down, no one signs in.
+// A daemon of an AP's Thread and Zigbee radio that does not run, or runs
+// and is of no use (0384): of a radio and a side that are on, on an AP up
+// long enough.
+func TestIoTRadioDown(t *testing.T) {
+	in := Input{AP: "ap-1", Name: "Hall", Now: now, Poll: time.Minute, Version: 7}
+	in.Latest.Seen = seen(10*time.Second, 7)
+	up := map[string]any{"up": true, "since": 1794710468}
+	radio := func(enabled, thread, zigbee bool, services map[string]any) map[string]any {
+		return map[string]any{"chip": "EFR32MG24", "enabled": enabled, "services": services,
+			"thread": map[string]any{"enabled": thread}, "zigbee": map[string]any{"enabled": zigbee}}
+	}
+	all := func(over map[string]any) map[string]any {
+		s := map[string]any{"cpcd": map[string]any{"up": true, "link": true}, "hci_bridge": up, "otbr": map[string]any{"up": true, "answering": true}, "zigbeed": up}
+		for k, v := range over {
+			s[k] = v
+		}
+		return s
+	}
+	for name, c := range map[string]struct {
+		radio  map[string]any
+		uptime int
+		want   string
+		says   string
+	}{
+		"all up":                          {radio(true, true, true, all(nil)), 3600, "", ""},
+		"the border router not running":   {radio(true, true, true, all(map[string]any{"otbr": map[string]any{"up": false}})), 3600, "warning:iot-radio-down", "its Thread border router is not running"},
+		"the border router waiting":       {radio(true, true, true, all(map[string]any{"otbr": map[string]any{"up": false, "waiting": true}})), 3600, "warning:iot-radio-down", "still waits for what it needs"},
+		"the border router not answering": {radio(true, true, true, all(map[string]any{"otbr": map[string]any{"up": true, "answering": false}})), 3600, "warning:iot-radio-down", "runs, and does not answer"},
+		"Zigbee's daemon not running":     {radio(true, true, true, all(map[string]any{"zigbeed": map[string]any{"up": false}})), 3600, "warning:iot-radio-down", "cannot reach its Zigbee devices"},
+		"both":                            {radio(true, true, true, all(map[string]any{"otbr": map[string]any{"up": false}, "zigbeed": map[string]any{"up": false}})), 3600, "warning:iot-radio-down warning:iot-radio-down", ""},
+		"the chip's link down":            {radio(true, true, true, all(map[string]any{"cpcd": map[string]any{"up": true, "link": false}, "otbr": map[string]any{"up": false, "waiting": true}, "zigbeed": map[string]any{"up": false, "waiting": true}})), 3600, "warning:iot-radio-down", "its link to the chip is down: neither Thread nor Zigbee works"},
+		"Thread set off":                  {radio(true, false, true, all(map[string]any{"otbr": map[string]any{"up": false}})), 3600, "", ""},
+		"Zigbee set off":                  {radio(true, true, false, all(map[string]any{"zigbeed": map[string]any{"up": false}})), 3600, "", ""},
+		"the radio off":                   {radio(false, false, false, all(map[string]any{"otbr": map[string]any{"up": false}, "zigbeed": map[string]any{"up": false}})), 3600, "", ""},
+		"just up":                         {radio(true, true, true, all(map[string]any{"otbr": map[string]any{"up": false, "waiting": true}})), 120, "", ""},
+		"the Bluetooth bridge alone":      {radio(true, true, true, all(map[string]any{"hci_bridge": map[string]any{"up": false}})), 3600, "", ""},
+		"a daemon not said":               {radio(true, true, true, map[string]any{"cpcd": map[string]any{"up": true, "link": true}}), 3600, "", ""},
+	} {
+		raw, _ := json.Marshal(map[string]any{"time": map[string]any{"synced": true}, "uptime": c.uptime, "iot_radio": c.radio})
+		in.Latest.State = &conditions.State{At: now.Add(-time.Minute), Version: 7, Report: raw}
+		got := For(in)
+		if k := kinds(got); k != c.want {
+			t.Errorf("%s: %q, want %q", name, k, c.want)
+			continue
+		}
+		if c.says != "" && (len(got) != 1 || !strings.Contains(got[0].Message, c.says)) {
+			t.Errorf("%s: %+v, want it to say %q", name, got, c.says)
+		}
+	}
+	// No such radio in the report: nothing.
+	raw, _ := json.Marshal(map[string]any{"time": map[string]any{"synced": true}, "uptime": 3600})
+	in.Latest.State = &conditions.State{At: now.Add(-time.Minute), Version: 7, Report: raw}
+	if got := For(in); len(got) != 0 {
+		t.Errorf("no radio: %+v", got)
+	}
+}
+
+// Its Thread and Zigbee radio reset itself (0391): said for six hours
+// after the last, with how often.
+func TestIoTRadioReset(t *testing.T) {
+	in := Input{AP: "ap-1", Name: "Hall", Now: now, Poll: time.Minute, Version: 7}
+	in.Latest.Seen = seen(10*time.Second, 7)
+	at := now.Add(-time.Minute)
+	for name, c := range map[string]struct {
+		radio any
+		want  string
+		says  string
+	}{
+		"none yet":          {map[string]any{"since": at.Add(-time.Hour).Unix(), "resets": 0}, "", ""},
+		"one, an hour ago":  {map[string]any{"since": at.Add(-time.Hour).Unix(), "resets": 1, "last_reset": at.Add(-time.Hour).Unix()}, "warning:iot-radio-reset", "reset itself once"},
+		"three, lately":     {map[string]any{"since": at.Add(-time.Minute).Unix(), "resets": 3, "last_reset": at.Add(-time.Minute).Unix()}, "warning:iot-radio-reset", "reset itself 3 times"},
+		"one, yesterday":    {map[string]any{"since": at.Add(-30 * time.Hour).Unix(), "resets": 1, "last_reset": at.Add(-30 * time.Hour).Unix()}, "", ""},
+		"one, with no time": {map[string]any{"resets": 1}, "", ""},
+		"a time to come":    {map[string]any{"resets": 1, "last_reset": at.Add(time.Hour).Unix()}, "", ""},
+		"not said":          {nil, "", ""},
+		// Who reset it last, and why (0394).
+		"its daemon restarted": {map[string]any{"resets": 4, "last_reset": at.Add(-time.Minute).Unix(), "last_reset_by": "daemon"}, "", ""},
+		"by itself, its watchdog": {map[string]any{"resets": 4, "last_reset": at.Add(-time.Minute).Unix(), "last_reset_by": "radio", "last_reset_reason": 120, "last_reset_reason_name": "watchdog"},
+			"warning:iot-radio-reset", "reset itself, the reason it gave: watchdog (reason 120). It has started anew 4 times"},
+		"by itself, a number alone": {map[string]any{"resets": 1, "last_reset": at.Add(-time.Minute).Unix(), "last_reset_by": "radio", "last_reset_reason": 119},
+			"warning:iot-radio-reset", "the reason it gave: reason 119. It has started anew once"},
+		"by itself, a reason it calls unknown": {map[string]any{"resets": 1, "last_reset": at.Add(-time.Minute).Unix(), "last_reset_by": "radio", "last_reset_reason": 119, "last_reset_reason_name": "unknown"},
+			"warning:iot-radio-reset", "reset itself, it gave no reason. It has started anew once"},
+		"by itself, no reason": {map[string]any{"resets": 2, "last_reset": at.Add(-time.Minute).Unix(), "last_reset_by": "radio"}, "warning:iot-radio-reset", "reset itself, it gave no reason"},
+	} {
+		radio := map[string]any{"chip": "EFR32MG24", "enabled": true}
+		if c.radio != nil {
+			radio["radio"] = c.radio
+		}
+		raw, _ := json.Marshal(map[string]any{"time": map[string]any{"synced": true}, "uptime": 3600, "iot_radio": radio})
+		in.Latest.State = &conditions.State{At: at, Version: 7, Report: raw}
+		got := For(in)
+		if k := kinds(got); k != c.want {
+			t.Errorf("%s: %q, want %q", name, k, c.want)
+			continue
+		}
+		if c.says != "" && (len(got) != 1 || !strings.Contains(got[0].Message, c.says)) {
+			t.Errorf("%s: %+v, want it to say %q", name, got, c.says)
+		}
+	}
+}
+
+// DHCP that does not answer the APs' own test clients alone is no alert of
+// its own (0393): the test that failed says it. A client among them, or a
+// report that names no one, is.
+func TestDHCPSilentToTestersAlone(t *testing.T) {
+	in := Input{AP: "ap-1", Name: "Hall", Now: now, Poll: time.Minute, Version: 7}
+	in.Latest.Seen = seen(10*time.Second, 7)
+	tester, client := "02:00:00:00:92:f0", "02:00:00:00:00:21"
+	testers := func(mac string) bool { return mac == tester }
+	for name, c := range map[string]struct {
+		names   any
+		testers func(string) bool
+		want    string
+	}{
+		"a tester alone":            {[]string{tester}, testers, ""},
+		"a tester, in capitals":     {[]string{strings.ToUpper(tester)}, testers, ""},
+		"a tester and a client":     {[]string{tester, client}, testers, "warning:dhcp-silent"},
+		"a client alone":            {[]string{client}, testers, "warning:dhcp-silent"},
+		"no one named":              {nil, testers, "warning:dhcp-silent"},
+		"none named, an empty list": {[]string{}, testers, "warning:dhcp-silent"},
+		"a tester, no one says so":  {[]string{tester}, nil, "warning:dhcp-silent"},
+	} {
+		net := map[string]any{"answered": 0, "unanswered": 3}
+		if c.names != nil {
+			net["unanswered_clients"] = c.names
+		}
+		raw, _ := json.Marshal(map[string]any{"time": map[string]any{"synced": true}, "uptime": 3600, "dhcp": map[string]any{"lab": net}})
+		in.Testers = c.testers
+		in.Latest.State = &conditions.State{At: now.Add(-time.Minute), Version: 7, Report: raw}
+		if got := kinds(For(in)); got != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+}
+
+func TestSecondRADIUSServer(t *testing.T) {
+	in := Input{AP: "ap-1", Name: "Hall", Now: now, Poll: time.Minute, Version: 7}
+	in.Latest.Seen = seen(10*time.Second, 7)
+	srv := func(server, verdict string, second bool) map[string]any {
+		return map[string]any{"network": "corp", "server": server, "verdict": verdict, "second": second}
+	}
+	for name, c := range map[string]struct {
+		radius []any
+		want   string
+		says   string
+	}{
+		"both up":                 {[]any{srv("192.0.2.1", "up", false), srv("192.0.2.2", "up", true)}, "", ""},
+		"the first silent":        {[]any{srv("192.0.2.1", "silent", false), srv("192.0.2.2", "up", true)}, "warning:radius-on-second", "sign in against its second server, 192.0.2.2"},
+		"the second silent":       {[]any{srv("192.0.2.1", "up", false), srv("192.0.2.2", "silent", true)}, "warning:radius-second-silent", "192.0.2.2, does not answer"},
+		"both silent":             {[]any{srv("192.0.2.1", "silent", false), srv("192.0.2.2", "silent", true)}, "critical:radius-silent", "neither RADIUS server"},
+		"the second not asked":    {[]any{srv("192.0.2.1", "silent", false), srv("192.0.2.2", "unverified", true)}, "warning:radius-on-second", "192.0.2.2"},
+		"no second, silent":       {[]any{srv("192.0.2.1", "silent", false)}, "critical:radius-silent", "no one can sign in"},
+		"the second listed first": {[]any{srv("192.0.2.2", "up", true), srv("192.0.2.1", "silent", false)}, "warning:radius-on-second", "192.0.2.2"},
+		"one address, two ports": {[]any{map[string]any{"network": "corp", "server": "192.0.2.1", "port": 1812, "verdict": "silent"},
+			map[string]any{"network": "corp", "server": "192.0.2.1", "port": 1645, "verdict": "up", "second": true}}, "warning:radius-on-second", "its second server, 192.0.2.1 port 1645"},
+	} {
+		raw, _ := json.Marshal(map[string]any{"time": map[string]any{"synced": true}, "radius": c.radius})
+		in.Latest.State = &conditions.State{At: now.Add(-time.Minute), Version: 7, Report: raw}
+		got := For(in)
+		if k := kinds(got); k != c.want {
+			t.Errorf("%s: %q, want %q", name, k, c.want)
+			continue
+		}
+		if c.says != "" && (len(got) != 1 || !strings.Contains(got[0].Message, c.says)) {
+			t.Errorf("%s: %+v, want it to say %q", name, got, c.says)
+		}
+	}
+}
+
+// An alert that stands on what happened says when the last of it did
+// (0398): a client's latest join, a network's latest test, a radio's
+// newest slow test, the latest wrong passphrase, and a firmware crash that
+// came back, which is over; and (0401) the latest client that got no
+// further on a network, a client's last frame to a rogue, the last of what
+// a named client struggles by, and a pinned client's last weak minute. One
+// that says what is so now says none: a crash the radio is not back from,
+// an AP offline.
+func TestAlertsSayWhenTheLastOfItHappened(t *testing.T) {
+	since, last := now.Add(-50*time.Minute), now.Add(-20*time.Minute)
+	raw, _ := json.Marshal(map[string]any{"fw_crashes": []any{
+		map[string]any{"ago": 600, "driver": "ath11k", "device": "c000000.wifi", "recovered": true, "radios": []string{"radio0"}, "bands": []string{"5g"}},
+		map[string]any{"ago": 120, "driver": "ath11k_pci", "device": "0001:01:00.0", "recovered": false, "radios": []string{"radio2"}},
+	}})
+	in := Input{AP: "ap-1", Name: "C360-AP", Now: now, Poll: time.Minute, Version: 7,
+		Rejoins:    []Rejoining{{MAC: "aa:bb:cc:00:11:22", Who: "aa:bb:cc:00:11:22", Times: 23, Every: 72 * time.Second, Since: &since, Last: &last}},
+		Tests:      []FailingTest{{Network: "lab", SSID: "lab", Band: "5g", Tester: "C260", Stage: "dhcp", Reason: "no answer", Since: &since, Last: &last}, {Network: "lab", SSID: "lab", Band: "wire", Tester: "C360-AP", Stage: "dhcp", Reason: "no answer", Since: &since, Last: &last}},
+		SlowRadios: []SlowRadio{{Band: "5g", Tests: []SlowTest{{Tester: "C260"}}, Since: &since, Last: &last}},
+		Attacks:    []Attack{{Kind: Guessing, Network: "lab", SSID: "lab", MAC: "aa:bb:cc:00:11:33", Tries: 9, First: since, Last: last}},
+		Joins:      []FailingJoins{{Network: "lab", SSID: "lab", LetOn: 4, Failed: 3, Stage: "dhcp", Reason: "no answer", Since: &since, Last: &last}},
+		OnRogue:    []OnRogue{{MAC: "aa:bb:cc:00:11:44", Who: "a phone (aa:bb:cc:00:11:44)", BSSID: "02:00:00:00:00:99", SSID: "lab", Since: &since, Last: &last}},
+		Struggles:  []Struggling{{MAC: "aa:bb:cc:00:11:55", Who: "a laptop (aa:bb:cc:00:11:55)", Why: []string{"it moved between 5 GHz and 6 GHz on C360-AP 9 times in 2 hours"}, Since: &since, Last: &last}},
+		PinsMoved:  []PinMoved{{MAC: "aa:bb:cc:00:11:66", Who: "a television (aa:bb:cc:00:11:66)", Band: "5g", Now: -80, Usual: -60, Since: &since, Last: &last}},
+	}
+	in.Latest.Seen = seen(10*time.Second, 7)
+	in.Latest.State = &conditions.State{At: now.Add(-time.Minute), Version: 7, Report: raw}
+	said := map[string]*time.Time{}
+	for _, a := range For(in) {
+		said[a.Severity+" "+a.Key] = a.Last
+	}
+	crashed := now.Add(-time.Minute).Add(-600 * time.Second)
+	for key, want := range map[string]*time.Time{
+		"warning rejoins:aa:bb:cc:00:11:22": &last, "warning client-test:lab:5g:C260": &last, "warning client-test:lab:wire:C360-AP": &last,
+		"warning slow-radio:5g": &last, "warning " + Guessing + ":lab:aa:bb:cc:00:11:33": &last,
+		"warning fw-crash:c000000.wifi": &crashed, "critical fw-crash:0001:01:00.0": nil,
+		"warning joins-failing:lab": &last, "warning client-on-rogue:aa:bb:cc:00:11:44@02:00:00:00:00:99": &last,
+		"warning struggling:aa:bb:cc:00:11:55": &last, "warning pin-moved:aa:bb:cc:00:11:66": &last,
+	} {
+		got, ok := said[key]
+		if !ok || (got == nil) != (want == nil) || (got != nil && !got.Equal(*want)) {
+			t.Errorf("%s: the last of it %v (there: %v), want %v", key, got, ok, want)
+		}
+	}
+	off := Input{AP: "ap-1", Name: "C360-AP", Now: now, Poll: time.Minute, Version: 7}
+	off.Latest.Seen = seen(time.Hour, 7)
+	if as := For(off); len(as) != 1 || as[0].Kind != "offline" || as[0].Last != nil {
+		t.Errorf("offline: %+v", as)
+	}
+}
+
+// One core pinned while the whole is not (0405): the figure of all its
+// cores hides it, so it is said, with what the core was at: handling
+// packets, where half of it or more went on softirqs, or else a process
+// that spins. Where the whole is busy too, that alone is said; a core under
+// the bar, or an agent that names none, says nothing.
+func TestCorePinned(t *testing.T) {
+	said := func(cpu int, core map[string]any) string {
+		h := map[string]any{"cpu": cpu, "cores": 4}
+		if core != nil {
+			h["core_max"] = core
+		}
+		raw, _ := json.Marshal(map[string]any{"radios": []any{}, "health": h})
+		in := Input{AP: "ap-1", Name: "Bench", Now: now, Poll: time.Minute, Version: 7}
+		in.Latest.Seen = seen(10*time.Second, 7)
+		in.Latest.State = &conditions.State{At: now.Add(-time.Minute), Version: 7, Report: raw}
+		out := ""
+		for _, a := range For(in) {
+			if a.Kind == "core-pinned" || a.Kind == "cpu-busy" {
+				out += a.Severity + " " + a.Key + ": " + a.Short + ": " + a.Message + "\n"
+			}
+		}
+		return out
+	}
+	if got, want := said(26, map[string]any{"core": 0, "busy": 98, "softirq": 94}), "warning core-pinned: one core 98% busy: one of its cores, core 0, was 98% busy over the time since its last report, while its processor as a whole reads 26%: "+
+		"94% of that core went on handling packets: the network's work lands on one core, which holds back what goes through the AP however idle the others are\n"; got != want {
+		t.Errorf("handling packets:\n got %q\nwant %q", got, want)
+	}
+	if got, want := said(25, map[string]any{"core": 2, "busy": 100, "softirq": 3}), "warning core-pinned: one core 100% busy: one of its cores, core 2, was 100% busy over the time since its last report, while its processor as a whole reads 25%: "+
+		"a process that spins, or work one core does alone: see what used its processor most\n"; got != want {
+		t.Errorf("a process that spins:\n got %q\nwant %q", got, want)
+	}
+	if got := said(95, map[string]any{"core": 1, "busy": 100, "softirq": 60}); got != "warning cpu-busy: processor 95% busy: its processor was 95% busy over the time since its last report\n" {
+		t.Errorf("the whole busy too: %q", got)
+	}
+	if got := said(20, map[string]any{"core": 1, "busy": 89, "softirq": 80}) + said(20, nil); got != "" {
+		t.Errorf("under the bar, and none named: %q", got)
 	}
 }

@@ -1,6 +1,6 @@
 # 0080. The agent as an OpenWrt package
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-07
 - Proposed by: Griff: Aeolus on an AP should simply be an install package, so an AP running plain OpenWrt (an Arista C-360 on its own OpenWrt image, say) stays plain until someone adds Aeolus; later updates stay as 0079 has them; each manager serves its own package. Written up by Claude
 - Refines: 0040, 0069, 0079

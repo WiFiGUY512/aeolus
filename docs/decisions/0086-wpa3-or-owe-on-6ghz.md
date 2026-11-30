@@ -1,6 +1,6 @@
 # 0086. 6 GHz takes WPA3 or OWE only
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-09
 - Proposed by: Griff: WPA2 is not legal on 6 GHz networks, and APs shouldn't be able to do it. Written up by Claude
 - Refines: 0049, 0081

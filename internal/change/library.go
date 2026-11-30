@@ -34,6 +34,8 @@ func TransportField(p hierarchy.Path) (network, slot, field string, ok bool) {
 	return parts[1], parts[3], parts[4], true
 }
 
+// applyLibrary makes a change of the library's concentrators: one set, as
+// its concentratorDef says, or removed, and its VNIs set and removed.
 func applyLibrary(s *State, op Op) (Effect, error) {
 	lib := s.Library
 	switch op.Kind {

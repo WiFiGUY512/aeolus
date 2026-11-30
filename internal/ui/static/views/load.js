@@ -5,21 +5,12 @@
 // each minute came to at the minute's end. Watch live has them say what
 // each five seconds comes to as well, while it is open (livewatch.js).
 
-import { h, link } from '../dom.js';
+import { h, link, svg } from '../dom.js';
 import { get } from '../api.js';
 import { bandName, ago } from '../format.js';
 import { redrawNow } from '../refresh.js';
 import { livePanel, startWatching, watchingAt } from './livewatch.js';
 import { recordingsPanel } from './recordings.js';
-
-const SVG = 'http://www.w3.org/2000/svg';
-
-function svg(tag, attrs, ...kids) {
-	const el = document.createElementNS(SVG, tag);
-	for (const [k, v] of Object.entries(attrs || {})) if (v != null) el.setAttribute(k, String(v));
-	for (const k of kids.flat()) if (k != null && k !== false) el.append(k instanceof Node ? k : document.createTextNode(String(k)));
-	return el;
-}
 
 const pct = (v) => (v == null ? '—' : `${Math.round(v)}%`);
 

@@ -1,0 +1,136 @@
+table bridge aeolus_portal {
+	set ok_1c5a0 {
+		type ether_addr
+		flags timeout
+	}
+	map back_1c5a0 {
+		type ipv4_addr : ether_addr
+		flags dynamic,timeout
+		size 4096
+	}
+	chain to_1c5a0 {
+	}
+	chain new_1c5a0 {
+	}
+	chain from_1c5a0 {
+	}
+	chain out_1c5a0 {
+	}
+	set ok_be5cd {
+		type ether_addr
+		flags timeout
+	}
+	map back_be5cd {
+		type ipv4_addr : ether_addr
+		flags dynamic,timeout
+		size 4096
+	}
+	chain to_be5cd {
+	}
+	chain new_be5cd {
+	}
+	chain from_be5cd {
+	}
+	chain out_be5cd {
+	}
+	chain pre {
+		type filter hook prerouting priority -300; policy accept;
+	}
+	chain post {
+		type filter hook postrouting priority 0; policy accept;
+	}
+}
+flush chain bridge aeolus_portal pre
+flush chain bridge aeolus_portal post
+flush chain bridge aeolus_portal to_1c5a0
+flush chain bridge aeolus_portal new_1c5a0
+flush chain bridge aeolus_portal from_1c5a0
+flush chain bridge aeolus_portal out_1c5a0
+flush chain bridge aeolus_portal to_be5cd
+flush chain bridge aeolus_portal new_be5cd
+flush chain bridge aeolus_portal from_be5cd
+flush chain bridge aeolus_portal out_be5cd
+table bridge aeolus_portal {
+	chain to_1c5a0 {
+		update @back_1c5a0 { ip saddr timeout 10m : ether saddr } ether daddr set 0a:1c:5a:82:27:5e accept
+	}
+	chain new_1c5a0 {
+		ether type arp accept
+		udp sport 68 udp dport 67 accept
+		udp sport 546 udp dport 547 accept
+		meta l4proto { tcp, udp } th dport 53 accept
+		udp dport 123 accept
+		icmpv6 type { nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert, mld-listener-report, mld2-listener-report } accept
+		ether type ip tcp dport 80 jump to_1c5a0
+		meta l4proto tcp reject with tcp reset
+		drop
+	}
+	chain from_1c5a0 {
+		ether type ip ip protocol tcp ether daddr 00:00:5e:00:53:01 ether daddr set ip daddr map @back_1c5a0 accept
+		drop
+	}
+	chain out_1c5a0 {
+		ether type ip ether daddr 0a:1c:5a:82:27:5e tcp dport 80 accept
+		drop
+	}
+	chain to_be5cd {
+		update @back_be5cd { ip saddr timeout 10m : ether saddr } ether daddr set 0a:be:5c:82:27:5e accept
+	}
+	chain new_be5cd {
+		ether type arp accept
+		udp sport 68 udp dport 67 accept
+		udp sport 546 udp dport 547 accept
+		meta l4proto { tcp, udp } th dport 53 accept
+		udp dport 123 accept
+		icmpv6 type { nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert, mld-listener-report, mld2-listener-report } accept
+		ip daddr 192.168.20.60 tcp dport 631 accept
+		ip daddr 203.0.113.0/24 accept
+		ether type ip tcp dport 80 jump to_be5cd
+		meta l4proto tcp reject with tcp reset
+		drop
+	}
+	chain from_be5cd {
+		ether type ip ip protocol tcp ether daddr 00:00:5e:00:53:01 ether daddr set ip daddr map @back_be5cd accept
+		drop
+	}
+	chain out_be5cd {
+		ether type ip ether daddr 0a:be:5c:82:27:5e tcp dport 80 accept
+		drop
+	}
+	chain pre {
+		iifname "ape1c5a0" jump from_1c5a0
+		iifname { "aw1c5a0r0", "aw1c5a0r1" } ip daddr 192.0.2.1 tcp dport 80 jump to_1c5a0
+		iifname { "aw1c5a0r0", "aw1c5a0r1" } ether saddr != @ok_1c5a0 jump new_1c5a0
+		iifname "apebe5cd" jump from_be5cd
+		iifname { "awbe5cdr0", "awbe5cdr1" } ip daddr 192.0.2.1 tcp dport 80 jump to_be5cd
+		iifname { "awbe5cdr0", "awbe5cdr1" } ether saddr != @ok_be5cd jump new_be5cd
+	}
+	chain post {
+		oifname "ape1c5a0" jump out_1c5a0
+		ether daddr 0a:1c:5a:82:27:5e drop
+		oifname "apebe5cd" jump out_be5cd
+		ether daddr 0a:be:5c:82:27:5e drop
+	}
+}
+table ip aeolus_portal {
+	chain pre {
+		type nat hook prerouting priority dstnat; policy accept;
+	}
+	chain in {
+		type filter hook input priority -10; policy accept;
+	}
+}
+flush chain ip aeolus_portal pre
+flush chain ip aeolus_portal in
+table ip aeolus_portal {
+	chain pre {
+		iifname "apo1c5a0" tcp dport 80 redirect to :8880
+		iifname "apobe5cd" tcp dport 80 redirect to :8880
+	}
+	chain in {
+		iifname "apo1c5a0" tcp dport 8880 accept
+		iifname "apo1c5a0" drop
+		iifname "apobe5cd" tcp dport 8880 accept
+		iifname "apobe5cd" drop
+	}
+}

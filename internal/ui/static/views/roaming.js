@@ -7,7 +7,7 @@
 // there.
 
 import { h } from '../dom.js';
-import { ago, bandName } from '../format.js';
+import { ago, bandName, plural } from '../format.js';
 import { clientLink } from './journey.js';
 import { called } from '../names.js';
 
@@ -27,7 +27,6 @@ export const kindWords = (k) => (k === 'full' ? 'full sign-in' : kind(k));
 const switches = (n) => `${n} band switch${n === 1 ? '' : 'es'}`;
 
 export const took = (n) => (n == null ? '—' : n < 1000 ? `${n} ms` : `${(n / 1000).toFixed(1)} s`);
-const many = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 // what is how a roam went, in a word, and in more for whoever asks.
 function what(r, slowOver) {
@@ -52,6 +51,8 @@ const place = (name, band) => [name, band && bandName(band)].filter(Boolean).joi
 // key, 1 or 2 ms where nothing holds it up. Past SLOW_KEY the AP's kernel or
 // driver holds every join up, as mac80211 did, 30-60 ms (B94).
 const SLOW_KEY = 20;
+// keyWaitLines says, a band a line, how long each AP's clients waited for
+// their keys as they joined; a slow one is marked.
 function keyWaitLines(waits) {
 	const bands = [...new Set(waits.map((w) => w.band))];
 	return bands.map((b) => h('p', { class: 'pad' }, h('strong', null, `${bandName(b)}: `),
@@ -87,8 +88,8 @@ export function roamingPanel(r) {
 	const head = (more) => h('tr', null, ['When', 'Client', 'From', 'To', 'Kind', 'Took', '', ...(more ? ['What the AP said'] : [])].map((t) => h('th', null, t)));
 	return h('section', { class: 'panel' },
 		h('h2', null, 'Roaming', h('span', { class: 'note' },
-			[many(r.roams, 'roam'), r.typical_ms != null && `typically ${took(r.typical_ms)}`, r.failed > 0 && `${r.failed} failed`, r.slow > 0 && `${r.slow} slow`, r.band_switches > 0 && switches(r.band_switches)].filter(Boolean).join(' · '))),
-		h('p', { class: 'sub pad' }, `${r.roams || r.left ? many(r.clients, 'client') : 'No roams'} over the last ${r.hours} h. A roam is a client’s move to another AP on the same network, whether it says it is already on the network or joins as if for the first time. A move to another radio of the same AP is a band switch: listed below, and in none of the counts but its own. Each is timed at the AP the client comes to, from its authentication there, as the AP’s log has it, to its being let on; past ${took(r.slow_over_ms)} it is called slow.${r.untimed ? ` ${r.untimed} ${r.untimed === 1 ? 'is' : 'are'} not timed: the AP’s log has no line of the authentication, as on a network that signs clients in.` : ''}${r.left ? ` ${r.left} more ${r.left === 1 ? 'was' : 'were'} given up by the client before it was let on.` : ''}${r.more ? ' There were more attempts than are read: these are of the latest.' : ''}`),
+			[plural(r.roams, 'roam'), r.typical_ms != null && `typically ${took(r.typical_ms)}`, r.failed > 0 && `${r.failed} failed`, r.slow > 0 && `${r.slow} slow`, r.band_switches > 0 && switches(r.band_switches)].filter(Boolean).join(' · '))),
+		h('p', { class: 'sub pad' }, `${r.roams || r.left ? plural(r.clients, 'client') : 'No roams'} over the last ${r.hours} h. A roam is a client’s move to another AP on the same network, whether it says it is already on the network or joins as if for the first time. A move to another radio of the same AP is a band switch: listed below, and in none of the counts but its own. Each is timed at the AP the client comes to, from its authentication there, as the AP’s log has it, to its being let on; past ${took(r.slow_over_ms)} it is called slow.${r.untimed ? ` ${r.untimed} ${r.untimed === 1 ? 'is' : 'are'} not timed: the AP’s log has no line of the authentication, as on a network that signs clients in.` : ''}${r.left ? ` ${r.left} more ${r.left === 1 ? 'was' : 'were'} given up by the client before it was let on.` : ''}${r.more ? ' There were more attempts than are read: these are of the latest.' : ''}`),
 		r.kinds.length > 0 && h('table', { class: 'list' },
 			h('tr', null, ['Kind', 'Roams', 'Typical', 'Fastest', 'Slowest', 'Slow', 'Failed'].map((t) => h('th', null, t))),
 			r.kinds.map((k) => h('tr', null,

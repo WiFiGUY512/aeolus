@@ -40,6 +40,7 @@ function tenth(x) {
 	return x >= 0 ? int(x * 10 + 0.5) / 10.0 : -int(-x * 10 + 0.5) / 10.0;
 }
 
+// whole is a number rounded to the nearest whole one, a half away from zero.
 function whole(x) {
 	return x >= 0 ? int(x + 0.5) : -int(-x + 0.5);
 }
@@ -200,7 +201,9 @@ function wire_grew(was, now) {
 // string or null: its counts, whether it has a link, and its speed in Mbit/s
 // and duplex while it has one. A count it does not say is null.
 function port_sample(f) {
-	let n = v => match(v ?? '', /^[0-9]+$/) ? +v : null;
+	// Digits alone, and no more than a counter can have come to: a driver
+	// that takes one below nothing says 18446744073709551614 (0351).
+	let n = v => type(v) == 'string' && length(v) <= 18 && index(v, "\n") < 0 && match(v, /^[0-9]+$/) ? +v : null;
 	let up = f?.carrier == '1';
 	let speed = n(f?.speed);
 	return {
@@ -316,4 +319,143 @@ function load(m) {
 	return out;
 }
 
-export { EVERY, KEPT, CLIENTS_MOST, STEP_MOST, tenth, whole, mbit, grew_by, station, survey, radio, client, minute, load, wire_grew, port_sample, uplink };
+// ---- from one run of the daemon to the next (0395)
+//
+// All the daemon holds of its minutes is in memory: those it has not sent,
+// and the samples of the minute it is in, which become a minute at the
+// sample five seconds after its end. Every update of the agent stops the
+// daemon and starts it again. One stopped in the seconds before that sample
+// never made its minute, and the one started after it began with the next:
+// at one update in ten a minute was gone from the record. So a daemon that
+// stops keeps both in a file (kept), and the one started after it goes on
+// from them (restore).
+
+// BASE_OLD is how long before a minute's start the sample it is reckoned
+// from may be, in seconds, where the daemon was stopped across that start:
+// a restart costs it a sample or two.
+const BASE_OLD = 3 * EVERY;
+
+// kept is what a daemon that stops keeps for the one started after it: at,
+// when, in seconds since 1970; cur, the minute it was sampling, in minutes
+// since 1970, with its radios and ports as minute takes them; and unsent,
+// what the minutes before came to that the manager has not taken, the
+// oldest first, the last KEPT of them.
+function kept(at, cur, radios, ports, unsent) {
+	return { at: at, minute: cur, radios: radios ?? {}, ports: ports ?? {}, unsent: slice(unsent ?? [], -KEPT) };
+}
+
+// timed says whether v is a thing said with its time: a sample, or a minute.
+function timed(v) {
+	return type(v) == 'object' && type(v.at) == 'int';
+}
+
+// a_mac says whether v is a client's address as the samples name it. The
+// bytes are counted and looked at: on some builds a pattern's ends are a
+// line's.
+function a_mac(v) {
+	return type(v) == 'string' && length(v) == 17 && index(v, "\n") < 0 && !!match(v, /^[0-9a-f][0-9a-f](:[0-9a-f][0-9a-f]){5}$/);
+}
+
+// kept_samples is those of a kept list that are samples of one minute: each
+// said with its time, after from and before until, and later than the one
+// before it; no more than a minute has.
+function kept_samples(list, from, until) {
+	let out = [], last = from;
+	for (let s in (type(list) == 'array' ? list : [])) {
+		if (!timed(s) || s.at <= last || s.at >= until)
+			continue;
+		push(out, s);
+		last = s.at;
+	}
+	return slice(out, -int(60 / EVERY));
+}
+
+// kept_base is a kept base, where it is a sample from no later than the
+// minute's start.
+function kept_base(b, start) {
+	return timed(b) && b.at <= start ? b : null;
+}
+
+// restore is what a daemon goes on from, of what the one before it kept
+// (k, as read from its file, whatever that holds), at, the time of its own
+// first sample: { unsent, minute, radios, ports }.
+//
+// unsent are the kept minutes that can still be sent: each said with its
+// start, on a minute, before the minute that was being sampled and no more
+// than KEPT minutes back, each once.
+//
+// The minute that was being sampled goes on where it is still the minute
+// now, or ended while the daemon was stopped across its end, its last
+// sample no more than BASE_OLD before: minute is that minute, radios and
+// ports its samples, each later than the one before it and before at, and
+// the daemon closes it as any other. One that ended longer ago is said as
+// far as it got, with the unsent, and the daemon begins afresh, as does one
+// with nothing kept: minute is null.
+function restore(k, at) {
+	let out = { unsent: [], minute: null, radios: {}, ports: {} };
+	if (type(k) != 'object' || type(at) != 'int')
+		return out;
+	let now = int((at - 1) / 60);
+	let km = type(k.minute) == 'int' && k.minute <= now && k.minute >= now - KEPT ? k.minute : null;
+	let seen = {};
+	for (let m in (type(k.unsent) == 'array' ? k.unsent : [])) {
+		if (!timed(m) || m.at % 60 != 0 || type(m.radios) != 'array' || type(m.clients) != 'array')
+			continue;
+		let i = int(m.at / 60);
+		if (i >= (km ?? now) || i < now - KEPT || seen[`${i}`])
+			continue;
+		seen[`${i}`] = true;
+		push(out.unsent, m);
+	}
+	out.unsent = slice(out.unsent, -KEPT);
+	if (km == null)
+		return out;
+	let start = km * 60, until = min(start + 61, at), newest = null;
+	let radios = {}, ports = {};
+	for (let name, r in (type(k.radios) == 'object' ? k.radios : {})) {
+		if (type(r) != 'object' || !(r.band in ['2g', '5g', '6g']) || length(name) < 1 || length(name) > 32)
+			continue;
+		let n = { band: r.band, base: kept_base(r.base, start), samples: kept_samples(r.samples, start, until), clients: {} };
+		for (let mac, c in (type(r.clients) == 'object' ? r.clients : {})) {
+			if (type(c) != 'object' || !a_mac(mac))
+				continue;
+			let x = { ssid: type(c.ssid) == 'string' ? c.ssid : '', base: kept_base(c.base, start), samples: kept_samples(c.samples, start, until) };
+			if (x.base || length(x.samples))
+				n.clients[mac] = x;
+		}
+		if (!n.base && !length(n.samples))
+			continue;
+		radios[name] = n;
+		for (let s in n.samples)
+			if (newest == null || s.at > newest)
+				newest = s.at;
+	}
+	for (let name, p in (type(k.ports) == 'object' ? k.ports : {})) {
+		if (type(p) != 'object' || length(name) < 1 || length(name) > 15)
+			continue;
+		let n = { base: kept_base(p.base, start), samples: kept_samples(p.samples, start, until) };
+		if (!n.base && !length(n.samples))
+			continue;
+		ports[name] = n;
+		for (let s in n.samples)
+			if (newest == null || s.at > newest)
+				newest = s.at;
+	}
+	// Still that minute: it goes on, be it from its bases alone, where the
+	// daemon's first sample is at the time of the only one kept.
+	let on = km == now && (length(radios) || length(ports));
+	if (on || (km == now - 1 && newest != null && newest >= start + 60 - BASE_OLD)) {
+		out.minute = km;
+		out.radios = radios;
+		out.ports = ports;
+		return out;
+	}
+	if (newest == null)
+		return out;
+	let m = minute(start, radios, ports);
+	if (length(m.radios) || length(m.uplink))
+		out.unsent = slice([ ...out.unsent, m ], -KEPT);
+	return out;
+}
+
+export { EVERY, KEPT, CLIENTS_MOST, STEP_MOST, BASE_OLD, tenth, whole, mbit, grew_by, station, survey, radio, client, minute, load, wire_grew, port_sample, uplink, kept, restore };

@@ -134,6 +134,8 @@ func (t *Tree) AddAP(id NodeID, name string, parent NodeID) error {
 	return t.add(id, name, KindAP, parent)
 }
 
+// add puts a new node under a parent that is there: a folder or an AP. An
+// ID already in the tree is refused.
 func (t *Tree) add(id NodeID, name string, kind Kind, parent NodeID) error {
 	if _, ok := t.nodes[id]; ok {
 		return fmt.Errorf("%w: %s", ErrExists, id)
@@ -164,23 +166,7 @@ func (t *Tree) RemoveAP(id NodeID) ([]Override, error) {
 	if n.Kind != KindAP {
 		return nil, fmt.Errorf("%w: %s", ErrNotAnAP, id)
 	}
-	var removed []Override
-	for p, v := range t.set[id] {
-		removed = append(removed, Override{Node: id, Path: p, Value: v})
-	}
-	sort.Slice(removed, func(i, j int) bool { return removed[i].Path < removed[j].Path })
-	siblings := t.children[n.Parent]
-	for i, c := range siblings {
-		if c == id {
-			t.children[n.Parent] = append(siblings[:i:i], siblings[i+1:]...)
-			break
-		}
-	}
-	delete(t.nodes, id)
-	delete(t.set, id)
-	delete(t.base, id)
-	delete(t.locks, id)
-	return removed, nil
+	return t.take(n), nil
 }
 
 // RemoveFolder takes a folder out of the tree, with whatever was set at it,
@@ -198,6 +184,14 @@ func (t *Tree) RemoveFolder(id NodeID) ([]Override, error) {
 	if len(t.children[id]) > 0 {
 		return nil, fmt.Errorf("%w: %s holds %d", ErrNotEmpty, id, len(t.children[id]))
 	}
+	return t.take(n), nil
+}
+
+// take is a node that holds nothing taken out of the tree, with its place
+// among its parent's, its locks and its baseline: what was set at it, by
+// path.
+func (t *Tree) take(n *Node) []Override {
+	id := n.ID
 	var removed []Override
 	for p, v := range t.set[id] {
 		removed = append(removed, Override{Node: id, Path: p, Value: v})
@@ -215,7 +209,7 @@ func (t *Tree) RemoveFolder(id NodeID) ([]Override, error) {
 	delete(t.set, id)
 	delete(t.base, id)
 	delete(t.locks, id)
-	return removed, nil
+	return removed
 }
 
 // move re-parents a node. Move (settings.go) wraps it with lock handling.
@@ -339,6 +333,7 @@ func (t *Tree) Clone() *Tree {
 	return c
 }
 
+// cloneValues is a copy of each node's values that shares no map with those given.
 func cloneValues(m map[NodeID]map[Path]Value) map[NodeID]map[Path]Value {
 	out := make(map[NodeID]map[Path]Value, len(m))
 	for id, vals := range m {

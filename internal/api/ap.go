@@ -87,6 +87,9 @@ func plainText(field, s string, max int) error {
 	return nil
 }
 
+// check refuses what an AP says of itself where it is not well formed. Its
+// MAC is required, and it and its other MACs are written the one way MACs
+// are.
 func (f *facts) check() error {
 	var err error
 	if f.MAC == "" {
@@ -312,41 +315,22 @@ type apCall struct {
 
 type apHandler func(w http.ResponseWriter, r *http.Request, c apCall) error
 
-func (s *Server) apAuth(h apHandler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		at := time.Now()
-		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		state := s.log.Snapshot()
-		if !ok || state == nil {
-			writeError(w, http.StatusUnauthorized, "missing or invalid AP token")
-			return
-		}
-		ap, err := state.Access.AuthenticateAP(strings.TrimSpace(token))
-		if errors.Is(err, access.ErrWaiting) {
-			waiting(w, r, ap)
-			return
-		}
-		if err != nil {
-			writeError(w, http.StatusUnauthorized, "missing or invalid AP token")
-			return
-		}
-		// Every AP request counts as being seen (0039). Failing to record it
-		// does not stop the AP.
-		source, _, _ := net.SplitHostPort(r.RemoteAddr)
-		if err := s.conds.Seen(ap, source); err != nil {
-			slog.Error("recording last seen", "ap", ap, "err", err)
-		}
-		if err := h(w, r, apCall{ap: ap, at: at}); err != nil {
-			s.fail(w, r, string(ap), err)
-		}
-	})
-}
+// apAuth is a handler for what an AP asks: it finds the AP by its token, in
+// the Authorization header, and answers 401 where there is none or it is not
+// one. An AP that enrolled again and waits to be let back in is answered as
+// waiting says (0223). Every other request notes that the AP was seen, and
+// from where (0039).
+func (s *Server) apAuth(h apHandler) http.Handler { return s.apCalls(h, true) }
 
 // apKnown is apAuth without its note that the AP was seen: for what an
 // AP says many times a second on its line (0145), where a write to the
 // store each time would cost more than the saying, and would be counted
 // in the time the AP reckons its clock by. Its polls say it is there.
-func (s *Server) apKnown(h apHandler) http.Handler {
+func (s *Server) apKnown(h apHandler) http.Handler { return s.apCalls(h, false) }
+
+// apCalls is apAuth where seen, and apKnown where not: the one place an
+// AP's token is checked.
+func (s *Server) apCalls(h apHandler, seen bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		at := time.Now()
 		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
@@ -363,6 +347,14 @@ func (s *Server) apKnown(h apHandler) http.Handler {
 		if err != nil {
 			writeError(w, http.StatusUnauthorized, "missing or invalid AP token")
 			return
+		}
+		if seen {
+			// Every AP request counts as being seen (0039). Failing to record
+			// it does not stop the AP.
+			source, _, _ := net.SplitHostPort(r.RemoteAddr)
+			if err := s.conds.Seen(ap, source); err != nil {
+				slog.Error("recording last seen", "ap", ap, "err", err)
+			}
 		}
 		if err := h(w, r, apCall{ap: ap, at: at}); err != nil {
 			s.fail(w, r, string(ap), err)
@@ -405,6 +397,8 @@ func (s *Server) apPoll(w http.ResponseWriter, r *http.Request, c apCall) error 
 	s.setFTHeader(w, s.log.Snapshot(), c.ap)
 	// And the version of what its airscan is to trust (0304).
 	s.setTrustHeader(w, s.log.Snapshot(), c.ap)
+	// And the manager's certificates it is to hold (0375).
+	s.setCertsHeader(w)
 	// The version is read before the state, so the state is never older than
 	// the version it is labeled with. If a change lands in between, the AP
 	// gets the newer config under the older version and fetches it once more.
@@ -463,4 +457,103 @@ func matches(header, etag string) bool {
 		}
 	}
 	return false
+}
+
+// apHistory lists an AP's recent checks, applies and state reports, newest
+// first.
+func (s *Server) apHistory(w http.ResponseWriter, r *http.Request, c call) error {
+	id := hierarchy.NodeID(r.PathValue("ap"))
+	if err := apNode(c, id); err != nil {
+		return err
+	}
+	limit, err := intParam(r, "limit", 20, 200)
+	if err != nil {
+		return err
+	}
+	h, err := s.conds.History(id, limit)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ap": id, "checks": h.Checks, "applies": h.Applies, "states": h.States})
+	return nil
+}
+
+// aps lists every AP the caller can view, with what the fleet view needs
+// (0042): where it is, its version, whether its config is ready, held or
+// unassigned, and when it was last seen and what it runs.
+func (s *Server) aps(w http.ResponseWriter, _ *http.Request, c call) error {
+	t := c.state.Org.Locations
+	out := []map[string]any{}
+	// How each stands in its folders' firmware rollout (0367).
+	roll, _ := s.rollout(c.state, time.Now())
+	for _, id := range t.APs() {
+		if !may(c, change.Locations, t, id, access.View) {
+			continue
+		}
+		n, _ := t.Node(id)
+		version, _ := s.log.Version(id)
+		res, err := s.compose(c.state, id, s.reveal)
+		if err != nil {
+			return err
+		}
+		config := "ready"
+		switch {
+		case res.Unassigned:
+			config = "unassigned"
+		case len(res.Problems) > 0:
+			config = "held"
+		}
+		l, err := s.conds.Latest(id)
+		if err != nil {
+			return err
+		}
+		var inSync any
+		if l.Seen != nil && l.Seen.Running != nil {
+			inSync = *l.Seen.Running == version
+		}
+		var report json.RawMessage
+		if l.State != nil {
+			report = l.State.Report
+		}
+		ap := map[string]any{
+			"id": id, "name": n.Name, "ancestry": t.Ancestry(id), "version": version,
+			"config": config, "problems": len(res.Problems), "seen": l.Seen, "in_sync": inSync,
+			"agent": s.agentView(c.state, id, report),
+		}
+		// The image it runs, where its agent says (0361).
+		if f := s.firmwareView(id, report, time.Time{}, nil, false, roll[id]); f != nil {
+			ap["firmware"] = f
+		}
+		if !res.Unassigned {
+			ap["template"] = templateView(c.state, id, res.Template)
+		}
+		if wirelessMissing(report) {
+			ap["wireless_missing"] = true
+		}
+		if at, down := s.live.down(id, time.Now()); down {
+			ap["down"] = at
+		}
+		out = append(out, ap)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"aps": out})
+	return nil
+}
+
+// apsAlive is which of the APs a person may view are down now (0165): GET
+// /v1/aps/alive, {down: {ap: since}}. It is light, so that a page may ask
+// it every few seconds, where it asks GET /v1/aps only as it draws.
+func (s *Server) apsAlive(w http.ResponseWriter, _ *http.Request, c call) error {
+	t := c.state.Org.Locations
+	now := time.Now()
+	down := map[hierarchy.NodeID]time.Time{}
+	for _, id := range t.APs() {
+		if !may(c, change.Locations, t, id, access.View) {
+			continue
+		}
+		if at, ok := s.live.down(id, now); ok {
+			down[id] = at
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"down": down})
+	return nil
 }

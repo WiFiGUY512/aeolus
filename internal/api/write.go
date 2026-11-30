@@ -107,6 +107,9 @@ func (s *Server) prepare(op change.Op) (change.Op, error) {
 	return op, nil
 }
 
+// prepareValue readies a value given for a field to be logged: checked
+// where only the manager as it runs can check it, held to the schema, and
+// its secrets sealed.
 func (s *Server) prepareValue(tree change.TreeName, p hierarchy.Path, raw json.RawMessage) (json.RawMessage, error) {
 	if tree == change.Locations && p == hierarchy.ServicesPath {
 		return raw, nil // refused by Apply: use assign-services
@@ -115,6 +118,19 @@ func (s *Server) prepareValue(tree change.TreeName, p hierarchy.Path, raw json.R
 	// it is set, rather than in the log's own check, which replays.
 	if tree == change.Locations && p == AgentPath {
 		if err := s.checkAgentPin(raw); err != nil {
+			return raw, err
+		}
+	}
+	// The kinds of alert a node sends none of (0369), each one there is.
+	if tree == change.Locations && p == NotifyMutePath {
+		if err := checkMute(raw); err != nil {
+			return raw, err
+		}
+	}
+	// The releases a folder's APs run (0367), each one the manager keeps
+	// an image of, checked here for the same reason.
+	if tree == change.Locations && p == FirmwareReleasesPath {
+		if err := s.checkFirmwareReleases(raw); err != nil {
 			return raw, err
 		}
 	}
@@ -260,6 +276,7 @@ func (s *Server) issueToken(w http.ResponseWriter, r *http.Request, c call) erro
 	return nil
 }
 
+// revokeToken revokes a token by its ID: DELETE /v1/tokens/{id}.
 func (s *Server) revokeToken(w http.ResponseWriter, r *http.Request, c call) error {
 	op := change.Op{Kind: change.RevokeToken, TokenID: r.PathValue("id")}
 	e, err := s.log.Commit(string(c.actor), r.URL.Query().Get("reason"), op)

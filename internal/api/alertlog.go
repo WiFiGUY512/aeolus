@@ -4,12 +4,9 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
-	"strconv"
 	"time"
 
-	"github.com/WiFiGUY512/aeolus/internal/access"
 	"github.com/WiFiGUY512/aeolus/internal/alerts"
-	"github.com/WiFiGUY512/aeolus/internal/change"
 	"github.com/WiFiGUY512/aeolus/internal/conditions"
 	"github.com/WiFiGUY512/aeolus/internal/hierarchy"
 )
@@ -28,10 +25,16 @@ type alertRecorder struct {
 	open    map[string]int64     // key -> its row in the log
 }
 
+// newAlertRecorder is a recorder that has seen nothing yet.
 func newAlertRecorder() *alertRecorder {
 	return &alertRecorder{first: map[string]time.Time{}, open: map[string]int64{}}
 }
 
+// recordAlerts keeps the alert log (0109) to what is alerting now: one that
+// has lasted alerts.Hold is logged, or taken up again where the log has it
+// from the same beginning; one that is no more is ended. Its first look
+// reads what the log has open, so a manager that restarted goes on where
+// it was.
 func (s *Server) recordAlerts(r *alertRecorder, now time.Time, current []alerts.Alert) {
 	if !r.started {
 		open, err := s.conds.OpenAlerts()
@@ -102,27 +105,22 @@ func (s *Server) recordAlerts(r *alertRecorder, now time.Time, current []alerts.
 // GET /v1/alerts/history. Each says when it began and, unless it lasts
 // still, when it ended.
 func (s *Server) alertHistory(w http.ResponseWriter, r *http.Request, c call) error {
-	hours := 24
-	if q := r.URL.Query().Get("hours"); q != "" {
-		n, err := strconv.Atoi(q)
-		if err != nil || n < 1 || n > 720 {
-			return badRequest("hours: from 1 to 720")
-		}
-		hours = n
+	hours, err := hoursOf(r, 24, 720)
+	if err != nil {
+		return err
 	}
 	t := c.state.Org.Locations
 	under := hierarchy.NodeID(r.URL.Query().Get("under"))
 	// The APs it may read, picked before the log is, so that alerts of
 	// APs it may not see never crowd out its own.
-	var ids []hierarchy.NodeID
-	for _, id := range t.APs() {
-		if !may(c, change.Locations, t, id, access.View) {
-			continue
+	ids := mayView(c, under)
+	// And the nodes the switches read for them are set at, whose alerts
+	// are those nodes' (0357).
+	shown := switchesShown(c, under)
+	for _, site := range s.switchSites(c.state) {
+		if shown(site) && !slices.Contains(ids, site.node) {
+			ids = append(ids, site.node)
 		}
-		if under != "" && under != id && !slices.Contains(t.Ancestry(id), under) {
-			continue
-		}
-		ids = append(ids, id)
 	}
 	logged, err := s.conds.AlertLog(time.Now().Add(-time.Duration(hours)*time.Hour), ids, 500)
 	if err != nil {

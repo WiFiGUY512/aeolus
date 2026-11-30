@@ -6,6 +6,7 @@
 'use strict';
 
 import * as probe from 'aeolus.probe';
+import { checksum } from 'aeolus.frames';
 
 function hexs(s) {
 	let out = '';
@@ -53,7 +54,7 @@ print('echo6 plain ', hexs(probe.echo6_plain(0x1234, 7)), '\n');
 print('echo6 plain answer ', probe.echo6_plain_answer(bytes([129, 0, 0, 0, 0x12, 0x34, 0, 7]), 0x1234), '\n');
 
 // The Internet checksum of RFC 1071's example.
-print('checksum ', sprintf('%04x', probe.checksum(bytes([0x00, 0x01, 0xf2, 0x03, 0xf4, 0xf5, 0xf6, 0xf7]))), '\n');
+print('checksum ', sprintf('%04x', checksum(bytes([0x00, 0x01, 0xf2, 0x03, 0xf4, 0xf5, 0xf6, 0xf7]))), '\n');
 
 // IPv6 addresses, there and back.
 for (let a in ['2001:db8::2', 'fe80::ac04:60ff:fe82:2761', 'ff02::1', '::', '1:0:0:2:0:0:0:3', '2001:db8:0:1:1:1:1:1'])

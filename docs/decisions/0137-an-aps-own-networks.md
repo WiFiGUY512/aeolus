@@ -1,6 +1,6 @@
 # 0137. An AP's own networks
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-11
 - Proposed by: Griff. Two of his APs have networks on them that are no part of Aeolus: should Aeolus pull those in, read only, where the networks are shown, dull to say they are not Aeolus's, with a delete so Aeolus can take one out, and an import that makes one Aeolus's own. Shown from the folder, Home, and not an AP at a time. Written up by Claude
 - Refines: 0040, 0104

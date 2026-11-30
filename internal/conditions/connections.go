@@ -279,12 +279,9 @@ func (s *Store) Clients(aps []hierarchy.NodeID, find string, limit, offset int) 
 	out := []Client{}
 	for rows.Next() {
 		var c Client
-		var first, last int64
-		var ap string
-		if err := rows.Scan(&c.MAC, &first, &last, &ap, &c.Network, &c.SSID, &c.Host, &c.Name, &c.User, &c.Address, &c.Attempts, &c.Failed, &c.LastOutcome); err != nil {
+		if err := rows.Scan(&c.MAC, msOf(&c.FirstSeen), msOf(&c.LastSeen), &c.AP, &c.Network, &c.SSID, &c.Host, &c.Name, &c.User, &c.Address, &c.Attempts, &c.Failed, &c.LastOutcome); err != nil {
 			return nil, 0, err
 		}
-		c.AP, c.FirstSeen, c.LastSeen = hierarchy.NodeID(ap), time.UnixMilli(first).UTC(), time.UnixMilli(last).UTC()
 		out = append(out, c)
 	}
 	return out, total, rows.Err()
@@ -293,19 +290,43 @@ func (s *Store) Clients(aps []hierarchy.NodeID, find string, limit, offset int) 
 // ClientOf is one client's row, and whether there is one.
 func (s *Store) ClientOf(mac string) (Client, bool, error) {
 	var c Client
-	var first, last int64
-	var ap string
 	err := s.db.QueryRow(`SELECT c.mac, c.first_seen, c.last_seen, c.ap, c.network, c.ssid, c.host, coalesce(n.name, ''), c.user, c.address, c.attempts, c.failed, c.last_outcome
 		FROM clients c LEFT JOIN client_names n ON n.mac = c.mac WHERE c.mac = ?`, mac).
-		Scan(&c.MAC, &first, &last, &ap, &c.Network, &c.SSID, &c.Host, &c.Name, &c.User, &c.Address, &c.Attempts, &c.Failed, &c.LastOutcome)
+		Scan(&c.MAC, msOf(&c.FirstSeen), msOf(&c.LastSeen), &c.AP, &c.Network, &c.SSID, &c.Host, &c.Name, &c.User, &c.Address, &c.Attempts, &c.Failed, &c.LastOutcome)
 	if err == sql.ErrNoRows {
 		return Client{}, false, nil
 	}
 	if err != nil {
 		return Client{}, false, err
 	}
-	c.AP, c.FirstSeen, c.LastSeen = hierarchy.NodeID(ap), time.UnixMilli(first).UTC(), time.UnixMilli(last).UTC()
 	return c, true, nil
+}
+
+// ClientsOf is the rows of the clients macs names that have one, by MAC: as
+// ClientOf, for many at once (0413).
+func (s *Store) ClientsOf(macs []string) (map[string]Client, error) {
+	out := map[string]Client{}
+	if len(macs) == 0 {
+		return out, nil
+	}
+	list, err := json.Marshal(macs)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.db.Query(`SELECT c.mac, c.first_seen, c.last_seen, c.ap, c.network, c.ssid, c.host, coalesce(n.name, ''), c.user, c.address, c.attempts, c.failed, c.last_outcome
+		FROM clients c LEFT JOIN client_names n ON n.mac = c.mac WHERE c.mac IN (SELECT value FROM json_each(?))`, string(list))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var c Client
+		if err := rows.Scan(&c.MAC, msOf(&c.FirstSeen), msOf(&c.LastSeen), &c.AP, &c.Network, &c.SSID, &c.Host, &c.Name, &c.User, &c.Address, &c.Attempts, &c.Failed, &c.LastOutcome); err != nil {
+			return nil, err
+		}
+		out[c.MAC] = c
+	}
+	return out, rows.Err()
 }
 
 // Connections lists a client's attempts on aps, the latest first: at most
@@ -316,7 +337,8 @@ func (s *Store) Connections(mac string, aps []hierarchy.NodeID, limit int, befor
 
 // ConnectionQuery picks one client's attempts: on aps, at most Limit,
 // before Before and from Since where they are set, and of one Outcome where
-// it is (0330: its failures alone).
+// it is (0330: its failures alone). With no MAC it picks every client's
+// (0409: the failures a count of them stands on).
 type ConnectionQuery struct {
 	MAC     string
 	APs     []hierarchy.NodeID
@@ -344,28 +366,21 @@ func (s *Store) ConnectionsWhere(q ConnectionQuery) ([]Connection, error) {
 	rows, err := s.db.Query(`SELECT c.id, c.ap, c.mac, c.at, c.network, c.ssid, c.band, c.outcome, c.stage, c.reason, c.took_ms, c.record,
 			k.frames, length(k.file)
 		FROM connections c LEFT JOIN captures k ON k.ap = c.ap AND k.mac = c.mac AND k.started = c.started
-		WHERE c.mac = ? AND c.at < ? AND c.at >= ? AND (? = '' OR c.outcome = ?) AND c.ap IN (SELECT value FROM json_each(?))
-		ORDER BY c.at DESC, c.id DESC LIMIT ?`, q.MAC, cut, from, q.Outcome, q.Outcome, string(ids), q.Limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []Connection{}
-	for rows.Next() {
+		WHERE (? = '' OR c.mac = ?) AND c.at < ? AND c.at >= ? AND (? = '' OR c.outcome = ?) AND c.ap IN (SELECT value FROM json_each(?))
+		ORDER BY c.at DESC, c.id DESC LIMIT ?`, q.MAC, q.MAC, cut, from, q.Outcome, q.Outcome, string(ids), q.Limit)
+	return collect(rows, err, func(rows *sql.Rows) (Connection, error) {
 		var c Connection
-		var ap, record string
-		var started int64
+		var record string
 		var frames, size sql.NullInt64
-		if err := rows.Scan(&c.ID, &ap, &c.MAC, &started, &c.Network, &c.SSID, &c.Band, &c.Outcome, &c.Stage, &c.Reason, &c.TookMS, &record, &frames, &size); err != nil {
-			return nil, err
+		if err := rows.Scan(&c.ID, &c.AP, &c.MAC, msOf(&c.Started), &c.Network, &c.SSID, &c.Band, &c.Outcome, &c.Stage, &c.Reason, &c.TookMS, &record, &frames, &size); err != nil {
+			return c, err
 		}
-		c.AP, c.Started, c.Record = hierarchy.NodeID(ap), time.UnixMilli(started).UTC(), json.RawMessage(record)
+		c.Record = json.RawMessage(record)
 		if frames.Valid {
 			c.Capture = &CaptureKept{Frames: int(frames.Int64), Bytes: int(size.Int64)}
 		}
-		out = append(out, c)
-	}
-	return out, rows.Err()
+		return c, nil
+	})
 }
 
 // connectionRows reads the attempts a query found, of id, ap, mac, at,
@@ -376,12 +391,11 @@ func connectionRows(rows *sql.Rows) ([]Connection, error) {
 	out := []Connection{}
 	for rows.Next() {
 		var c Connection
-		var ap, record string
-		var started int64
-		if err := rows.Scan(&c.ID, &ap, &c.MAC, &started, &c.Network, &c.SSID, &c.Band, &c.Outcome, &c.Stage, &c.Reason, &c.TookMS, &record); err != nil {
+		var record string
+		if err := rows.Scan(&c.ID, &c.AP, &c.MAC, msOf(&c.Started), &c.Network, &c.SSID, &c.Band, &c.Outcome, &c.Stage, &c.Reason, &c.TookMS, &record); err != nil {
 			return nil, err
 		}
-		c.AP, c.Started, c.Record = hierarchy.NodeID(ap), time.UnixMilli(started).UTC(), json.RawMessage(record)
+		c.Record = json.RawMessage(record)
 		out = append(out, c)
 	}
 	return out, rows.Err()
@@ -430,19 +444,18 @@ const letOn = `(outcome IN ('online', 'connected') OR (outcome = 'failed' AND st
 // Where a client was before it roamed (0136), however long before.
 func (s *Store) LastLetOn(mac string, before time.Time) (Connection, bool, error) {
 	var c Connection
-	var ap, record string
-	var started int64
+	var record string
 	err := s.db.QueryRow(`SELECT id, ap, mac, at, network, ssid, band, outcome, stage, reason, took_ms, record FROM connections
 		WHERE mac = ? AND at < ? AND `+letOn+`
 		ORDER BY at DESC, id DESC LIMIT 1`, mac, before.UnixMilli()).
-		Scan(&c.ID, &ap, &c.MAC, &started, &c.Network, &c.SSID, &c.Band, &c.Outcome, &c.Stage, &c.Reason, &c.TookMS, &record)
+		Scan(&c.ID, &c.AP, &c.MAC, msOf(&c.Started), &c.Network, &c.SSID, &c.Band, &c.Outcome, &c.Stage, &c.Reason, &c.TookMS, &record)
 	if err == sql.ErrNoRows {
 		return Connection{}, false, nil
 	}
 	if err != nil {
 		return Connection{}, false, err
 	}
-	c.AP, c.Started, c.Record = hierarchy.NodeID(ap), time.UnixMilli(started).UTC(), json.RawMessage(record)
+	c.Record = json.RawMessage(record)
 	return c, true, nil
 }
 
@@ -511,6 +524,45 @@ type JoinStop struct {
 	Last     time.Time
 }
 
+// FailedJoin is one device's tries to join one network at one AP that
+// failed at one stage for one reason, since a time: how many, and when the
+// first and last began.
+type FailedJoin struct {
+	AP                 hierarchy.NodeID
+	Network, SSID, MAC string
+	Stage, Reason      string
+	Count              int
+	First, Last        time.Time
+}
+
+// failedJoinsMost is the most rows FailedJoins gives: far past what the
+// tries of ten minutes come to, and a bound on what a flood can cost.
+const failedJoinsMost = 5000
+
+// FailedJoins is the tries to join that failed since a time (0377), a
+// device, network, AP, stage and reason at a time, the most tried first.
+func (s *Store) FailedJoins(since time.Time) ([]FailedJoin, error) {
+	rows, err := s.db.Query(`SELECT ap, network, ssid, mac, stage, reason, COUNT(*), MIN(started), MAX(started)
+		FROM connections WHERE started >= ? AND outcome = 'failed'
+		GROUP BY ap, network, ssid, mac, stage, reason ORDER BY COUNT(*) DESC, ap, network, mac LIMIT ?`, since.UnixMilli(), failedJoinsMost)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []FailedJoin
+	for rows.Next() {
+		var f FailedJoin
+		var ap string
+		var first, last int64
+		if err := rows.Scan(&ap, &f.Network, &f.SSID, &f.MAC, &f.Stage, &f.Reason, &f.Count, &first, &last); err != nil {
+			return nil, err
+		}
+		f.AP, f.First, f.Last = hierarchy.NodeID(ap), time.UnixMilli(first).UTC(), time.UnixMilli(last).UTC()
+		out = append(out, f)
+	}
+	return out, rows.Err()
+}
+
 // Joins is how the clients' attempts to come online went since a time: a
 // row a client, network and AP; and where those that failed stopped. An
 // attempt a client left of its own accord (0118) is counted as an attempt
@@ -559,11 +611,11 @@ func (s *Store) Joins(since time.Time) ([]Join, []JoinStop, error) {
 	for failed.Next() {
 		var j JoinStop
 		var ap string
-		var first, last int64
-		if err := failed.Scan(&ap, &j.Network, &j.SSID, &j.MAC, &j.Stage, &j.Reason, &j.Attempts, &first, &last); err != nil {
+		var last int64
+		if err := failed.Scan(&ap, &j.Network, &j.SSID, &j.MAC, &j.Stage, &j.Reason, &j.Attempts, msOf(&j.First), &last); err != nil {
 			return nil, nil, err
 		}
-		j.AP, j.First, j.Last = hierarchy.NodeID(ap), time.UnixMilli(first).UTC(), time.UnixMilli(last).UTC()
+		j.AP, j.Last = hierarchy.NodeID(ap), time.UnixMilli(last).UTC()
 		stops = append(stops, j)
 	}
 	return joins, stops, failed.Err()
@@ -602,23 +654,17 @@ func (s *Store) JoinCounts(aps []hierarchy.NodeID, macs []string, since time.Tim
 		FROM connections j LEFT JOIN clients c ON c.mac = j.mac
 		WHERE j.at >= ?1 AND +j.ap IN (SELECT value FROM json_each(?2)) AND (?3 IS NULL OR j.mac IN (SELECT value FROM json_each(?3)))
 		GROUP BY j.mac ORDER BY COUNT(*) DESC, j.mac LIMIT ?4`, since.UnixMilli(), string(ids), only, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []JoinCount{}
-	for rows.Next() {
+	return collect(rows, err, func(rows *sql.Rows) (JoinCount, error) {
 		var j JoinCount
 		var tried string
 		if err := rows.Scan(&j.MAC, &j.Host, &j.Attempts, &j.Failed, &tried); err != nil {
-			return nil, err
+			return j, err
 		}
 		if err := json.Unmarshal([]byte(tried), &j.APs); err != nil {
-			return nil, err
+			return j, err
 		}
-		out = append(out, j)
-	}
-	return out, rows.Err()
+		return j, nil
+	})
 }
 
 // Failure is one attempt to come online that failed (0166): on which AP,
@@ -639,12 +685,9 @@ func (s *Store) Failures(since time.Time, fn func(Failure) error) error {
 	defer rows.Close()
 	for rows.Next() {
 		var f Failure
-		var ap string
-		var at int64
-		if err := rows.Scan(&ap, &at, &f.MAC); err != nil {
+		if err := rows.Scan(&f.AP, msOf(&f.At), &f.MAC); err != nil {
 			return err
 		}
-		f.AP, f.At = hierarchy.NodeID(ap), time.UnixMilli(at).UTC()
 		if err := fn(f); err != nil {
 			return err
 		}
@@ -658,32 +701,11 @@ func (s *Store) Failures(since time.Time, fn func(Failure) error) error {
 // ago (0135), their attempts gone; and what the APs' steering asked of
 // clients that long ago (0139). The clients themselves are kept.
 func (s *Store) TrimConnections(keep time.Duration) (int64, error) {
-	if _, err := s.db.Exec(`DELETE FROM steer_events WHERE at < ?`, s.now().Add(-keep).UnixMilli()); err != nil {
-		return 0, err
-	}
-	if _, err := s.db.Exec(`DELETE FROM ap_events WHERE at < ?`, s.now().Add(-keep).UnixMilli()); err != nil {
-		return 0, err
-	}
-	if _, err := s.db.Exec(`DELETE FROM captures WHERE at < ?`, s.now().Add(-keep).UnixMilli()); err != nil {
-		return 0, err
-	}
-	// What the APs' Bluetooth radios heard (0158), kept as long.
-	if err := s.trimBluetooth(s.now().Add(-keep)); err != nil {
-		return 0, err
-	}
-	// The clients heard on rogues (0160), kept as long.
-	if _, err := s.db.Exec(`DELETE FROM rogue_clients WHERE last_at < ?`, s.now().Add(-keep).UnixMilli()); err != nil {
-		return 0, err
-	}
-	// What happened to clients at the APs (0255), kept as long.
-	if _, err := s.db.Exec(`DELETE FROM client_events WHERE at < ?`, s.now().Add(-keep).UnixMilli()); err != nil {
-		return 0, err
-	}
-	res, err := s.db.Exec(`DELETE FROM connections WHERE at < ?`, s.now().Add(-keep).UnixMilli())
+	counts, err := s.forget(s.now().Add(-keep), agedConnections...)
 	if err != nil {
 		return 0, err
 	}
-	return res.RowsAffected()
+	return counts[len(counts)-1], nil
 }
 
 // Joined is one client's attempts to come online at one AP on one band
@@ -705,20 +727,11 @@ type Joined struct {
 func (s *Store) JoinedSince(since time.Time) ([]Joined, error) {
 	rows, err := s.db.Query(`SELECT ap, band, mac, COUNT(*), SUM(outcome IN ('online', 'connected')), SUM(outcome = 'failed'), MIN(at), MAX(at)
 		FROM connections WHERE at >= ? GROUP BY ap, band, mac ORDER BY ap, band, mac`, since.UnixMilli())
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []Joined{}
-	for rows.Next() {
+	return collect(rows, err, func(rows *sql.Rows) (Joined, error) {
 		var j Joined
-		var ap string
-		var first, last int64
-		if err := rows.Scan(&ap, &j.Band, &j.MAC, &j.Attempts, &j.Online, &j.Failed, &first, &last); err != nil {
-			return nil, err
+		if err := rows.Scan(&j.AP, &j.Band, &j.MAC, &j.Attempts, &j.Online, &j.Failed, msOf(&j.First), msOf(&j.Last)); err != nil {
+			return j, err
 		}
-		j.AP, j.First, j.Last = hierarchy.NodeID(ap), time.UnixMilli(first).UTC(), time.UnixMilli(last).UTC()
-		out = append(out, j)
-	}
-	return out, rows.Err()
+		return j, nil
+	})
 }

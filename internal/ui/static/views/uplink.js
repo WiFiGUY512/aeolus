@@ -7,6 +7,7 @@
 import { h, link } from '../dom.js';
 import { get } from '../api.js';
 import { chart as plot, at, token, spanPicker, HOW } from '../chart.js';
+import { rate } from '../format.js';
 
 const SPANS = [[24, 'A day'], [72, '3 days']];
 
@@ -16,13 +17,6 @@ const view = { hours: 6 };
 
 // The most APs a folder's line a port is read for.
 const MOST = 24;
-
-// rate says Mbit/s as people read it: Gbit/s from 1000.
-export function rate(m) {
-	if (m == null) return '—';
-	if (m >= 1000) return `${(m / 1000).toFixed(1).replace(/\.0$/, '')} Gbit/s`;
-	return `${Math.round(m)} Mbit/s`;
-}
 
 // summary is what a port's points came to over the span: its link as last
 // said, its busiest each way and that as a share of its link, its errors,
@@ -47,6 +41,7 @@ function share(m, speed) {
 	return h('span', { class: `mono${pct >= 90 ? ' warn' : ''}`, title: `${pct}% of its ${rate(speed)} link` }, rate(m), h('span', { class: 'sub' }, ` (${pct}%)`));
 }
 
+// linkSaid is a port's link in words: its speed, half duplex where it is, or no link.
 function linkSaid(s) {
 	if (!s.up) return h('span', { class: 'warn' }, 'no link');
 	return h('span', { class: 'mono' }, rate(s.speed), s.full === false && h('span', { class: 'warn' }, ' half duplex'));

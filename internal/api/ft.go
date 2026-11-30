@@ -42,6 +42,7 @@ type ftBSS struct {
 
 var ftNASIDRE = regexp.MustCompile(`^[!-~]{1,48}$`)
 
+// ok says a BSS's network, BSSID and NAS identifier are each well formed.
 func (b ftBSS) ok() bool {
 	return networkIDRE.MatchString(b.Network) && macRE.MatchString(b.BSSID) && ftNASIDRE.MatchString(b.NASID)
 }

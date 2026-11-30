@@ -134,6 +134,8 @@ var (
 	zoneRules map[string]string
 )
 
+// loadZones reads the table of time zones: each IANA name, in the table's
+// order, and its POSIX rule.
 func loadZones() {
 	zoneRules = map[string]string{}
 	for _, line := range strings.Split(string(zonesUC), "\n") {
@@ -192,6 +194,7 @@ type FieldError struct {
 	Err  error
 }
 
+// Error is the field's path and what is wrong; Unwrap, what is wrong alone.
 func (e *FieldError) Error() string { return fmt.Sprintf("%s: %v", e.Path, e.Err) }
 func (e *FieldError) Unwrap() error { return e.Err }
 
@@ -311,6 +314,8 @@ func (s *Schema) Check(p hierarchy.Path, v any) error {
 	return s.checkLeaf(f, v)
 }
 
+// checkLeaf holds one value to its field's own part of the schema: a
+// FieldError that names the field where it does not fit.
 func (s *Schema) checkLeaf(f Field, v any) error {
 	sch, err := s.leaf(f.pointer)
 	if err != nil {
@@ -486,6 +491,8 @@ func Assemble(fields map[string]any, reveal func(path string, v any) (any, error
 	return doc, nil
 }
 
+// insert puts a value into a document at a path, making the objects on the
+// way. It refuses a path that runs through a value, and one set twice.
 func insert(m map[string]any, segs []string, v any) error {
 	for i, seg := range segs[:len(segs)-1] {
 		next, exists := m[seg]
@@ -558,11 +565,20 @@ func (s *Schema) Describe() Description {
 	d := Description{Fields: map[string]map[string]any{}, Names: map[string]string{}}
 	var walk func(node map[string]any, prefix, tree string)
 	walk = func(node map[string]any, prefix, tree string) {
+		said := node
 		node, _ = s.deref(node, "")
 		if node["type"] != "object" {
 			f := make(map[string]any, len(node)+1)
 			for k, v := range node {
 				f[k] = v
+			}
+			// What is said beside a $ref is of this field, not of what it
+			// refers to: its description, and Aeolus's own marks, as that
+			// no AP applies it yet (0360).
+			for k, v := range said {
+				if k == "description" || strings.HasPrefix(k, "x-aeolus-") {
+					f[k] = v
+				}
 			}
 			// A list's items are described in place, as a client cannot
 			// follow a $ref: tagged VLANs are integers.
@@ -631,6 +647,7 @@ func (s *Schema) deref(node map[string]any, ptr string) (map[string]any, string)
 	}
 }
 
+// at is the schema node a JSON pointer names, or nil.
 func (s *Schema) at(ptr string) map[string]any {
 	var cur any = s.raw
 	for _, seg := range strings.Split(strings.TrimPrefix(ptr, "/"), "/") {
@@ -641,6 +658,8 @@ func (s *Schema) at(ptr string) map[string]any {
 	return m
 }
 
+// nameAllowed says whether a name may be a key of node: one its
+// propertyNames pattern takes, and not one it keeps out.
 func (s *Schema) nameAllowed(node map[string]any, name string) bool {
 	pn, ok := node["propertyNames"].(map[string]any)
 	if !ok {
@@ -660,6 +679,7 @@ func (s *Schema) nameAllowed(node map[string]any, name string) bool {
 	return true
 }
 
+// leaf is the schema of one field, by its pointer, compiled once and kept.
 func (s *Schema) leaf(ptr string) (*jsonschema.Schema, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -674,10 +694,12 @@ func (s *Schema) leaf(ptr string) (*jsonschema.Schema, error) {
 	return sch, nil
 }
 
+// escape writes a key as a JSON pointer's segment (RFC 6901).
 func escape(seg string) string {
 	return strings.NewReplacer("~", "~0", "/", "~1").Replace(seg)
 }
 
+// unescape reads a JSON pointer's segment back as a key.
 func unescape(seg string) string {
 	return strings.NewReplacer("~1", "/", "~0", "~").Replace(seg)
 }
@@ -695,6 +717,9 @@ func tidy(err error) error {
 	return errors.New(strings.Join(problems(ve), "; "))
 }
 
+// problems is what a failed validation says, a line a cause, each with
+// where in the value it is. The causes of "one of" and "any of" are one
+// line, joined by "or": any one of them would do.
 func problems(e *jsonschema.ValidationError) []string {
 	if len(e.Causes) == 0 {
 		msg := e.ErrorKind.LocalizedString(english)

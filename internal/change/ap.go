@@ -274,6 +274,7 @@ func sameJSON(a, b json.RawMessage) bool {
 	return bytes.Equal(p, q)
 }
 
+// decodeRaw is raw JSON as a value; what cannot be read is nil.
 func decodeRaw(v json.RawMessage) any {
 	var x any
 	json.Unmarshal(v, &x)

@@ -1,0 +1,71 @@
+{
+	"about": "An Arista with a 6 GHz radio that does 320 MHz, set to channel 197 at 320 MHz (0415). OpenWrt's hostapd centres a 320 MHz radio by its primary alone, 191 for a primary of 193-221, so 197 is rendered as set and the radio is on 161-221 (6745-7065 MHz); before 0415 it was rendered as 165, which OpenWrt centres on 159, in 129-189. The scan radio, radio2, is left alone (0081).",
+	"current": "c360-current.json",
+	"facts": {
+		"uplink": "eth0",
+		"radios": {
+			"radio0": {
+				"htmodes": [
+					"HE20",
+					"HE40",
+					"HE80",
+					"HE160"
+				]
+			},
+			"radio1": {
+				"htmodes": [
+					"HE20",
+					"HE40"
+				]
+			},
+			"radio3": {
+				"htmodes": [
+					"HE20",
+					"HE40",
+					"HE80",
+					"HE160",
+					"EHT20",
+					"EHT40",
+					"EHT80",
+					"EHT160",
+					"EHT320"
+				]
+			}
+		}
+	},
+	"intent": {
+		"system": {
+			"country": "US",
+			"poll": 60
+		},
+		"radio": {
+			"5g": {
+				"channel": 36,
+				"width": 80
+			},
+			"6g": {
+				"channel": 197,
+				"width": 320
+			}
+		},
+		"network": {
+			"lab": {
+				"ssid": "Aeolus Lab",
+				"security": "wpa3-sae",
+				"passphrase": "fixture-passphrase-1",
+				"transport": {
+					"primary": {
+						"type": "vlan",
+						"vlan": 20
+					}
+				}
+			}
+		}
+	},
+	"errors": [],
+	"kept": [
+		"wireless.radio2",
+		"wireless.default_radio2"
+	],
+	"gone": []
+}

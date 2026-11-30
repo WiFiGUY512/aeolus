@@ -1,6 +1,6 @@
 # 0162. Releases come from Clio
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-15
 - Proposed by: Griff, with GitHub's WiFiGUY512 account still hidden: "ok what can we do now without github, its still blocked", then "go ahead" to fetching releases from Clio. Written up by Claude
 - Refines: 0011, 0069

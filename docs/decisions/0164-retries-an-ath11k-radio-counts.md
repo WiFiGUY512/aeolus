@@ -1,6 +1,6 @@
 # 0164. Retries an ath11k radio counts
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-15
 - Proposed by: Griff: "for some reason the C-360s dont seem to be able to see retries of clinets, all of them being 0% is pretty unusual". Written up by Claude
 - Refines: 0066

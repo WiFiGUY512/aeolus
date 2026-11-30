@@ -1,6 +1,6 @@
 # 0144. Live Trace: a client followed from AP to AP
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-12
 - Proposed by: Griff: "I want something on a client, connected or not, that follows the client and watches every event that happens to it, roams, auths, IPs, VLANs, whatever, AP to AP; you could put a client in a chair and sling it down the hallways and watch it roam, and go through all the processes in sequence from one AP to the next"; of where it lives, "this function would centralize on Aeolus"; and of its name, first built as "following a client", "I like Live Trace". Written up by Claude
 - Refines: 0118, 0133, 0136, 0103, 0079

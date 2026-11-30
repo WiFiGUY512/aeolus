@@ -23,6 +23,7 @@ export async function updateOf(ctx) {
 	}
 }
 
+// askUpdater asks the updater for an action, says what was asked, and redraws.
 async function askUpdater(action, said) {
 	try {
 		await post('/v1/system/update', { action });

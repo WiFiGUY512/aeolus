@@ -1,6 +1,6 @@
 # 0083. Installing from the manager, and joining one by hand
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-09
 - Proposed by: Griff: the Aeolus package should install with a simple wget on any OpenWrt, and LuCI should have a blank for the manager's FQDN or IP, for when finding the manager by DNS or DHCP doesn't work out. Written up by Claude
 - Refines: 0033, 0040, 0069, 0080

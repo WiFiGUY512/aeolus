@@ -33,6 +33,7 @@ openlog('aeolus', LOG_PID, LOG_DAEMON);
 let bus = connect();
 let want = cursor().get_all('aeolus', 'aeolus_gi') ?? {};
 
+// read is a file's text, trimmed, or null where it cannot be read.
 function read(path) {
 	let v = fs.readfile(path);
 	return v == null ? null : trim(v);
@@ -64,10 +65,13 @@ function up(ifname) {
 	return bus?.call(`hostapd.${ifname}`, 'get_status')?.status == 'ENABLED';
 }
 
+// index_of is an interface's index, or nothing where it has none.
 function index_of(ifname) {
 	return read(`/sys/class/net/${ifname}/ifindex`) ?? '';
 }
 
+// hold sets an interface's 802.11ax guard interval, once for the
+// interface as it is: made anew, it has another index, and is set again.
 function hold(i, gi) {
 	let held = `${gi} ${index_of(i.ifname)}`;
 	if (read(`${HELD}/${i.ifname}`) == held)
@@ -82,6 +86,7 @@ function hold(i, gi) {
 	syslog(LOG_INFO, '%s: 802.11ax guard interval %s us', i.ifname, gi);
 }
 
+// let_go gives an interface's guard interval back to its driver.
 function let_go(ifname) {
 	system(sprintf("iw dev '%s' set bitrates >/dev/null 2>&1", ifname));
 	fs.unlink(`${HELD}/${ifname}`);

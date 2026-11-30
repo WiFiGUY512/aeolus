@@ -1,0 +1,216 @@
+#!/usr/bin/ucode -S
+// aeolus-wired: sign-in on the AP's own Ethernet ports (0383).
+//
+// A port a person set to sign-in is in the uplink's bridge with netifd's
+// `auth` on it: netifd withholds its VLANs until it is told the port is
+// authorized, and takes that back when the port's link goes. This daemon
+// has hostapd run 802.1X on each such port, by its wired driver, as one
+// more interface of the hostapd that serves the Wi-Fi; looks every few
+// seconds at who has signed in; and tells netifd to open the port then.
+// What it decides is aeolus.portauth's: this asks and does.
+//
+// It stays idle until Aeolus gives a port sign-in. Stopped, a port with
+// sign-in stays shut to a device that has not signed in, and open to one
+// that has until its cable is pulled: nothing here is in the way of the
+// AP's Wi-Fi or its uplink.
+//
+//	aeolus-wired [-n] [-s <file>] [-l <looks>]
+//
+// -n says what it would do, and does none of it. For a trial on a bench AP:
+// -s takes the daemon's section from a file, as JSON, in place of the
+// agent's package, and -l stops after so many looks.
+
+'use strict';
+
+import * as fs from 'fs';
+import * as uloop from 'uloop';
+import { cursor } from 'uci';
+import { connect } from 'ubus';
+import { openlog, LOG_PID, LOG_DAEMON } from 'log';
+import { log, note, read, store, now } from 'aeolus.base';   // what every daemon needs, written once
+import * as portauth from 'aeolus.portauth';
+
+const LOOK_EVERY = 3;                          // seconds between looks at the ports
+const DIR = '/var/run/aeolus/portauth';        // each port's config for hostapd, which runs as network
+const STATE = '/var/run/aeolus/portauth.json'; // what the agent reports of each port
+const ADDRESS_FOR = 300;                       // seconds a server's looked-up address holds
+
+let dry = index(ARGV, '-n') >= 0;
+let option = (flag) => index(ARGV, flag) >= 0 ? ARGV[index(ARGV, flag) + 1] : null;
+let from = option('-s');
+let looks_left = option('-l') != null ? +option('-l') : null;
+openlog('aeolus-wired', LOG_PID, LOG_DAEMON);
+
+let bus = connect();
+let st = portauth.fresh();
+let told = {};        // what was last said of each port in the log, so that it is said once
+let looked = {};      // a server's address by its name, and when it was looked up
+let idle = null;      // whether it had nothing to do at its last look
+
+// settings is the daemon's section of the agent's package, as the renderer
+// wrote it: the ports with sign-in and the server they sign in against.
+function settings() {
+	if (from) {
+		let s = null;
+		try {
+			s = json(fs.readfile(from) ?? 'null');
+		} catch (e) {
+		}
+		return portauth.settings_of(s ?? {});
+	}
+	let s = cursor().get_all('aeolus', 'aeolus_wired');
+	return portauth.settings_of(s?.['.type'] == 'wired' ? s : {});
+}
+
+// leftovers lets go of what this daemon gave hostapd before, by the files
+// it wrote, for a port that has sign-in no more: one whose sign-in was
+// taken off while the daemon was not running, which its memory has not.
+function leftovers(want) {
+	for (let name in fs.lsdir(DIR) ?? []) {
+		let port = match(name, /^([a-z][a-z0-9._-]{0,15})\.conf$/)?.[1];
+		if (!port || want.ports[port] || st.ports[port])
+			continue;
+		if (dry) {
+			log('%s: would have hostapd let go of it: it has sign-in no more', port);
+			continue;
+		}
+		if (index(bus.list() ?? [], 'hostapd.' + port) >= 0)
+			bus.call('hostapd', 'config_remove', { iface: port });
+		fs.unlink(`${DIR}/${name}`);
+		log('%s: sign-in is taken off it: hostapd lets go of it', port);
+	}
+}
+
+// address_of is a RADIUS server's address: as given where it is one, else
+// its name looked up, which hostapd does not do. Null where it has none
+// now: the port's config is then written with the name, which hostapd
+// refuses, and that is said.
+function address_of(server) {
+	if (match(server, /^[0-9.]+$/) || match(server, /^[0-9a-fA-F:]+$/))
+		return server;
+	let t = now(), k = looked[server];
+	if (k && t - k.at < ADDRESS_FOR)
+		return k.address;
+	let address = null;
+	if (match(server, /^[A-Za-z0-9._-]+$/)) {
+		let p = fs.popen(`resolveip -4 -t 2 ${server} 2>/dev/null`);
+		let m = match(p ? p.read('all') ?? '' : '', /([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)/);
+		if (p)
+			p.close();
+		address = m ? m[1] : null;
+	}
+	looked[server] = { address, at: t };
+	return address;
+}
+
+// say says a thing of a port in the log once, until it is another thing.
+function say(port, what) {
+	if (told[port] == what)
+		return;
+	told[port] = what;
+	log('%s: %s', port, what);
+}
+
+// file is where a port's config for hostapd is.
+function file(port) {
+	return `${DIR}/${port}.conf`;
+}
+
+// seen is each port with sign-in as it is now.
+function seen(want) {
+	let out = {}, objects = bus.list() ?? [], devs = bus.call('network.device', 'status') ?? {};
+	for (let port in keys(want.ports)) {
+		let there = index(objects, 'hostapd.' + port) >= 0;
+		out[port] = {
+			link: read(`/sys/class/net/${port}/carrier`) == '1',
+			there: there,
+			clients: there ? bus.call('hostapd.' + port, 'get_clients')?.clients : null,
+			text: want.radius ? portauth.conf(port, want.radius, address_of(want.radius.server)) : null,
+			file: fs.readfile(file(port)),
+			open: devs[port]?.auth_status === true,
+		};
+	}
+	return out;
+}
+
+// act does one thing a look decided.
+function act(a) {
+	switch (a.do) {
+	case 'write':
+		if (dry)
+			return;
+		// hostapd runs as network, and reads its config as that.
+		fs.mkdir(DIR, 0750);
+		fs.chown(DIR, 'root', 'network');
+		store(file(a.port), a.text);
+		fs.chown(file(a.port), 'root', 'network');
+		fs.chmod(file(a.port), 0640);
+		break;
+	case 'add':
+		if (dry)
+			return say(a.port, 'would have hostapd ask whoever plugs in to sign in');
+		if (bus.call('hostapd', 'config_add', { iface: a.port, config: file(a.port) }) == null) {
+			portauth.failed(st, a.port, 'hostapd did not take the port: it has no wired driver, or cannot read its server');
+			say(a.port, 'hostapd did not take the port');
+		}
+		else
+			say(a.port, 'hostapd asks whoever plugs in to sign in');
+		break;
+	case 'remove':
+		if (!dry)
+			bus.call('hostapd', 'config_remove', { iface: a.port });
+		delete told[a.port];
+		break;
+	case 'forget':
+		if (!dry)
+			bus.call('hostapd.' + a.port, 'del_clients', {});
+		say(a.port, 'its link went: shut until a device signs in');
+		break;
+	case 'open':
+		if (!dry)
+			bus.call('network.device', 'set_state', { name: a.port, auth_status: true });
+		let who = st.ports[a.port]?.in?.mac;
+		say(a.port, who ? `${who} signed in: open` : 'a device signed in: open');
+		break;
+	}
+}
+
+// look is one look at the ports: what is seen, what is to be done, and what
+// the agent is to report.
+function look() {
+	let want = settings(), any = length(want.ports) > 0;
+	leftovers(want);
+	if (!any && !length(st.ports)) {
+		if (idle !== true) {
+			idle = true;
+			log('no port has sign-in: idle');
+			if (!dry)
+				fs.unlink(STATE);
+		}
+		return;
+	}
+	if (idle !== false) {
+		idle = false;
+		log('sign-in on %d port%s', length(want.ports), length(want.ports) == 1 ? '' : 's');
+	}
+	let t = now();
+	for (let a in portauth.look(st, want, seen(want), t))
+		act(a);
+	if (!dry)
+		store(STATE, sprintf('%J\n', { at: time(), ports: portauth.state(st, want, t) }));
+}
+
+uloop.init();
+let again = null;
+again = uloop.timer(1000, () => {
+	again.set(LOOK_EVERY * 1000);
+	try {
+		look();
+	} catch (e) {
+		note('%s', e);
+	}
+	if (looks_left != null && --looks_left <= 0)
+		uloop.end();
+});
+log('started');
+uloop.run();

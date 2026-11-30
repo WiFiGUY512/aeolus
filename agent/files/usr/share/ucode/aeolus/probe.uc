@@ -6,6 +6,8 @@
 
 'use strict';
 
+import { bytes, u16, get16, u32, get32, pad, mac, mac_text, ip4, ip4_text, checksum } from 'aeolus.frames';
+
 // The loop guard's frames: a locally administered multicast address, IEEE's
 // local experimental EtherType, and a mark of Aeolus's own.
 const GUARD_DST = '03:ae:01:00:00:59';
@@ -115,48 +117,6 @@ const DHCP_MEMORY = 3600;
 // in seconds: three of the prober's spells of listening (0064).
 const WATCH_SPAN = 180;
 
-function bytes(list) {
-	return join('', map(list, b => chr(b)));
-}
-
-function u16(n) {
-	return chr((n >> 8) & 255) + chr(n & 255);
-}
-
-function get16(s, at) {
-	return ord(s, at) << 8 | ord(s, at + 1);
-}
-
-function u32(n) {
-	return u16((n >> 16) & 0xffff) + u16(n & 0xffff);
-}
-
-function get32(s, at) {
-	return get16(s, at) << 16 | get16(s, at + 2);
-}
-
-function pad(f) {
-	while (length(f) < 60)
-		f += chr(0);
-	return f;
-}
-
-function mac(text) {
-	return bytes(map(split(text, ':'), x => hex(x)));
-}
-
-function mac_text(s, at) {
-	return join(':', map([0, 1, 2, 3, 4, 5], i => sprintf('%02x', ord(s, at + i))));
-}
-
-function ip4(text) {
-	return bytes(map(split(text, '.'), x => +x));
-}
-
-function ip4_text(s, at) {
-	return join('.', map([0, 1, 2, 3], i => ord(s, at + i)));
-}
-
 // ip6 is an IPv6 address's 16 bytes, from its text.
 function ip6(text) {
 	let halves = split(text, '::');
@@ -198,16 +158,6 @@ function link_local(m) {
 	let b = mac(m);
 	return ip6_text(bytes([0xfe, 0x80, 0, 0, 0, 0, 0, 0, ord(b, 0) ^ 2, ord(b, 1), ord(b, 2), 0xff, 0xfe,
 		ord(b, 3), ord(b, 4), ord(b, 5)]), 0);
-}
-
-// checksum is the Internet checksum (RFC 1071).
-function checksum(data) {
-	let sum = 0;
-	for (let i = 0; i < length(data); i += 2)
-		sum += ord(data, i) << 8 | (i + 1 < length(data) ? ord(data, i + 1) : 0);
-	while (sum >> 16)
-		sum = (sum & 0xffff) + (sum >> 16);
-	return ~sum & 0xffff;
 }
 
 // segment_mac is the MAC an AP uses on one segment it probes (0060): 02 for
@@ -570,6 +520,7 @@ function echo6_plain(id, seq) {
 	return chr(128) + chr(0) + u16(0) + u16(id) + u16(seq) + PAYLOAD;
 }
 
+// echo6_plain_answer reads an ICMPv6 echo reply to one of ours, by its ID: its sequence number, or null.
 function echo6_plain_answer(pkt, id) {
 	if (length(pkt) < 8 || ord(pkt, 0) != 129 || get16(pkt, 4) != id)
 		return null;
@@ -885,7 +836,7 @@ function off_air(v, off) {
 export {
 	GUARD_DST, GUARD_TYPE, OVERLAY_FILTER, GUARD_FILTER, WATCH_FILTER, LLDP_FILTER, WATCH_SPAN,
 	DHCP_FILTER, DHCP_WAIT, DHCP_QUIET, DHCP_WINDOW, DHCP_MEMORY,
-	mac_text, ip6, ip6_text, checksum, segment_mac, arp_probe, dhcp, dhcp_reply, echo6, answer,
+	ip6, ip6_text, segment_mac, arp_probe, dhcp, dhcp_reply, echo6, answer,
 	echo4, echo4_answer, echo6_plain, echo6_plain_answer,
 	guard_frame, guard_seen, verdict, switch_step, link_local, lldp, watch_verdict,
 	dhcp_seen, arp_seen, request_state, client_dhcp, prefix4, start_routes, missing_routes, route_args,

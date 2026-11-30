@@ -92,6 +92,7 @@ func TestStickyHelp(t *testing.T) {
 		{"pinned here, moved", stickyClient{AP: "pump", Signal: -56, Recent: ptr(-85), Rule: &stickyRule{APs: []stickyAPName{{ID: "pump"}}}}, "pinned", stickyHelpPinMoved, ""},
 		{"pinned here, weak as ever", stickyClient{AP: "pump", Signal: -82, Recent: ptr(-85), Rule: &stickyRule{APs: []stickyAPName{{ID: "pump"}}}}, "pinned", stickyHelpPinned, ""},
 		{"nowhere better", stickyClient{AP: "pump", Steered: true}, "weak", stickyHelpCoverage, ""},
+		{"left alone (0353)", stickyClient{AP: "pump", Better: better, Steered: true, Rule: &stickyRule{Alone: true}}, "pinned", stickyHelpAlone, ""},
 		{"not steered there", stickyClient{AP: "pump", Better: better, Bands: []string{"2g"}}, "sticky", stickyHelpSteerOff, ""},
 		{"has a rule", stickyClient{AP: "pump", Better: better, Steered: true, Rule: &stickyRule{Nearest: true}}, "sticky", stickyHelpRuleIdle, ""},
 		{"pinned elsewhere, held here", stickyClient{AP: "pump", Better: better, Steered: true, Rule: &stickyRule{APs: []stickyAPName{{ID: "living"}}}}, "sticky", stickyHelpRuleIdle, ""},
@@ -193,6 +194,11 @@ func TestPinMoved(t *testing.T) {
 		t.Fatalf("pin-moved alerts: %v", found)
 	}
 	a := found[0]
+	// Its last minute heard that weakly (0401): within the last few.
+	said, _ := a["last"].(string)
+	if last, err := time.Parse(time.RFC3339Nano, said); err != nil || now.Sub(last) > 5*time.Minute || now.Sub(last) < 0 {
+		t.Errorf("pin-moved last: %v (%v)", a["last"], err)
+	}
 	if a["ap"] != string(pump) || a["key"] != "pin-moved:"+moved || a["severity"] != "warning" || a["short"] != "Patio switch pinned, moved?" ||
 		a["message"] != "Patio switch (14:63:93:66:a7:98) is pinned here, and over the last half hour it was heard on 2.4 GHz at -84 dBm, 29 dB weaker than its usual -55 dBm here: it may have been moved, and be pinned to an AP that is no longer its best. In the last day it did better on Living (2.4 GHz), at -50 dBm over 20 minutes. Its pin is in its Steering" {
 		t.Errorf("pin-moved: %v", a)

@@ -354,6 +354,37 @@ none: null null
 
 == Keep on 6 GHz never strands a client that is not on 6 GHz: one on 2.4 GHz alone, one on 5 GHz, one on 6 GHz heard at -75, an AP's own test client on 6 GHz, and one on a network without it are none of them kept
   (nothing kept)
+keep lines: [ "lab", { "from": -65, "under": -72 } ] [ "lab", { "from": null, "under": -70 } ] [ "lab", { "from": null, "under": -72 } ] null
+kept from and under: { "from": -65, "under": -72 } { "from": -72, "under": -72 } { "from": -72, "under": -72 }
+
+== Keep on 6 GHz from -65, let go under -72 (0421): a client on 6 GHz here at -70 is not kept, at -64 it is, at -70 it stays kept; under -72 twice running it is let go, and at -68 it is not kept again
+  (at -70: not kept)
+  15  bar 02:00:00:00:00:0a on phy0-ap2 for 15000 ms
+  15  bar 02:00:00:00:00:0a on phy1-ap2 for 15000 ms
+  (at -64: kept)
+  25  bar 02:00:00:00:00:0a on phy0-ap2 for 15000 ms
+  25  bar 02:00:00:00:00:0a on phy1-ap2 for 15000 ms
+  (at -70: still kept)
+  35  bar 02:00:00:00:00:0a on phy0-ap2 for 0 ms
+  35  bar 02:00:00:00:00:0a on phy1-ap2 for 0 ms
+  (at -74 twice running: let go)
+      { "at": 1791770015, "mac": "02:00:00:00:00:0a", "network": "test", "method": "keep", "from": "6g", "to": [ "6g" ], "asked": "held", "outcome": "stayed", "took": 20, "signal": -74 }
+  (at -68: not kept again)
+widths: [ 320, 160, 80, 40, 20, 160, null, null, null, null ]
+lines by width: [ { "from": -59, "under": -66 }, { "from": -62, "under": -69 }, { "from": -65, "under": -72 }, { "from": -68, "under": -75 }, { "from": -71, "under": -78 }, { "from": -65, "under": -72 }, { "from": -65, "under": -72 } ]
+
+== Keep on 6 GHz on a 160 MHz radio, from -65 and under -72 as at 80 MHz (0421): from -62 and under -69 there; a client at -64 is not kept, at -61 it is, at -68 it stays kept, and at -70 twice running it is let go
+  (at -64: not kept)
+  15  bar 02:00:00:00:00:0a on phy0-ap2 for 15000 ms
+  15  bar 02:00:00:00:00:0a on phy1-ap2 for 15000 ms
+  (at -61: kept)
+  25  bar 02:00:00:00:00:0a on phy0-ap2 for 15000 ms
+  25  bar 02:00:00:00:00:0a on phy1-ap2 for 15000 ms
+  (at -68: still kept)
+  35  bar 02:00:00:00:00:0a on phy0-ap2 for 0 ms
+  35  bar 02:00:00:00:00:0a on phy1-ap2 for 0 ms
+  (at -70 twice running: let go)
+      { "at": 1791770015, "mac": "02:00:00:00:00:0a", "network": "test", "method": "keep", "from": "6g", "to": [ "6g" ], "asked": "held", "outcome": "stayed", "took": 20, "signal": -70 }
 
 == Where a client belongs, as the renderer writes it (0319)
 [ "02:00:00:00:00:0a", { "here": false, "nearest": false, "aps": [ "ap-2005b6df64e0" ], "bands": [ ], "hold": 20 } ]
@@ -416,7 +447,7 @@ not well said, each none: [ null, null, null, null, null, null, null, null, null
   put off in six hours at: 0h00:15 0h30:50; stopped here: true
       { "at": 1791771850, "mac": "02:00:00:00:00:3f", "network": "lab", "method": "sticky", "from": "5g", "asked": "kick", "outcome": "back", "took": 35.0, "signal": -70, "why": "nearest", "elsewhere": { "ap": "ap-2005b6df64e0", "signal": -62 }, "stopped": true }
   kept across a restart: true
-  its rule changed (hold=20): put off again at 6h00:05
+  its rule changed (hold=20): put off again at 6h00:10
   a rule naming an AP, six hours: put off 4 times
 
 == Sticky on the scan radios (0324): where a network here weighs them, the scan radio's readings are of every client it hears on its AP's own channel, a rule of the nearest's first, then the most strongly heard; where none does, of the rule's clients alone
@@ -426,3 +457,179 @@ not well said, each none: [ null, null, null, null, null, null, null, null, null
 == Sticky on the scan radios: a client on lab 5 GHz at -72 that only a scan radio hears 9 dB better elsewhere is moved, where lab weighs the scan radios, at the second look; not where it does not; nor does a scan reading count as heard elsewhere for the weak rule
   lab not weighing them: asked 0, heard elsewhere false
   25  btm 02:00:00:00:00:0a on phy0-ap1 it is to go, these or others to 2005b6df64e9..0301ff
+
+== Nearest, on a scan radio's word alone (0321): a client on lab 5 GHz at -60 with a rule of the nearest, which only the other AP's scan radio hears, 8 dB better, is told to go there at the second look, once settled, though it is heard well here and lab does not weigh the scan radios; one with no rule, heard the same, is left
+  10  btm 02:00:00:00:00:3f on phy0-ap1 it is to go, these or others to 2005b6df64e9..0301ff
+  15  kick 02:00:00:00:00:3f on phy0-ap1 for 30000 ms
+  15  ban 02:00:00:00:00:3f on phy1-ap1 for 30000 ms
+  asked 1: 02:00:00:00:00:3f
+
+== One margin (0356): a rule of the nearest takes its network's. On lab, whose margin is 8 dB, a client the other AP hears 7 dB better stays; heard 8 dB better, it is told to go
+  7 dB better: asked 0
+  40  btm 02:00:00:00:00:3f on phy0-ap1 it is to go, these or others to 2005b6df64e9..0301ff
+  45  kick 02:00:00:00:00:3f on phy0-ap1 for 30000 ms
+  45  ban 02:00:00:00:00:3f on phy1-ap1 for 30000 ms
+
+== What it says counts for its rule (0356): a client with a rule of the nearest that no AP has a reading of, which says it hears the network's place on the other AP 10 dB more strongly than it hears this one, is told to go there, as by sticky; one that says 4 dB more is left
+  15  btm 02:00:00:00:00:3f on phy0-ap1 it is to go, these or others to 2005b6df64e9..0301ff
+  20  kick 02:00:00:00:00:3f on phy0-ap1 for 30000 ms
+  20  ban 02:00:00:00:00:3f on phy1-ap1 for 30000 ms
+  asked 1: 02:00:00:00:00:3f
+
+== One rule a client (0356): on lab, which has sticky, a client with a rule of the nearest, heard here at -70 and 8 dB better by the other AP, is moved by its rule, once settled, for its rule's hold, and put off though it is heard well again; one with no rule, by sticky, for the network's hold, and left where it is heard well again
+  10  btm 02:00:00:00:00:0a on phy0-ap1 it is to go, these or others to 2005b6df64e9..0301ff
+  10  btm 02:00:00:00:00:3f on phy0-ap1 it is to go, these or others to 2005b6df64e9..0301ff
+  15  kick 02:00:00:00:00:3f on phy0-ap1 for 30000 ms
+  15  ban 02:00:00:00:00:3f on phy1-ap1 for 30000 ms
+      { "at": 1791770010, "mac": "02:00:00:00:00:0a", "network": "lab", "method": "sticky", "from": "5g", "asked": "btm", "outcome": "recovered", "took": 5.0, "signal": -70, "why": "better", "elsewhere": { "ap": "ap-2005b6df64e0", "signal": -62 } }
+      { "at": 1791770010, "mac": "02:00:00:00:00:3f", "network": "lab", "method": "sticky", "from": "5g", "asked": "kick", "outcome": "left", "took": 65.0, "signal": -70, "why": "nearest", "elsewhere": { "ap": "ap-2005b6df64e0", "signal": -62 } }
+
+== The average of its looks (0380): two clients with a rule of the nearest, heard here at -67, read -76 at two looks running. One no other AP has a reading of is left: -70 over its half minute, not under -75. One the other AP hears at -70, 6 dB over those looks, is left too: that is no 5 dB over -70
+ 120  read -76: on average -68 and -68, asked 0
+ 125  read -76: on average -70 and -70, asked 0
+ 130  read -67: on average -70 and -70, asked 0
+ 135  read -67: on average -70 and -70, asked 0
+  a minute on: asked 0, records 0
+
+== The average, where it is weak (0380): one read at -80 and -74 by turns, which no other AP has a reading of for two minutes, is put off to choose again, and its record says -77, what it was judged by; one read at -75 but for one look at -66, which the other AP then hears at -67, is told to go there at the second look: 5 dB over its -73, though not over that one look
+  30  the other read -66: on average -73
+  35  btm 02:00:00:00:00:3e on phy0-ap1 it is to go, these or others to 2005b6df64e9..0301ff
+  35  the other read -75: on average -73
+  40  kick 02:00:00:00:00:3e on phy0-ap1 for 30000 ms
+  40  ban 02:00:00:00:00:3e on phy1-ap1 for 30000 ms
+ 120  kick 02:00:00:00:00:3f on phy0-ap1 for 30000 ms
+ 120  ban 02:00:00:00:00:3f on phy1-ap1 for 30000 ms
+      { "at": 1791770035, "mac": "02:00:00:00:00:3e", "network": "lab", "method": "sticky", "from": "5g", "asked": "kick", "outcome": "left", "took": 65.0, "signal": -73, "why": "nearest", "elsewhere": { "ap": "ap-2005b6df64e0", "signal": -67 } }
+      { "at": 1791770120, "mac": "02:00:00:00:00:3f", "network": "lab", "method": "sticky", "from": "5g", "asked": "kick", "outcome": "left", "took": 60.0, "signal": -77, "why": "nearest" }
+
+== steady (0380): -67 -71 -71 -71; a look that says nothing: -71; half a minute on, of that look alone: -60; and with none: null 0
+
+== Left alone, as the renderer writes it (0353)
+[ "02:00:00:00:00:4a", { "here": false, "nearest": false, "aps": [ ], "bands": [ ], "hold": 30, "alone": true } ]
+
+== Left alone (0353): a client left alone, near on 2.4 GHz, is not asked up, nor held off 2.4 GHz by its probe, nor kept on 6 GHz, nor put off weak; another client the same is
+  10  btm 02:00:00:00:00:4d on phy1-ap2 these only to 30862def2fe0..0301ff 36862def2fc0..0301fe
+  (asked up: the other alone)
+  15  ban 02:00:00:00:00:4e on phy1-ap2 for 2500 ms
+  (held off 2.4 GHz: the other alone)
+  15  bar 02:00:00:00:00:4e on phy0-ap2 for 15000 ms
+  15  bar 02:00:00:00:00:4e on phy1-ap2 for 15000 ms
+  (kept on 6 GHz: the other alone)
+  25  bar 02:00:00:00:00:4e on phy0-ap2 for 15000 ms
+  25  bar 02:00:00:00:00:4e on phy1-ap2 for 15000 ms
+  35  bar 02:00:00:00:00:4e on phy0-ap2 for 15000 ms
+  35  bar 02:00:00:00:00:4e on phy1-ap2 for 15000 ms
+  45  bar 02:00:00:00:00:4e on phy0-ap2 for 15000 ms
+  45  bar 02:00:00:00:00:4e on phy1-ap2 for 15000 ms
+  55  bar 02:00:00:00:00:4e on phy0-ap2 for 15000 ms
+  55  bar 02:00:00:00:00:4e on phy1-ap2 for 15000 ms
+  65  bar 02:00:00:00:00:4e on phy0-ap2 for 15000 ms
+  65  bar 02:00:00:00:00:4e on phy1-ap2 for 15000 ms
+  75  bar 02:00:00:00:00:4e on phy0-ap2 for 15000 ms
+  75  bar 02:00:00:00:00:4e on phy1-ap2 for 15000 ms
+  (nothing asked of the one left alone on lab, weak at -85)
+  steering tried with it: false
+
+== Community sharing, by ear (0354): a client asked what it hears of the other AP's 6 GHz that says nothing of it is sent there ten seconds on, the other AP hearing it at -55 on 5 GHz
+  10  beacon 02:00:00:00:00:0a on phy0-ap1, mode 0, of Lab, for 120 TU: 131/37
+  20  btm 02:00:00:00:00:0a on phy0-ap1 these only to 2005b6df64ea..0301ff
+
+== Community sharing, by ear: heard there at -62 it is not, and is asked again two minutes on
+  10  beacon 02:00:00:00:00:0a on phy0-ap1, mode 0, of Lab, for 120 TU: 131/37
+ 130  beacon 02:00:00:00:00:0a on phy0-ap1, mode 0, of Lab, for 120 TU: 131/37
+
+== Community sharing, by ear: one that gives no beacon reports is sent by ear at once, as suggest asks a settled client, heard at -55; not one heard only on another band, nor one never seen to use 6 GHz
+  10  btm 02:00:00:00:00:0b on phy0-ap1 these only to 2005b6df64ea..0301ff
+
+== Community sharing, by ear: one that says it hears the other AP's 6 GHz at -70 is taken at its word, though that AP hears it at -50 on 5 GHz
+  10  beacon 02:00:00:00:00:0a on phy0-ap1, mode 0, of Lab, for 120 TU: 131/37
+  (no transition request)
+
+== Sticky's weak asking (0289) is not put off by a scan radio's reading where the network does not weigh them: told for community sharing, it is no reading for sticky
+  10  beacon 02:00:00:00:00:0a on phy0-ap1, mode 0, of (null), for 120 TU: 115/44 125/149
+
+== What steering does to each client now (0355): one kept on 6 GHz, one asked up a moment ago, one left alone after it came back, one with nothing to say; and the network's other ways
+   0  bar 02:00:00:00:00:0a on phy0-ap2 for 15000 ms
+   0  bar 02:00:00:00:00:0a on phy1-ap2 for 15000 ms
+  10  bar 02:00:00:00:00:0a on phy0-ap2 for 15000 ms
+  10  bar 02:00:00:00:00:0a on phy1-ap2 for 15000 ms
+  20  bar 02:00:00:00:00:0a on phy0-ap2 for 15000 ms
+  20  bar 02:00:00:00:00:0a on phy1-ap2 for 15000 ms
+  30  btm 02:00:00:00:00:0b on phy1-ap2 these only to 30862def2fe0..0301ff 36862def2fc0..0301fe
+  30  bar 02:00:00:00:00:0a on phy0-ap2 for 15000 ms
+  30  bar 02:00:00:00:00:0a on phy1-ap2 for 15000 ms
+  clients: [
+	{
+		"mac": "02:00:00:00:00:0c",
+		"rest": 600
+	},
+	{
+		"mac": "02:00:00:00:00:0b",
+		"asking": {
+			"method": "suggest",
+			"to": [
+				"6g",
+				"5g"
+			],
+			"ago": 0
+		}
+	},
+	{
+		"mac": "02:00:00:00:00:0a",
+		"kept": 30
+	}
+]
+  the network: [
+	[
+		"test",
+		true,
+		true,
+		false,
+		true,
+		true,
+		null
+	]
+]
+  without a clock, none said: null
+
+== Balance, as the renderer writes it (0381)
+[ "lab", { "clients": 20, "by": 4 } ]
+unset, out of bounds, and not known: [ "lab", { "clients": 30, "by": 5 } ]
+none: null null
+the neighbours' radios, by their clients: { "05:b6:df:64 5g": 20 }
+as a radio says them, a minute's average: { "05:b6:df:64 5g": 20 }; a count of [ 0, 5, 14, 32, 30, null, null, null ]
+
+== Balance (0381): this AP's 5 GHz radio has 32 clients and the other AP's 20. Of lab's clients here, one the other AP hears at -60 is asked to go there, and one it hears at -72, no weaker than here; not one it hears at -70 and this AP at -55, one it has no reading of, one that takes no request, one with a rule of its own, one left alone, or one on 2.4 GHz, whose place there is on 5 GHz. None is put off
+  on 25 s: asked 0
+  30  btm 02:00:00:00:00:0a on phy0-ap1 these only to 2005b6df64e9..0301ff
+  30  btm 02:00:00:00:00:0b on phy0-ap1 these only to 2005b6df64e9..0301ff
+  The first goes; the second says no, and stays:
+      { "at": 1791770030, "mac": "02:00:00:00:00:0b", "network": "lab", "method": "balance", "from": "5g", "asked": "btm", "outcome": "refused", "took": 0.0, "answer": "refused", "code": 1, "signal": -74, "elsewhere": { "ap": "ap-2005b6df64e0", "signal": -72 } }
+      { "at": 1791770030, "mac": "02:00:00:00:00:0a", "network": "lab", "method": "balance", "from": "5g", "asked": "btm", "outcome": "left", "took": 10.0, "answer": "accepted", "code": 0, "signal": -58, "elsewhere": { "ap": "ap-2005b6df64e0", "signal": -60 } }
+  back, and still 32 and 20, neither is asked again in the half hour after: asked 0
+1835  btm 02:00:00:00:00:0a on phy0-ap1 these only to 2005b6df64e9..0301ff
+1835  btm 02:00:00:00:00:0b on phy0-ap1 these only to 2005b6df64e9..0301ff
+  and after it, both: asked 2
+
+== Balance, counted (0381): with 36 clients here and 30 there, and 5 between them asked for, one client is asked: it is counted as gone, here and there, which leaves 4 between them, and no other is asked. The counts caught up, 35 and 31, none is
+  30  btm 02:00:00:00:00:0a on phy0-ap1 these only to 2005b6df64e9..0301ff
+  asked 1
+  eight minutes on: asked 1 in all
+
+== Balance, four in three minutes (0381): with 60 here and 20 there, and seven clients the other AP hears, four are asked at once, and the other three when three minutes are up
+  30  btm 02:00:00:00:00:0a on phy0-ap1 these only to 2005b6df64e9..0301ff
+  30  btm 02:00:00:00:00:0b on phy0-ap1 these only to 2005b6df64e9..0301ff
+  30  btm 02:00:00:00:00:0c on phy0-ap1 these only to 2005b6df64e9..0301ff
+  30  btm 02:00:00:00:00:0d on phy0-ap1 these only to 2005b6df64e9..0301ff
+  at 205 s: asked 4
+ 210  btm 02:00:00:00:00:b5 on phy0-ap1 these only to 2005b6df64e9..0301ff
+ 210  btm 02:00:00:00:00:b7 on phy0-ap1 these only to 2005b6df64e9..0301ff
+ 210  btm 02:00:00:00:00:b8 on phy0-ap1 these only to 2005b6df64e9..0301ff
+  at 210 s: asked 7
+
+== Balance, where it does nothing (0381): 29 clients here is under the 30 it starts at; with 32 here, 28 there is not 5 fewer; a radio that says no count is no place; and a network without it asks no one
+  29 here, 20 there: asked 0
+  32 here, 28 there: asked 0
+  32 here, null there: asked 0
+  32 and 20, and only the client of the network without it: asked 0
+  what the AP says of the network: { "network": "lab", "suggest": false, "hold": false, "sticky": false, "bands": [ "2g", "5g" ], "counts": { }, "balance": true, "balance_clients": 30, "balance_by": 5 }

@@ -72,28 +72,45 @@ var reportLists = []reportList{
 	{[]string{"uplink_vlans"}, element(uplinkVLAN.check)},
 	{[]string{"on_air"}, element(onAirState.check)},
 	{[]string{"clients"}, element(wifiClient.check)},
+	{[]string{"wired"}, element(wiredHost.check)},
 	{[]string{"others"}, element(okay(otherNetwork.ok, "others: not one of the AP's own networks as the agent writes them"))},
 	{[]string{"radius"}, element(radiusState.check)},
 	{[]string{"ft"}, element(okay(ftBSS.ok, "ft: not a key holder as the agent writes them"))},
 	{[]string{"fw_crashes"}, element(fwCrash.check)},
 	{[]string{"mixed_libs"}, element(mixedLib.check)},
+	{[]string{"unserved"}, element(unservedClient.check)},
+	{[]string{"heard"}, element(heardClient.check)},
+}
+
+// reportParts are the parts of a state report, each one object, that are
+// taken whole or left out whole (0379): what is another's to shape, as an
+// AP's firmware's word of a radio of its own, which the agent passes on.
+// One the manager cannot read, or that does not pass its check, is left
+// out and said, as a list's bad element is, and the rest of the report is
+// kept. The parts are at the report's top.
+var reportParts = []reportList{
+	{[]string{"iot_radio"}, element(iotRadioState.check)},
+	{[]string{"iot_thread"}, element(iotThreadNet.check)},
 }
 
 // reportTrim is what was left out of one list of a report: the list, by
 // its path, as clients or rrm.neighbours; how many of its elements, of how
 // many; whether what was there was no list at all, and left out whole; and
-// why the first was.
+// why the first was. Of a part (reportParts), Part says so: it is always
+// left out whole.
 type reportTrim struct {
 	Field   string
 	Dropped int
 	Of      int
 	Whole   bool
+	Part    bool
 	Why     string
 }
 
 // whyMost is how much of why an element was left out is kept.
 const whyMost = 240
 
+// shortWhy is a why of at most whyMost bytes: a longer one is cut, and says so.
 func shortWhy(s string) string {
 	if len(s) > whyMost {
 		return strings.TrimSpace(s[:whyMost]) + "…"
@@ -117,6 +134,16 @@ func trimReport(body []byte) ([]byte, []reportTrim, error) {
 	for _, l := range reportLists {
 		if t := trimAt(top, l.path, l); t != nil {
 			trims = append(trims, *t)
+		}
+	}
+	for _, p := range reportParts {
+		raw, ok := top[p.path[0]]
+		if !ok || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+			continue
+		}
+		if err := p.keep(raw); err != nil {
+			delete(top, p.path[0])
+			trims = append(trims, reportTrim{Field: p.path[0], Whole: true, Part: true, Why: shortWhy(err.Error())})
 		}
 	}
 	if len(trims) == 0 {
@@ -305,7 +332,7 @@ func (b *reportBook) of(ap hierarchy.NodeID, now time.Time) *alerts.ReportTroubl
 			continue
 		}
 		out.Trimmed = append(out.Trimmed, alerts.ListTrimmed{
-			Field: field, Reports: len(l.at), Dropped: l.last.Dropped, Of: l.last.Of, Whole: l.last.Whole, Why: l.last.Why, Since: l.since,
+			Field: field, Reports: len(l.at), Dropped: l.last.Dropped, Of: l.last.Of, Whole: l.last.Whole, Part: l.last.Part, Why: l.last.Why, Since: l.since,
 		})
 	}
 	if out.Refused == 0 && len(out.Trimmed) == 0 {

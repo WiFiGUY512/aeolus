@@ -14,7 +14,7 @@ import { flash } from '../refresh.js';
 
 // asAeolus is a network's security as Aeolus names it, from its encryption
 // as OpenWrt does; nothing for one Aeolus has no word for, as WPA alone.
-export function asAeolus(enc) {
+function asAeolus(enc) {
 	return {
 		'none': 'open', 'owe': 'owe', 'psk2': 'wpa2-psk', 'sae': 'wpa3-sae', 'sae-mixed': 'wpa2-wpa3',
 		'wpa2': 'wpa2-enterprise', 'wpa3': 'wpa3-enterprise', 'wpa3-mixed': 'wpa2-wpa3-enterprise',
@@ -25,7 +25,7 @@ const ORDER = ['2g', '5g', '6g'];
 
 // gather is the APs' own networks by SSID: [{ssid, on: [{ap, entries}]}],
 // entries being what an AP says of the network on each of its radios.
-export function gather(reports) {
+function gather(reports) {
 	const nets = new Map();
 	for (const { ap, cfg } of reports) {
 		for (const o of cfg?.condition?.state?.report?.others || []) {

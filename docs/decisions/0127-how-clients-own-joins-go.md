@@ -1,6 +1,6 @@
 # 0127. How the clients' own joins go
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-11
 - Proposed by: Claude, as the part 0118 left for later: "an alert when a network's joins keep failing, which these records would feed". Griff asked for a Service Assurance tab to gather what proves the service works from a client's side (0123)
 - Refines: 0118, 0123

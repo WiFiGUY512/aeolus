@@ -1,6 +1,6 @@
 # 0147. A failure's capture, read in the client's history
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-13
 - Proposed by: Griff, asked who may start a capture and read one: "anyone with access can, also failure captures of clients should be automatic, and nested directly in the clients history timeline, the timeline should also include location in the folder tree and the AP that it occurred on". Written up by Claude
 - Refines: 0135, 0118, 0146

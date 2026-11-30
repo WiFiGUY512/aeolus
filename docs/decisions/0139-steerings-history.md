@@ -1,6 +1,6 @@
 # 0139. Steering's history
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-11
 - Proposed by: Griff, who asked that Aeolus report whether steering is working or failing (0138). Written up by Claude
 - Refines: 0138, 0039, 0118

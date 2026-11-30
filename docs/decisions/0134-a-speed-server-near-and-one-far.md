@@ -1,6 +1,6 @@
 # 0134. A speed server near, and one far
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-11
 - Proposed by: Griff. The speed server needs to be a local and a remote one; and a pulldown for Cloudflare's public speed tests, and anyone else who hosts them. Written up by Claude
 - Refines: 0121, 0123, 0130

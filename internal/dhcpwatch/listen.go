@@ -68,6 +68,10 @@ func ServeKnocks(ctx context.Context, ln net.Listener, cert tls.Certificate, b *
 	}
 }
 
+// knock hears out one connection to the port knocks come to: what its TLS
+// hello says, the name it asks for and the versions it offers, and its
+// certificate's subject where it shows one. It is given ten seconds. What
+// is not TLS is a port scan, and is not kept.
 func knock(conn net.Conn, cert tls.Certificate, b *Book) {
 	defer conn.Close()
 	conn.SetDeadline(time.Now().Add(10 * time.Second))

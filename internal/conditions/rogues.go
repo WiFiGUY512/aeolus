@@ -1,6 +1,7 @@
 package conditions
 
 import (
+	"database/sql"
 	"encoding/json"
 	"time"
 
@@ -72,20 +73,11 @@ func (s *Store) RogueClients(since time.Time, aps []hierarchy.NodeID, limit int)
 	}
 	rows, err := s.db.Query(`SELECT bssid, mac, ap, ssid, first_at, last_at, frames FROM rogue_clients
 		WHERE last_at >= ? AND ap IN (SELECT value FROM json_each(?)) ORDER BY last_at DESC, mac, bssid, ap LIMIT ?`, since.UnixMilli(), string(ids), limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []RogueClient{}
-	for rows.Next() {
+	return collect(rows, err, func(rows *sql.Rows) (RogueClient, error) {
 		var c RogueClient
-		var ap string
-		var first, last int64
-		if err := rows.Scan(&c.BSSID, &c.MAC, &ap, &c.SSID, &first, &last, &c.Frames); err != nil {
-			return nil, err
+		if err := rows.Scan(&c.BSSID, &c.MAC, &c.AP, &c.SSID, msOf(&c.FirstAt), msOf(&c.LastAt), &c.Frames); err != nil {
+			return c, err
 		}
-		c.AP, c.FirstAt, c.LastAt = hierarchy.NodeID(ap), time.UnixMilli(first).UTC(), time.UnixMilli(last).UTC()
-		out = append(out, c)
-	}
-	return out, rows.Err()
+		return c, nil
+	})
 }

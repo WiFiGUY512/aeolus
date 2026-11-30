@@ -1,6 +1,7 @@
 package conditions
 
 import (
+	"database/sql"
 	"encoding/json"
 	"time"
 
@@ -94,20 +95,13 @@ func (s *Store) ClientEvents(q ClientEventQuery) ([]ClientEvent, error) {
 		AND (? = '' OR mac = ?) AND (? = '' OR band = ?)
 		ORDER BY at DESC, id DESC LIMIT ?`,
 		q.Kind, q.Since.UnixMilli(), until.UnixMilli(), string(ids), q.MAC, q.MAC, q.Band, q.Band, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []ClientEvent
-	for rows.Next() {
+	return orNil(collect(rows, err, func(rows *sql.Rows) (ClientEvent, error) {
 		var e ClientEvent
-		var ap, detail string
-		var at int64
-		if err := rows.Scan(&ap, &e.MAC, &at, &e.Kind, &e.Band, &e.SSID, &detail); err != nil {
-			return nil, err
+		var detail string
+		if err := rows.Scan(&e.AP, &e.MAC, msOf(&e.At), &e.Kind, &e.Band, &e.SSID, &detail); err != nil {
+			return e, err
 		}
-		e.AP, e.At, e.Detail = hierarchy.NodeID(ap), time.UnixMilli(at).UTC(), json.RawMessage(detail)
-		out = append(out, e)
-	}
-	return out, rows.Err()
+		e.Detail = json.RawMessage(detail)
+		return e, nil
+	}))
 }

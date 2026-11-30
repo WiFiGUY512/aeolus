@@ -31,6 +31,7 @@ type rule struct {
 	kind, os string
 }
 
+// r is a rule: a pattern, matched whatever its case, and the kind and OS it tells.
 func r(pattern, kind, os string) rule {
 	return rule{regexp.MustCompile(`(?i)` + pattern), kind, os}
 }

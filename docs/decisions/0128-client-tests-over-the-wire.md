@@ -1,6 +1,6 @@
 # 0128. A client test over the wire
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-11
 - Proposed by: Claude, for the Service Assurance Griff asked for (0123): two of the lab's three APs have no scan radio, and could test nothing
 - Refines: 0060, 0064, 0121, 0123

@@ -1,6 +1,6 @@
 # 0159. A revert takes only what is ticked
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-14
 - Proposed by: Griff, after a revert of C360-AP's own settings took its Bluetooth for Home Assistant with it ("I didnt know why it got cut off"), to a revert that lists each setting it would clear with a tick box: "ok do it". Written up by Claude
 - Refines: 0046

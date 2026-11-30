@@ -1,6 +1,6 @@
 # 0160. Threats: rogue APs and their clients, and rogue DHCP servers
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-14
 - Proposed by: Griff: "we need a rogues area specifically, or a threats section"; then "Rogues AP, Rogue Clients (clients that were connected to rogues) wires check on the rogue is required to 100% identify the rogue, Rogue DHCP servers should be in the network tab under threats". Written up by Claude
 - Refines: 0065, 0081, 0105, 0106

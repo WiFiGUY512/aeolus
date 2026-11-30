@@ -266,6 +266,9 @@ func besideFeed(dir, arch, feed string) string {
 	return filepath.Join(base, arch, feed)
 }
 
+// ServeHTTP serves the module feeds, to GET and HEAD alone: the builds
+// kept, a line each, at /feeds/kmods/builds; and under a kernel, and a
+// build's tag where there is one, a feed's index and its packages.
 func (m *Modules) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")

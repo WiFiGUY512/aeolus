@@ -60,6 +60,7 @@ func unquote(s string) string {
 	return s
 }
 
+// open is one of the SIG's files: from dir where one is given, else fetched.
 func open(dir, name, path string) (io.ReadCloser, error) {
 	if dir != "" {
 		return os.Open(filepath.Join(dir, name))
@@ -75,6 +76,7 @@ func open(dir, name, path string) (io.ReadCloser, error) {
 	return resp.Body, nil
 }
 
+// main makes the table from the SIG's files, read from the directory named or fetched.
 func main() {
 	dir := ""
 	if len(os.Args) > 1 {

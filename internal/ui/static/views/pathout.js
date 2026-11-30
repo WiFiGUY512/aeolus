@@ -30,6 +30,8 @@ function hop(top, main, x, also) {
 	};
 }
 
+// pathTab is an AP's own way out (0142), from its latest report. An AP that
+// has sent none says so.
 export function pathTab(cond) {
 	const r = cond?.state?.report;
 	if (!r) return h('div', { class: 'banner info' }, 'This AP has sent no report yet.');

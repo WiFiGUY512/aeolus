@@ -2,36 +2,48 @@ package api
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
-	"slices"
 	"sort"
-	"strconv"
 	"time"
 
-	"github.com/WiFiGUY512/aeolus/internal/access"
-	"github.com/WiFiGUY512/aeolus/internal/change"
 	"github.com/WiFiGUY512/aeolus/internal/conditions"
 	"github.com/WiFiGUY512/aeolus/internal/hierarchy"
 )
 
-// usageOf is what an AP's clients moved since its previous report (0108),
-// down being what the AP sent them and up what it received: for a client
-// in both reports, how much its counters grew; for one that joined since,
-// all it moved. A client whose counters went back without its joining
-// again, as a 32-bit counter does when it wraps, counts nothing this time.
-// With no previous report, or one older than usageGap, only the clients
-// that joined in the last report interval count: what the others moved in
-// the gap would all fall in this report's bucket, a spike that never was.
-func usageOf(prev *conditions.State, now time.Time, clients []wifiClient) (down, up int64) {
-	for _, c := range clientsMoved(prev, now, clients) {
-		down += c.Down
-		up += c.Up
+// stillThere counts an AP, in the last bucket of a view, as it was in the
+// bucket before, where it reported in that one and has not yet in the last:
+// its most clients at once (peaks), and on each band (bands), either of
+// which may be nil. The last bucket is the one still running, and each AP
+// reports in its own time: summed over those that had reported so far, a
+// folder's clients fell to a third at the top of every bucket and came back
+// within minutes, a drop that never was (Griff, 2026-11-15: "why the sudden
+// client drop?", of 23 clients where 67 were, two minutes into a bucket
+// with three of ten APs heard). An AP that went quiet in the bucket before
+// is counted so until the last bucket is done, and not after: whether it
+// reported (heard) is left as it is.
+func stillThere(heard []bool, peaks []int, bands []map[string]int) {
+	last := len(heard) - 1
+	if last < 1 || heard[last] || !heard[last-1] {
+		return
 	}
-	return down, up
+	if len(peaks) > last {
+		peaks[last] = peaks[last-1]
+	}
+	if len(bands) > last && bands[last-1] != nil {
+		bands[last] = maps.Clone(bands[last-1])
+	}
 }
 
-// clientsMoved is what each client moved, as usageOf counts it, each that
-// moved anything once (0110).
+// clientsMoved is what each of an AP's clients moved since its previous
+// report (0108, 0110), each that moved anything once: down being what the
+// AP sent it and up what it received. For a client in both reports, how much
+// its counters grew; for one that joined since, all it moved. A client whose
+// counters went back without its joining again, as a 32-bit counter does
+// when it wraps, counts nothing this time. With no previous report, or one
+// older than usageGap, only the clients that joined in the last report
+// interval count: what the others moved in the gap would all fall in this
+// report's bucket, a spike that never was.
 func clientsMoved(prev *conditions.State, now time.Time, clients []wifiClient) []conditions.ClientUse {
 	type counters struct{ rx, tx, connected int64 }
 	before := map[string]counters{}
@@ -179,24 +191,14 @@ type usageAP struct {
 // its start, its clients are counted by whole days, from the first wholly
 // in the span.
 func (s *Server) usageView(w http.ResponseWriter, r *http.Request, c call) error {
-	hours := 24
-	if q := r.URL.Query().Get("hours"); q != "" {
-		n, err := strconv.Atoi(q)
-		if err != nil || n < 1 || n > trendHours {
-			return badRequest("hours: from 1 to %d", trendHours)
-		}
-		hours = n
+	hours, err := hoursOf(r, 24, trendHours)
+	if err != nil {
+		return err
 	}
 	t := c.state.Org.Locations
 	under := hierarchy.NodeID(r.URL.Query().Get("under"))
 	mine := map[hierarchy.NodeID]*usageAP{}
-	for _, id := range t.APs() {
-		if !may(c, change.Locations, t, id, access.View) {
-			continue
-		}
-		if under != "" && under != id && !slices.Contains(t.Ancestry(id), under) {
-			continue
-		}
+	for _, id := range mayView(c, under) {
 		n, _ := t.Node(id)
 		mine[id] = &usageAP{AP: id, Name: n.Name, Heard: []bool{}}
 	}
@@ -223,7 +225,7 @@ func (s *Server) usageView(w http.ResponseWriter, r *http.Request, c call) error
 	// The most clients each AP had in each bucket, and on each band.
 	peaks := map[hierarchy.NodeID][]int{}
 	bandPeaks := map[hierarchy.NodeID][]map[string]int{}
-	err := uses(start, func(u conditions.Use) error {
+	err = uses(start, func(u conditions.Use) error {
 		a := mine[u.AP]
 		i := int(u.At.Sub(start) / bucket)
 		if a == nil || i < 0 || i >= count {
@@ -258,6 +260,11 @@ func (s *Server) usageView(w http.ResponseWriter, r *http.Request, c call) error
 	})
 	if err != nil {
 		return err
+	}
+	// The last bucket is still running: an AP that has not reported in it
+	// yet is counted as it was in the one before.
+	for id, a := range mine {
+		stillThere(a.Heard, peaks[id], bandPeaks[id])
 	}
 	var down, up int64
 	peak := 0

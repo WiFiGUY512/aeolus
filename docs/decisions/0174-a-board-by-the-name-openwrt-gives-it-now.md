@@ -1,6 +1,6 @@
 # 0174. A board by the name OpenWrt gives it now
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-17
 - Proposed by: Griff (2026-10-17): "yes prepare the Aeolus board name change". Written up by Claude
 - Refines: 0085, 0092

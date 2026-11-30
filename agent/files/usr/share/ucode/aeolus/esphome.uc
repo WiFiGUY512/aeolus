@@ -10,6 +10,8 @@
 
 'use strict';
 
+import { get32 } from 'aeolus.frames';
+
 // Left to itself the radio only listens; a client can ask it to scan
 // actively, for a while or for good.
 //
@@ -61,10 +63,12 @@ function f_sint(field, n) {
 	return varint(field << 3) + varint(n >= 0 ? n * 2 : -n * 2 - 1);
 }
 
+// f_bytes is a protobuf field of bytes: its key, its length, and the bytes.
 function f_bytes(field, s) {
 	return varint((field << 3) | 2) + varint(length(s)) + s;
 }
 
+// f_bool is a protobuf field that is true; one that is false is left out.
 function f_bool(field, on) {
 	return on ? f_uint(field, 1) : '';
 }
@@ -258,22 +262,18 @@ function answer(m, who, scanning, active) {
 const BTSNOOP_HEAD = 16, BTSNOOP_RECORD = 24, BTSNOOP_COMMAND = 2, BTSNOOP_EVENT = 3;
 const H4 = { '2': '01', '3': '04' };   // BTSNOOP_COMMAND, BTSNOOP_EVENT
 
-function be32(s, at) {
-	return (ord(s, at) << 24) | (ord(s, at + 1) << 16) | (ord(s, at + 2) << 8) | ord(s, at + 3);
-}
-
 // btsnoop_stream says whether a stream starts as btmon's btsnoop does.
 function btsnoop_stream(head) {
 	return type(head) == 'string' && length(head) == BTSNOOP_HEAD && substr(head, 0, 8) == 'btsnoop\0' &&
-		be32(head, 8) == 1 && be32(head, 12) == 2001;
+		get32(head, 8) == 1 && get32(head, 12) == 2001;
 }
 
 // btsnoop_record is a record's header read: { len, index, kind }, or null.
 function btsnoop_record(h) {
 	if (type(h) != 'string' || length(h) != BTSNOOP_RECORD)
 		return null;
-	let flags = be32(h, 8);
-	return { len: be32(h, 4), index: (flags >> 16) & 0xffff, kind: flags & 0xffff };
+	let flags = get32(h, 8);
+	return { len: get32(h, 4), index: (flags >> 16) & 0xffff, kind: flags & 0xffff };
 }
 
 // hci_text is a record of one kind as hcidump's raw output wrote it, its H4
@@ -300,12 +300,72 @@ function hci_bytes(text) {
 	return out;
 }
 
+// ext_legacy is the kind of advertisement an extended report carries that
+// an older controller would have reported the first way (its event type,
+// with the bit that says so), as the kinds an LE advertising report has:
+// 0 one that can be connected to and asked, 1 one directed at a device, 2
+// one that can be asked, 3 one that can be neither, 4 an answer to a scan.
+// null for an event type that is none of them.
+function ext_legacy(event) {
+	switch (event) {
+	case 0x13: return 0;
+	case 0x15: return 1;
+	case 0x12: return 2;
+	case 0x10: return 3;
+	case 0x1b:
+	case 0x1a: return 4;
+	}
+	return null;
+}
+// The most of an advertisement's data that is handed on: what ESPHome's
+// API carries of one, an advertisement and the answer to a scan together.
+const ADVERT_MOST = 62;
+
+// ext_adverts reads an LE extended advertising report (0385), which a
+// controller with extended advertising sends in place of the first kind:
+// each report an event type, the address and its type, the PHYs, a set,
+// the power it was sent at, the signal, a periodic interval, an address it
+// was directed to, and its data. Each comes out as adverts' are. Left out:
+// one with no address (anonymous), one whose data is not whole (more
+// follows, or it was cut), and one longer than is handed on.
+function ext_adverts(bytes) {
+	let out = [];
+	let n = bytes[4], at = 5;
+	for (let i = 0; i < n; i++) {
+		if (at + 24 > length(bytes))
+			break;
+		let event = bytes[at] | (bytes[at + 1] << 8), of = bytes[at + 2], size = bytes[at + 23];
+		if (at + 24 + size > length(bytes))
+			break;
+		let whole = ((event >> 5) & 3) == 0, legacy = (event & 0x10) != 0;
+		let kind = legacy ? ext_legacy(event) : 5;
+		if (whole && of <= 3 && size <= ADVERT_MOST && kind != null) {
+			let mac = [];
+			for (let k = 8; k >= 3; k--)
+				push(mac, sprintf('%02X', bytes[at + k]));
+			let data = '';
+			for (let k = 0; k < size; k++)
+				data += chr(bytes[at + 24 + k]);
+			let rssi = bytes[at + 13];
+			// 127: the controller could not say how strong.
+			if (rssi != 127)
+				push(out, { mac: join(':', mac), type: of & 1, rssi: rssi > 127 ? rssi - 256 : rssi, data: data, kind: kind });
+		}
+		at += 24 + size;
+	}
+	return out;
+}
+
 // adverts reads the advertisements in one packet from the controller: an
-// LE advertising report (event 0x3E, the first of its kinds), which may
-// hold several. Each is { mac, type, rssi, data, kind }; kind 4 is an
-// answer to a scan, which a radio that only listens never gets.
+// LE advertising report (event 0x3E, the first of its kinds), or an
+// extended one (the thirteenth), either of which may hold several. Each is
+// { mac, type, rssi, data, kind }; kind 4 is an answer to a scan, which a
+// radio that only listens never gets, and 5 an advertisement only a
+// controller with extended advertising hears.
 function adverts(bytes) {
 	let out = [];
+	if (length(bytes) >= 5 && bytes[0] == 0x04 && bytes[1] == 0x3e && bytes[3] == 0x0d)
+		return ext_adverts(bytes);
 	if (length(bytes) < 5 || bytes[0] != 0x04 || bytes[1] != 0x3e || bytes[3] != 0x02)
 		return out;
 	let n = bytes[4], at = 5;

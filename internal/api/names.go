@@ -9,6 +9,7 @@ import (
 
 	"github.com/WiFiGUY512/aeolus/internal/access"
 	"github.com/WiFiGUY512/aeolus/internal/change"
+	"github.com/WiFiGUY512/aeolus/internal/hierarchy"
 )
 
 // The longest name a person may give a client (0153).
@@ -41,41 +42,68 @@ func (s *Server) clientNames(w http.ResponseWriter, _ *http.Request, c call) err
 	return nil
 }
 
-// clientRename gives a client a name (0153), or with an empty one takes its
-// name away: PUT /v1/clients/{mac}/name with {"name": "Bambu printer"}. It
-// is for a client that has been seen, and needs operator on the AP it was
-// last seen on, as putting it off that AP does (0107). The name is a
-// person's note of what the device is: nothing is told to an AP, and no
-// config changes.
-func (s *Server) clientRename(w http.ResponseWriter, r *http.Request, c call) error {
-	mac := strings.ToLower(r.PathValue("mac"))
-	if !macRE.MatchString(mac) {
-		return badRequest("a client is named by its MAC, such as aa:bb:cc:00:11:22")
-	}
+// nameGiven is the name a request gives a client or a Bluetooth device
+// (0153, 0220): its spaces made single, at most clientNameMost characters,
+// on one line. An empty one takes the name away.
+func nameGiven(r *http.Request) (string, error) {
 	var body struct {
 		Name string `json:"name"`
 	}
 	if err := readJSON(r, &body); err != nil {
-		return err
+		return "", err
 	}
 	name := strings.Join(strings.Fields(body.Name), " ")
 	if utf8.RuneCountInString(name) > clientNameMost {
-		return badRequest("name: at most %d characters", clientNameMost)
+		return "", badRequest("name: at most %d characters", clientNameMost)
 	}
 	for _, ch := range name {
 		if unicode.IsControl(ch) || ch == utf8.RuneError {
-			return badRequest("name: letters, digits, spaces and marks, on one line")
+			return "", badRequest("name: letters, digits, spaces and marks, on one line")
 		}
+	}
+	return name, nil
+}
+
+// clientRename gives a client a name (0153), or with an empty one takes its
+// name away: PUT /v1/clients/{mac}/name with {"name": "Bambu printer"}. It
+// is for a client that has been seen, and needs operator on the AP it was
+// last seen on, as putting it off that AP does (0107). A host on an AP's
+// port (0378) that was never a Wi-Fi client is named the same way, by one
+// with that right on an AP it is on. The name is a person's note of what
+// the device is: nothing is told to an AP, and no config changes.
+func (s *Server) clientRename(w http.ResponseWriter, r *http.Request, c call) error {
+	mac, err := clientMAC(r)
+	if err != nil {
+		return err
+	}
+	name, err := nameGiven(r)
+	if err != nil {
+		return err
 	}
 	cl, ok, err := s.conds.ClientOf(mac)
 	if err != nil {
 		return err
 	}
 	t := c.state.Org.Locations
-	if !ok || !may(c, change.Locations, t, cl.AP, access.View) {
+	// Where it was last seen: on Wi-Fi, or else on a port of one of the
+	// APs the caller may view, the latest first.
+	at := []hierarchy.NodeID{cl.AP}
+	if !ok {
+		if at, err = s.conds.WiredAPs(mac); err != nil {
+			return err
+		}
+	}
+	var seen, allowed bool
+	for _, ap := range at {
+		if may(c, change.Locations, t, ap, access.View) {
+			seen = true
+			allowed = allowed || may(c, change.Locations, t, ap, access.Clients)
+		}
+	}
+	if !seen {
 		return errNotFound
 	}
-	if !may(c, change.Locations, t, cl.AP, access.Clients) {
+	if !allowed {
 		return &apiError{http.StatusForbidden, "naming a client needs the clients right on the AP it was last seen on (0177)"}
 	}
 	if err := s.conds.NameClient(mac, name, string(c.actor)); err != nil {

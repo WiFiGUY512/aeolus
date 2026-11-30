@@ -1,6 +1,7 @@
 package conditions
 
 import (
+	"database/sql"
 	"encoding/json"
 	"time"
 
@@ -154,25 +155,14 @@ func (s *Store) RadioMinutes(since time.Time, aps []hierarchy.NodeID, band strin
 	rows, err := s.db.Query(`SELECT ap, at, radio, band, channel, width, power, busy, busy_max, rx, tx, noise, clients, clients_max,
 		tx_packets, tx_retries, tx_failed, rx_packets, tx_bytes, rx_bytes FROM radio_minutes
 		WHERE at >= ? AND ap IN (SELECT value FROM json_each(?)) AND (? = '' OR band = ?) ORDER BY ap, radio, at`, stamp(since), string(ids), band, band)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []RadioMinute{}
-	for rows.Next() {
+	return collect(rows, err, func(rows *sql.Rows) (RadioMinute, error) {
 		var r RadioMinute
-		var ap, at string
-		if err := rows.Scan(&ap, &at, &r.Radio, &r.Band, &r.Channel, &r.Width, &r.Power, &r.Busy, &r.BusyMax, &r.Rx, &r.Tx, &r.Noise,
+		if err := rows.Scan(&r.AP, stampOf(&r.At), &r.Radio, &r.Band, &r.Channel, &r.Width, &r.Power, &r.Busy, &r.BusyMax, &r.Rx, &r.Tx, &r.Noise,
 			&r.Clients, &r.ClientsMax, &r.TxPackets, &r.TxRetries, &r.TxFailed, &r.RxPackets, &r.TxBytes, &r.RxBytes); err != nil {
-			return nil, err
+			return r, err
 		}
-		r.AP = hierarchy.NodeID(ap)
-		if r.At, err = time.Parse(time.RFC3339Nano, at); err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
+		return r, nil
+	})
 }
 
 // LastMinutes is when the newest minute the manager keeps of an AP's
@@ -222,25 +212,14 @@ func (s *Store) ClientMinutes(mac string, since time.Time, aps []hierarchy.NodeI
 	rows, err := s.db.Query(`SELECT mac, at, ap, band, ssid, signal, signal_min, tx_rate, rx_rate, tx_packets, tx_retries, tx_failed,
 		rx_packets, tx_bytes, rx_bytes, secs, heard FROM client_minutes
 		WHERE mac = ? AND at >= ? AND ap IN (SELECT value FROM json_each(?)) ORDER BY at, ap, band`, mac, stamp(since), string(ids))
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []ClientMinute{}
-	for rows.Next() {
+	return collect(rows, err, func(rows *sql.Rows) (ClientMinute, error) {
 		var c ClientMinute
-		var ap, at string
-		if err := rows.Scan(&c.MAC, &at, &ap, &c.Band, &c.SSID, &c.Signal, &c.SignalMin, &c.TxRate, &c.RxRate,
+		if err := rows.Scan(&c.MAC, stampOf(&c.At), &c.AP, &c.Band, &c.SSID, &c.Signal, &c.SignalMin, &c.TxRate, &c.RxRate,
 			&c.TxPackets, &c.TxRetries, &c.TxFailed, &c.RxPackets, &c.TxBytes, &c.RxBytes, &c.Secs, &c.Heard); err != nil {
-			return nil, err
+			return c, err
 		}
-		c.AP = hierarchy.NodeID(ap)
-		if c.At, err = time.Parse(time.RFC3339Nano, at); err != nil {
-			return nil, err
-		}
-		out = append(out, c)
-	}
-	return out, rows.Err()
+		return c, nil
+	})
 }
 
 // EachClientMinute calls fn with every client's minutes since since on one
@@ -261,12 +240,37 @@ func (s *Store) EachClientMinute(since time.Time, aps []hierarchy.NodeID, fn fun
 	defer rows.Close()
 	for rows.Next() {
 		var c ClientMinute
-		var ap, at string
-		if err := rows.Scan(&c.MAC, &at, &ap, &c.Band, &c.SSID, &c.Signal); err != nil {
+		if err := rows.Scan(&c.MAC, stampOf(&c.At), &c.AP, &c.Band, &c.SSID, &c.Signal); err != nil {
 			return err
 		}
-		c.AP = hierarchy.NodeID(ap)
-		if c.At, err = time.Parse(time.RFC3339Nano, at); err != nil {
+		if err := fn(c); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
+}
+
+// EachClientMinuteWhole calls fn with every client's minutes since since on
+// one of aps, whole, a client at a time and each client's oldest first: what
+// a count of the clients a fault touches is made from (0368). It reads far
+// more than EachClientMinute does, so that one stays for what needs the
+// signal alone.
+func (s *Store) EachClientMinuteWhole(since time.Time, aps []hierarchy.NodeID, fn func(ClientMinute) error) error {
+	ids, err := json.Marshal(aps)
+	if err != nil {
+		return err
+	}
+	rows, err := s.db.Query(`SELECT mac, at, ap, band, ssid, signal, signal_min, tx_rate, rx_rate, tx_packets, tx_retries, tx_failed,
+		rx_packets, tx_bytes, rx_bytes, secs, heard FROM client_minutes
+		WHERE at >= ? AND ap IN (SELECT value FROM json_each(?)) ORDER BY mac, at, ap, band`, stamp(since), string(ids))
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var c ClientMinute
+		if err := rows.Scan(&c.MAC, stampOf(&c.At), &c.AP, &c.Band, &c.SSID, &c.Signal, &c.SignalMin, &c.TxRate, &c.RxRate,
+			&c.TxPackets, &c.TxRetries, &c.TxFailed, &c.RxPackets, &c.TxBytes, &c.RxBytes, &c.Secs, &c.Heard); err != nil {
 			return err
 		}
 		if err := fn(c); err != nil {
@@ -279,17 +283,10 @@ func (s *Store) EachClientMinute(since time.Time, aps []hierarchy.NodeID, fn fun
 // PruneMinutes forgets the radios' minutes before radios and the clients'
 // before clients: how many of each.
 func (s *Store) PruneMinutes(radios, clients time.Time) (int64, int64, error) {
-	del := func(q string, before time.Time) (int64, error) {
-		res, err := s.db.Exec(q, stamp(before))
-		if err != nil {
-			return 0, err
-		}
-		return res.RowsAffected()
-	}
-	r, err := del(`DELETE FROM radio_minutes WHERE at < ?`, radios)
+	r, err := s.forgetOne(radios, agedRadioMinutes)
 	if err != nil {
 		return 0, 0, err
 	}
-	c, err := del(`DELETE FROM client_minutes WHERE at < ?`, clients)
+	c, err := s.forgetOne(clients, agedClientMinutes)
 	return r, c, err
 }

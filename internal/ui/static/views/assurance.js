@@ -13,7 +13,7 @@
 
 import { h, link } from '../dom.js';
 import { get, post, schema } from '../api.js';
-import { ago, bandName, value } from '../format.js';
+import { ago, bandName, value, clockTime } from '../format.js';
 import { flash, hurry, redrawNow } from '../refresh.js';
 import { fieldPanels } from './fields.js';
 import { only } from './sections.js';
@@ -28,7 +28,7 @@ import { pageBand } from '../layout.js';
 // the remote one (0134), which are the APs' own settings (0121). The setting before which tests, over the wire too, is
 // set no more: it is shown with the others where a folder has it still,
 // under Schedule, and is taken away there as any setting is (0046).
-const SET = ['assurance.tests.every', 'assurance.tests.over', 'assurance.tests.speed', 'system.speed_server', 'assurance.tests.speed_remote', 'system.speed_server_remote', 'assurance.tests.roam'];
+const SET = ['assurance.tests.every', 'assurance.tests.over', 'assurance.tests.speed', 'assurance.tests.speed_every', 'system.speed_server', 'assurance.tests.speed_remote', 'system.speed_server_remote', 'assurance.tests.roam'];
 // What the tests on a schedule join, and when they wait (0180): and when
 // they are asked, and on which bands (0181).
 const CONTROLS = ['assurance.tests.paused', 'assurance.tests.window', 'assurance.tests.windows', 'assurance.tests.bands', 'assurance.tests.per_hour', 'assurance.tests.alert_after', 'assurance.tests.networks', 'assurance.tests.leave_out', 'assurance.tests.on', 'assurance.tests.listed',
@@ -93,7 +93,7 @@ function tester(t) {
 	if (!t.things) return `${t.name} ${how}, and has nothing its schedule can test.${asked}`;
 	const within = t.window ? ` between ${t.window.replace('-', '–')}, its local time,` : '';
 	const onBands = t.bands?.length && air ? ` Through the air on ${t.bands.map(bandName).join(' and ')} only.` : '';
-	return `${t.name} ${how}. It is asked for one test${within} ${value('assurance.tests.every', t.every)}${air && (t.speed || t.speed_remote) ? `, with its ${[t.speed && 'local', t.speed_remote && 'remote'].filter(Boolean).join(' and ')} speed through the air` : ''}: ${t.things} thing${t.things === 1 ? '' : 's'} in turn, so each about every ${round(t)}.${onBands}`;
+	return `${t.name} ${how}. It is asked for one test${within} ${value('assurance.tests.every', t.every)}${air && (t.speed || t.speed_remote) ? `, with its ${[t.speed && 'local', t.speed_remote && 'remote'].filter(Boolean).join(' and ')} speed through the air${t.speed_every != null ? ` ${value('assurance.tests.speed_every', t.speed_every)}` : ''}` : ''}: ${t.things} thing${t.things === 1 ? '' : 's'} in turn, so each about every ${round(t)}.${onBands}`;
 }
 
 // testerRow is an AP that tests, as a line: its name, the tests it is asked
@@ -111,7 +111,6 @@ function testerRow(t) {
 }
 
 const secs = (ms) => (ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`);
-const clock = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
 // span is the least, middle and most of a step's times over the tests that
 // took it, as "0.5 to 0.7 s, mostly 0.6 s"; nothing with fewer than two.
@@ -123,7 +122,7 @@ function span(runs, key) {
 }
 
 // ran says one test of a thing: when, and how it went.
-const ran = (r) => `${clock(r.at)}: ${r.passed ? `passed${r.joined_ms ? `, let on in ${secs(r.joined_ms)}` : ''}${r.dhcp_ms ? `, an address in ${secs(r.dhcp_ms)}` : ''}${r.down != null ? `, ${r.down} down / ${r.up ?? '?'} up Mbit/s` : ''}${r.remote_down != null ? `, ${r.remote_down} down / ${r.remote_up ?? '?'} up Mbit/s remote` : r.remote_failed ? ', its remote speed not measured' : ''}`
+const ran = (r) => `${clockTime(r.at)}: ${r.passed ? `passed${r.joined_ms ? `, let on in ${secs(r.joined_ms)}` : ''}${r.dhcp_ms ? `, an address in ${secs(r.dhcp_ms)}` : ''}${r.down != null ? `, ${r.down} down / ${r.up ?? '?'} up Mbit/s` : ''}${r.remote_down != null ? `, ${r.remote_down} down / ${r.remote_up ?? '?'} up Mbit/s remote` : r.remote_failed ? ', its remote speed not measured' : ''}`
 	: `failed at ${r.stage}`}`;
 
 // over is how a thing did over the time shown: a mark for each test, the
@@ -147,7 +146,7 @@ function over(c) {
 	return h('div', { class: 'runs' },
 		h('span', { class: 'marks', role: 'img', 'aria-label': `${good.length} of ${runs.length} tests passed` },
 			runs.map((r) => h('span', { class: `mark ${r.passed ? 'ok' : 'bad'}`, title: ran(r) }))),
-		h('span', { class: 'sub' }, `${runs.length} tests since ${clock(runs[0].at)}${times.length ? ` · ${times.join(' · ')}` : ''}`));
+		h('span', { class: 'sub' }, `${runs.length} tests since ${clockTime(runs[0].at)}${times.length ? ` · ${times.join(' · ')}` : ''}`));
 }
 
 // marks is how a thing did over the time shown, in its line: a mark a
@@ -333,6 +332,7 @@ function often(perHour) {
 // cell's title.
 const KIND = { ft: '802.11r', cached: 'Key held', keys: 'WPA2 keys', full: 'Signed in again' };
 
+// roamsPanel is what the tests' roams came to (0225), a band at a time.
 function roamsPanel(roams, lately) {
 	const bands = ['2g', '5g', '6g'].filter((b) => roams.some((r) => r.band === b));
 	if (!bands.length) return null;
@@ -387,6 +387,7 @@ function compatPanel(c) {
 			: h('p', { class: 'sub pad' }, band ? `No client came online here on ${bandName(band)}.` : 'No client came online here.'));
 }
 
+// assuranceTab is the Assurance tab of the Locations folder here (0123).
 export async function assuranceTab(ctx, here, page, edit) {
 	let view, compat;
 	try {

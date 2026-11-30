@@ -24,6 +24,7 @@ export function idFor(ctx, tree, name) {
 	return id;
 }
 
+// newFolderForm asks for the name of a new folder inside parent (0076).
 function newFolderForm(ctx, tree, parent, box) {
 	const input = h('input', { type: 'text', maxlength: 64, placeholder: 'Name', 'aria-label': `Name of the new folder in ${parent.name}` });
 	const out = h('div');

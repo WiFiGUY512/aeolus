@@ -1,6 +1,6 @@
 # 0087. Finding 6 GHz: neighbour reports everywhere, and 6 GHz channel sets
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-09
 - Proposed by: Griff, after his phone stayed on the C-360's 5 GHz: a channel map for 6 GHz that works as the others do, with a preferred-scanning-channels-only option and a non-overlapping one, so 160 MHz radios don't pick clashing channels; RNR offered everywhere; Bands and Channels combined. Written up by Claude
 - Refines: 0045, 0049, 0072, 0075, 0086

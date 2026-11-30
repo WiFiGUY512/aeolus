@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"testing"
 	"time"
@@ -76,6 +77,15 @@ func TestUsage(t *testing.T) {
 	}
 }
 
+// usageOf is what all an AP's clients moved, as clientsMoved counts it.
+func usageOf(prev *conditions.State, now time.Time, clients []wifiClient) (down, up int64) {
+	for _, c := range clientsMoved(prev, now, clients) {
+		down += c.Down
+		up += c.Up
+	}
+	return down, up
+}
+
 // After a gap longer than usageGap, a client that was there before counts
 // nothing, as the gap's bytes would all fall in one bucket; one that joined
 // in the last interval counts all it moved.
@@ -88,6 +98,48 @@ func TestUsageOfAGap(t *testing.T) {
 	})
 	if down != 700 || up != 300 {
 		t.Fatalf("down %d, up %d", down, up)
+	}
+}
+
+// The bucket still running counts an AP that has not reported in it yet as
+// it was in the one before: a folder's clients do not fall at the top of
+// each bucket and come back as its APs report.
+func TestUsageOfTheBucketStillRunning(t *testing.T) {
+	for name, c := range map[string]struct {
+		heard     []bool
+		peaks     []int
+		bands     []map[string]int
+		want      int
+		wantBands map[string]int
+	}{
+		"not yet in the last":     {[]bool{true, true, false}, []int{9, 20, 0}, []map[string]int{nil, {"2g": 12, "5g": 8}, nil}, 20, map[string]int{"2g": 12, "5g": 8}},
+		"reported in the last":    {[]bool{true, true, true}, []int{9, 20, 17}, []map[string]int{nil, {"2g": 12, "5g": 8}, {"2g": 11, "5g": 6}}, 17, map[string]int{"2g": 11, "5g": 6}},
+		"quiet the bucket before": {[]bool{true, false, false}, []int{9, 0, 0}, []map[string]int{{"2g": 9}, nil, nil}, 0, nil},
+		"no bands said":           {[]bool{true, false}, []int{4, 0}, nil, 4, nil},
+		"one bucket":              {[]bool{false}, []int{0}, nil, 0, nil},
+		"never heard":             {[]bool{false, false}, nil, nil, 0, nil},
+	} {
+		stillThere(c.heard, c.peaks, c.bands)
+		last := len(c.heard) - 1
+		got := 0
+		if c.peaks != nil {
+			got = c.peaks[last]
+		}
+		var gotBands map[string]int
+		if c.bands != nil {
+			gotBands = c.bands[last]
+		}
+		if got != c.want || !maps.Equal(gotBands, c.wantBands) {
+			t.Errorf("%s: %d %v, want %d %v", name, got, gotBands, c.want, c.wantBands)
+		}
+	}
+	// What was carried is the AP's own: changing it does not change the
+	// bucket before.
+	bands := []map[string]int{{"2g": 5}, nil}
+	stillThere([]bool{true, false}, []int{5, 0}, bands)
+	bands[1]["2g"] = 1
+	if bands[0]["2g"] != 5 {
+		t.Errorf("the bucket before changed with the last: %v", bands)
 	}
 }
 

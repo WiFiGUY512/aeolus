@@ -117,7 +117,7 @@ let ssid_ie = (s) => bytes([0, length(s)]) + s;
 let keyinfo = (hi, lo) => bytes([2, 3, 0, 95, 2, hi, lo, 0, 16]) + zeros(90);
 let action = (cat, act, more) => dot11(0xd0, 0, AP, STA, AP) + bytes([cat, act, ...(more ?? [])]);
 called('a probe for any network', heard(dot11(0x40, 0, ALL, STA, ALL) + ssid_ie('') + zeros(20)));
-called('a probe for one by name', heard(dot11(0x40, 0, ALL, STA, ALL) + ssid_ie('Sweet "Spot"') + zeros(20)));
+called('a probe for one by name', heard(dot11(0x40, 0, ALL, STA, ALL) + ssid_ie('Home "Wi-Fi"') + zeros(20)));
 called('the AP\'s answer to a probe', asked(probe_resp, [[NO_WORD, '']]));
 called('an authentication request', heard(auth1));
 called('one by a fast transition', heard(dot11(0xb0, 0, AP, STA, AP) + bytes([2, 0, 1, 0, 0, 0])));

@@ -23,6 +23,7 @@ try {
 	saved = JSON.parse(localStorage.getItem(KEY) || '{}') || {};
 } catch { /* storage blocked, or what was kept is no JSON: nothing chosen */ }
 
+// keep remembers the tables' column widths and hidden columns in the browser.
 function keep() {
 	// What says nothing is not kept.
 	for (const k of Object.keys(saved))
@@ -137,6 +138,8 @@ function menu(table, ths, names, sig, again) {
 	return box;
 }
 
+// enhance gives one list table its grips and its column menu, once, and
+// puts it as its viewer last left a table with the same headings.
 function enhance(table) {
 	if (table.dataset.fit) return;
 	const ths = headings(table);

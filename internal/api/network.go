@@ -232,6 +232,7 @@ type stepSum struct {
 	failed int
 }
 
+// add counts an hour of a step into the sum.
 func (t *stepSum) add(h conditions.StepHour) {
 	t.n += h.N
 	t.ms += h.MS
@@ -239,6 +240,8 @@ func (t *stepSum) add(h conditions.StepHour) {
 	t.failed += h.Failed
 }
 
+// step is the sum as the API gives it: how many, how many failed, and the
+// average and the longest time, where there were any.
 func (t *stepSum) step() networkStep {
 	out := networkStep{N: t.n, Failed: t.failed}
 	if t.n > 0 {
@@ -328,13 +331,9 @@ func segmentsOf(state *change.State) (seg map[string]string, ssid map[string]str
 // ?segment= names by its ID.
 func (s *Server) network(w http.ResponseWriter, r *http.Request, c call) error {
 	q := r.URL.Query()
-	hours := 24
-	if v := q.Get("hours"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 || n > trendHours {
-			return badRequest("hours: from 1 to %d", trendHours)
-		}
-		hours = n
+	hours, err := hoursOf(r, 24, trendHours)
+	if err != nil {
+		return err
 	}
 	one := q.Get("segment")
 	mine := map[hierarchy.NodeID]bool{}
@@ -369,7 +368,7 @@ func (s *Server) network(w http.ResponseWriter, r *http.Request, c call) error {
 		}
 		return m[step]
 	}
-	err := s.conds.StepsSince(start, func(h conditions.StepHour) error {
+	err = s.conds.StepsSince(start, func(h conditions.StepHour) error {
 		i := int(h.At.Sub(start) / bucket)
 		if !mine[h.AP] || i < 0 || i >= count || !slices.Contains(networkSteps, h.Step) {
 			return nil

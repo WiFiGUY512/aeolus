@@ -20,6 +20,8 @@ export function renameButton(ctx, tree, node, box, cls = 'rename') {
 	}, 'Rename…');
 }
 
+// renameForm asks for a folder's or an AP's new name (0076). An AP's must
+// be a hostname.
 function renameForm(ctx, tree, node, box) {
 	const ap = node.kind === 'ap';
 	const input = h('input', ap

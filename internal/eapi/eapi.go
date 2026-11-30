@@ -175,7 +175,10 @@ type Switch struct {
 	Default    []NextHop           `json:"default"`
 	ARP        []ARP               `json:"arp"`
 	Channels   map[string][]string `json:"channels"`
-	At         time.Time           `json:"at"`
+	// Ports are its Ethernet ports with their counters (0357), where it
+	// was asked for them (ReadAll).
+	Ports []Port    `json:"ports,omitempty"`
+	At    time.Time `json:"at"`
 }
 
 // Read asks the switch at host all of Commands, and makes a Switch of it.

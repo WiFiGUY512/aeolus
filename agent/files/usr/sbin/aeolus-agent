@@ -18,10 +18,11 @@ import { sha256, sha256_file } from 'digest';
 import { openlog, syslog, LOG_PID, LOG_DAEMON, LOG_INFO, LOG_WARNING, LOG_ERR } from 'log';
 import { cursor } from 'uci';
 import { connect } from 'ubus';
-import { render, clamp, PACKAGES, CLAMP, VLAN_END, FT_DIR, iface_name, without_keys } from 'aeolus.render';
+import { render, clamp, reach, traffic, portal, portal_in, portals_of, PACKAGES, CLAMP, REACH, REACH_TABLE, TRAFFIC, TRAFFIC_TABLE, PORTAL, PORTAL_IN, PORTAL_TABLE, PORTAL_END, VLAN_END, FT_DIR, iface_name, without_keys } from 'aeolus.render';
 import { text, file } from 'aeolus.uciexport';
 import * as uplinks from 'aeolus.uplink';   // not uplink: a local of that name would hide it
 import * as pcap from 'aeolus.pcap';
+import * as corestat from 'aeolus.cores';   // not cores: health_state counts them under that name
 import * as own_nets from 'aeolus.others';   // the AP's own Wi-Fi networks, not Aeolus's (0137)
 import * as btad from 'aeolus.btad';   // what the AP's Bluetooth radio hears (0157)
 import * as sshkeys from 'aeolus.sshkeys';   // the SSH keys Aeolus puts on the AP (0197)
@@ -30,7 +31,21 @@ import * as wifinames from 'aeolus.wifinames';   // netifd's Wi-Fi status throug
 import * as trust from 'aeolus.trust';   // what airscan is to trust (0304)
 import * as livewatch from 'aeolus.livewatch';   // the live daemon's minutes, watched (0307)
 import * as fwcrash from 'aeolus.fwcrash';
+import * as guests from 'aeolus.portal';   // a network's guest portal (0371): not portal, which is the renderer's
+import * as certs from 'aeolus.certs';   // the manager's certificates it holds (0375)
+import * as wired from 'aeolus.wired';   // the hosts on its own Ethernet ports (0378)
+import * as boardports from 'aeolus.ports';   // its spare Ethernet ports (0382)
+import * as iotradio from 'aeolus.iotradio';   // its Thread and Zigbee radio (0379)
 import * as mixedlibs from 'aeolus.mixedlibs';   // two builds of a library in one process (0317)   // a radio's firmware that crashed (0310)
+
+// rtnl lists what the bridges have learned on the AP's ports (0378).
+// OpenWrt installs it with its Wi-Fi scripts; an AP without it reports no
+// wired hosts.
+let rtnl = null;
+try {
+	rtnl = require('rtnl');
+} catch (e) {
+}
 
 // uclient is how the agent reaches its manager. A sysupgrade onto an image
 // without it keeps the agent's files and not the module (0080): loaded here
@@ -84,6 +99,8 @@ const STEER = '/var/run/aeolus/steer.json';   // what the steering daemon asked 
 const POLL_NOW = '/var/run/aeolus/poll';      // there when aeolus-live has heard, on the AP's line, that something waits for it (0145, 0148)
 const RINGS = '/var/run/aeolus/rings';        // whether aeolus-journey reads hostapd's rings (0146): 'read', 'restart' where hostapd must start anew to have them, or 'none'
 const STEER_STALE = 60;                       // seconds after which that is old: the daemon writes at every look, five seconds apart
+const UNSERVED = '/var/run/aeolus/unserved.json';   // the clients heard asking for a network here that are on none, as aeolus-journey keeps them (0410)
+const UNSERVED_STALE = 60;                    // seconds after which that is old: the daemon writes at every look, ten seconds apart
 const FWCRASH = '/var/run/aeolus/fwcrash.json';   // what the kernel's log said of firmware crashes, kept past its ring (0310)
 const BLE = '/var/run/aeolus/ble.json';       // how the lending of the Bluetooth radio to Home Assistant does (0156)
 const BLE_STALE = 30;                         // seconds after which that is old: the daemon writes every second
@@ -109,21 +126,38 @@ let wifi_names = wifinames.keeper();   // what netifd's Wi-Fi status last said o
 // warning, and what went wrong at error. logread -e aeolus shows it.
 openlog('aeolus', LOG_PID, LOG_DAEMON);
 
+// log says a thing in the system log, as printf would write it. The agent
+// keeps its own of these, and takes none from aeolus.base: it must start
+// whatever becomes of that file.
 function log(fmt, ...args) {
 	syslog(LOG_INFO, fmt, ...args);
 }
 
+// note says it as a warning.
 function note(fmt, ...args) {
 	syslog(LOG_WARNING, fmt, ...args);
 }
 
+// fail says it as an error.
 function fail(fmt, ...args) {
 	syslog(LOG_ERR, fmt, ...args);
 }
 
+// read is a file's text, trimmed, or null where it cannot be read.
 function read(path) {
 	let v = fs.readfile(path);
 	return v == null ? null : trim(v);
+}
+
+// read_json is a file's JSON: null where the file is absent, empty or not
+// JSON, as one another daemon is in the middle of writing may be.
+function read_json(path) {
+	try {
+		return json(read(path) ?? 'null');
+	}
+	catch (e) {
+		return null;
+	}
 }
 
 // mono is steady time in seconds, which the calendar's setting does not
@@ -164,6 +198,7 @@ function store(path, data, mode) {
 	return fs.rename(tmp, path);
 }
 
+// run is what a command prints, trimmed; nothing where it cannot be started.
 function run(cmd) {
 	let p = fs.popen(cmd, 'r');
 	if (!p)
@@ -173,6 +208,28 @@ function run(cmd) {
 	return trim(out);
 }
 
+// log_lines is the system log's messages that keep wants, the oldest
+// first, each as logread prints a line after its time and level: what the
+// program said, with its name; the kernel's with its own time (0412). keep
+// is handed each entry's message and priority (its facility times eight,
+// and its level). They are read from logd over ubus, whose call gives up
+// after its timeout, and not by running logread: on 2026-11-24 logd started
+// again on the Shed while the agent's logread read, that logread never
+// returned, and the agent waited on it for 21 hours, saying nothing and
+// taking nothing from the manager. None where logd does not answer.
+function log_lines(keep) {
+	// All of the ring: logd says none for 0 lines, and as many as it
+	// holds for more than it holds.
+	let r = bus.call('log', 'read', { lines: 1000000, stream: false });
+	let out = [];
+	for (let e in (type(r?.log) == 'array' ? r.log : []))
+		if (type(e?.msg) == 'string' && keep(e.msg, e.priority))
+			push(out, e.msg);
+	return out;
+}
+
+// settings are the agent's own, in UCI: the manager's URL, the uplink the
+// renderer named, and how often it polls, in seconds, 60 unless set.
 function settings() {
 	let a = cursor().get_all('aeolus', 'agent') ?? {};
 	return { url: rtrim(a.url ?? '', '/'), uplink: a.uplink, poll: int(a.poll ?? '60') || 60 };
@@ -241,6 +298,7 @@ function http(method, path, body, token, extra, timeout) {
 	return res;
 }
 
+// describe says what came of a request: why it failed, or its status and the manager's error.
 function describe(r) {
 	return r.error ?? sprintf('HTTP %d %s', r.status, r.json?.error ?? '');
 }
@@ -248,11 +306,15 @@ function describe(r) {
 // mgmt is the status of the interface with the AP's default route. An
 // interface whose routes go in a table of their own, such as the one tunnels
 // start from on a VLAN (0063), has a default route only there, and is not it.
+// Nor is one with a default route put in a table of its own, as a portal's
+// own end has (0371): taken for the AP's, it was what tunnels were to start
+// from, and the AP could render its config no longer (the W-318 and the
+// C-200, 2026-11-14).
 function mgmt() {
 	for (let i in bus.call('network.interface', 'dump')?.interface ?? [])
 		if (!i.ip4table)
 			for (let r in i.route ?? [])
-				if (r.target == '0.0.0.0' && r.mask == 0)
+				if (r.target == '0.0.0.0' && r.mask == 0 && r.table == null)
 					return i;
 	return null;
 }
@@ -278,6 +340,7 @@ function has_vxlan() {
 	return !!fs.stat('/lib/netifd/proto/vxlan.sh');
 }
 
+// vxlan_loaded says netifd has its handler for VXLAN.
 function vxlan_loaded() {
 	return bus.call('network', 'get_proto_handlers')?.vxlan != null;
 }
@@ -297,6 +360,7 @@ function installed(pkg) {
 	return system(`{ apk info -e ${pkg} || opkg status ${pkg} | grep -q '^Status:.* installed'; } >/dev/null 2>&1`) == 0;
 }
 
+// has_nft_bridge says the kernel's nftables bridge module is installed.
 function has_nft_bridge() {
 	return installed('kmod-nft-bridge');
 }
@@ -387,6 +451,164 @@ function write_clamp(network, aeolus) {
 	return true;
 }
 
+// HELD is the files of rules the agent makes from the rendered Wi-Fi, each
+// for a table of nftables' bridge family that holds some networks'
+// clients: what they may reach (0370), and how fast they go and what class
+// they ride (0373). path and table are its file and the table it makes;
+// make, what makes the file's text; active says whether a text holds
+// anyone, or only takes the table away; of says whether a Wi-Fi interface,
+// as the config has it, is one the table is for; sign is what the loaded
+// table says of such an interface; and why is what its not loading means.
+// Each file is loaded by the agent itself as it is written, so its table
+// is there before the Wi-Fi it is for comes up, whether the firewall loads
+// it too or not. A new kind of rules is a row here.
+const HELD = {
+	reach: {
+		path: REACH, table: REACH_TABLE, make: reach,
+		active: text => index(text, ' jump ') >= 0,
+		of: s => s.aeolus_reach == 'internet',
+		sign: n => `"${substr(n, 0, 7)}r*" jump`,
+		why: 'the clients it is for are held by nothing',
+	},
+	traffic: {
+		path: TRAFFIC, table: TRAFFIC_TABLE, make: traffic,
+		active: text => index(text, 'chain forward') >= 0,
+		of: s => s.aeolus_class != null || length(filter(keys(s), k => index(k, 'aeolus_rate_') == 0)) > 0,
+		sign: n => `"${substr(n, 0, 7)}r*"`,
+		why: 'the limits and classes it is for hold nothing',
+	},
+};
+
+// held_load loads one of those files, which replaces its whole table, and
+// says whether nftables took it.
+function held_load(h) {
+	return system(sprintf('nft -f %s >/dev/null 2>&1', h.path)) == 0;
+}
+
+// write_held makes one of those files from the Wi-Fi config, loads it
+// where it changed, and says whether it did. With no network to hold, its
+// table goes, where there was one, and nothing is loaded, as on an AP
+// whose nftables has no bridge family.
+function write_held(name, wireless) {
+	let h = HELD[name], text = h.make(wireless);
+	if (read(h.path) == trim(text))
+		return false;
+	store(h.path, text);
+	if (!h.active(text)) {
+		system(sprintf('nft delete table bridge %s >/dev/null 2>&1', h.table));
+		return true;
+	}
+	if (!held_load(h))
+		fail('%s: nftables did not take %s: %s', name, h.path, h.why);
+	return true;
+}
+
+// held_state is what holds the clients one of those files is for: how many
+// of the AP's Wi-Fi interfaces are named for it, and whether its table is
+// loaded with each. null where there is none. A table that is not there is
+// loaded again here, as after something else emptied the ruleset.
+function held_state(name) {
+	let h = HELD[name], want = [];
+	cursor().foreach('wireless', 'wifi-iface', s => {
+		if (h.of(s) && match(s.ifname ?? '', /^aw[0-9a-f]{5}r[0-9]+$/) && s.disabled != '1')
+			push(want, s.ifname);
+	});
+	if (!length(want))
+		return null;
+	let loaded = (table) => length(filter(want, n => index(table, h.sign(n)) < 0)) == 0;
+	let table = run(sprintf('nft list table bridge %s 2>/dev/null', h.table)) ?? '';
+	if (!loaded(table)) {
+		held_load(h);
+		table = run(sprintf('nft list table bridge %s 2>/dev/null', h.table)) ?? '';
+	}
+	return { interfaces: length(want), loaded: loaded(table) };
+}
+
+// write_reach and reach_state are those for what each network's clients
+// may reach (0370); write_traffic and traffic_state, for how fast they go
+// and what class they ride (0373).
+function write_reach(wireless) {
+	return write_held('reach', wireless);
+}
+
+// reach_state is what the state report says of the table that holds the
+// clients that reach the internet alone (0370): how many Wi-Fi interfaces
+// are named for it, and whether it is loaded with each.
+function reach_state() {
+	return held_state('reach');
+}
+
+// write_traffic writes the nftables file of the networks' limits and
+// classes (0373) from the wireless config, and loads it: write_reach's twin.
+function write_traffic(wireless) {
+	return write_held('traffic', wireless);
+}
+
+// traffic_state is what the state report says of the table that holds the
+// networks' limits and classes (0373), as reach_state says of reach's.
+function traffic_state() {
+	return held_state('traffic');
+}
+
+// A network's guest portal (0371). PORTAL_RUN is what the agent's portal
+// keeps of itself: who is let on, for its own next start, and that it
+// serves, for the state report. PORTAL_MARK is a MAC no client has, one of
+// those kept for documents: it is in every set of who is let on, so a set
+// without it was emptied behind the portal's back.
+const PORTAL_RUN = '/var/run/aeolus/portal.json';
+const PORTAL_MARK = '00:00:5e:00:53:ff';
+const PORTAL_TICK = 5;     // seconds between the portal's looks at itself
+const PORTAL_WAIT = 50;    // seconds the manager holds its answer to the portal
+
+// portal_load loads the file of the portals' rules, which changes nothing
+// where they are loaded already and keeps who is let on.
+function portal_load() {
+	return system(sprintf('nft -f %s >/dev/null 2>&1', PORTAL)) == 0;
+}
+
+// write_portal makes the portals' files from the agent's own package
+// (0371). Where the rules changed, their tables go and are made anew, so a
+// network that had a portal leaves nothing behind, and the agent's portal
+// is told, to fill its sets again. It says whether the line the firewall
+// lets a portal's clients in by changed: the firewall is to load it anew.
+function write_portal(aeolus) {
+	let text = portal(aeolus), into = portal_in(aeolus);
+	if (read(PORTAL) != trim(text)) {
+		store(PORTAL, text);
+		system(sprintf('nft delete table bridge %s >/dev/null 2>&1; nft delete table ip %s >/dev/null 2>&1', PORTAL_TABLE, PORTAL_TABLE));
+		if (index(text, ' jump ') >= 0 && !portal_load())
+			fail('portal: nftables did not take %s: no one can be let on to its networks', PORTAL);
+		bus.call('service', 'signal', { name: 'aeolus', instance: 'portal', signal: 1 });
+	}
+	if ((read(PORTAL_IN) ?? '') == trim(into))
+		return false;
+	store(PORTAL_IN, into);
+	return true;
+}
+
+// portal_state is the AP's portals for its state report (0371): how many
+// networks have one, whether the rules that send clients to it are loaded,
+// whether the agent's portal answers on each, and how many clients are let
+// on. null where there is none. Rules that are not there are loaded again
+// here, as after something else emptied the ruleset.
+function portal_state() {
+	let all = portals_of(cursor().get_all('aeolus'));
+	if (!length(all))
+		return null;
+	let loaded = (table) => length(filter(all, x => index(table, `jump new_${x.tag}`) < 0)) == 0;
+	let table = run(sprintf('nft list table bridge %s 2>/dev/null', PORTAL_TABLE)) ?? '';
+	if (!loaded(table)) {
+		portal_load();
+		table = run(sprintf('nft list table bridge %s 2>/dev/null', PORTAL_TABLE)) ?? '';
+	}
+	let st = read_json(PORTAL_RUN);
+	let fresh = type(st?.at) == 'int' && time() - st.at <= 4 * PORTAL_TICK;
+	return {
+		networks: length(all), loaded: loaded(table),
+		serving: fresh && st.serving == length(all), sessions: fresh ? (st.count ?? 0) : 0,
+	};
+}
+
 // wake_prober has the prober read its plan now rather than within 10
 // seconds: a network with a fallback has no transport until the prober
 // attaches one (0061). Radio resource management takes up its settings too
@@ -443,6 +665,9 @@ function hold_radios(applied) {
 		system(`setsid ${POWER_TOOL}${applied ? ' -a' : ''} </dev/null >/dev/null 2>&1 &`);
 }
 
+// macs are the MAC addresses of the AP's network interfaces, each once:
+// none all zero, none a group's, and none of an interface aeolus-journey
+// made for its captures.
 function macs() {
 	let out = [];
 	let add = (m) => {
@@ -490,10 +715,15 @@ function ap_vlan(phy) {
 	return modes == null ? null : index(modes, 'AP/VLAN') >= 0;
 }
 
+// radio_list is the AP's radios, as UCI names them: each with its band and
+// what its phy can do.
 function radio_list() {
 	let out = [];
 	cursor().foreach('wireless', 'wifi-device', s => {
-		let phy = run(`iwinfo nl80211 phyname ${s['.name']}`);
+		// A radio with no phy, as a card that did not start or was unbound,
+		// has iwinfo say "Phy not found" on its error output, which would
+		// be logged as the agent's at every report: it is no error of ours.
+		let phy = run(`iwinfo nl80211 phyname ${s['.name']} 2>/dev/null`);
 		let ok = match(phy, /^phy[0-9]+$/);
 		let info = ok ? bus.call('iwinfo', 'info', { device: phy }) : null;
 		push(out, {
@@ -504,6 +734,22 @@ function radio_list() {
 		});
 	});
 	return out;
+}
+
+// firmware_state is the image the AP runs, in the words its own board
+// description gives (0361): the manager tells by them whether an image it
+// keeps is this one, or one for this board. A port's image names its build
+// in its description (0260).
+function firmware_state(b) {
+	let r = b?.release ?? {}, out = {};
+	let said = {
+		dist: r.distribution, version: r.version, revision: r.revision, target: r.target, board: b?.board_name, kernel: b?.kernel,
+		build: match(r.description ?? '', /v[0-9]{4}\.[0-9]{2}\.[0-9]{2}(\.[0-9]+)?-[0-9]+-g[0-9a-f]{7,40}/)?.[0],
+	};
+	for (let k, v in said)
+		if (type(v) == 'string' && length(v) && length(v) <= 64)
+			out[k] = v;
+	return length(keys(out)) ? out : null;
 }
 
 // facts is what the AP enrolls with (0033, 0040).
@@ -569,6 +815,29 @@ function csa160() {
 	return was?.key == key && was?.csa160 == true;
 }
 
+// spare_ports is the AP's spare Ethernet ports (0382): those its board has
+// as LAN ports, by /etc/board.json, that its network config has on nothing,
+// and that are there as devices. Not its uplink. A setting that gives one a
+// mode brings it into the uplink's bridge.
+function spare_ports() {
+	let c = cursor();
+	return boardports.spare(read_json('/etc/board.json'), c.get_all('network'), uplinks.ports(c),
+		(p) => fs.stat(`/sys/class/net/${p}`) != null);
+}
+
+// has_port_auth says whether the AP can hold a port for sign-in (0383): its
+// hostapd takes an interface by a config of its own, and its netifd holds a
+// port until it is told the port is authorized. Null where neither says.
+function has_port_auth() {
+	let h = bus.list('hostapd')?.[0], n = bus.list('network.device')?.[0];
+	if (!h || !n)
+		return null;
+	return h.config_add != null && n.set_state?.auth_status != null;
+}
+
+// PORTAUTH is what aeolus-wired says of each port with sign-in (0383).
+const PORTAUTH = '/var/run/aeolus/portauth.json';
+
 // render_facts is what the renderer needs to know of the AP. ap is its ID,
 // as the manager gives it with the config; its segment MACs are made from
 // it (0060).
@@ -581,6 +850,10 @@ function render_facts(intent, ap) {
 		timezone: posix_tz(intent.system?.tz), vxlan: vxlan_loaded(), nft_bridge: has_nft_bridge(),
 		bss_transition: has_bss_transition(), ap: ap, prober: has_prober(), veth: has_veth(),
 		ustp: has_ustp(), eap: has_eap(), udebug: has_udebug(), tcpdump: has_tcpdump(),
+		// Its spare Ethernet ports, which a setting may bring in (0382).
+		spare: spare_ports(),
+		// Whether it can hold a port for sign-in (0383).
+		port_auth: has_port_auth(),
 		// Whether a radio can start narrower than 160 MHz and be widened
 		// (0329).
 		csa160: csa160(),
@@ -614,6 +887,7 @@ function tests_due() {
 	log('test network off, its time up: %s', join(', ', sort(keys(off))));
 }
 
+// current is the config the AP has now: each package the renderer writes, as UCI holds it.
 function current() {
 	let c = cursor();
 	let out = {};
@@ -665,6 +939,10 @@ const FACTS_EVERY = 300;
 const COMING_UP = 900;
 let facts_said = null, facts_seen = null, facts_next = 0, facts_wait = null;
 
+// facts_again looks at what the AP is again, a minute after it starts and
+// every FACTS_EVERY after, and tells the manager where that has changed and
+// stayed so over two looks. A look that could not read the board or a
+// radio's modes is no change, nor is one while a radio is still coming up.
 function facts_again(token) {
 	if (time() < facts_next)
 		return;
@@ -699,11 +977,14 @@ function facts_again(token) {
 		fail('facts: %s', describe(r));
 }
 
+// running_version is the config version the AP runs, or null where none is kept.
 function running_version() {
 	let v = read(RUNNING);
 	return v != null && match(v, /^[0-9]+$/) ? int(v) : null;
 }
 
+// enroll asks the manager to take the AP in, by what it is, and keeps the
+// token it is given, for root alone to read.
 function enroll() {
 	let r = http('POST', '/v1/enroll', facts());
 	if (r.status == 201 && r.json?.token) {
@@ -736,14 +1017,19 @@ function confirm() {
 	return false;
 }
 
+// revert puts back the packages an apply changed, from their backups, and
+// has the AP take them up again.
 function revert(pending) {
 	for (let p in pending.packages ?? []) {
 		let b = fs.readfile(`${BACKUP}/${p}`);
 		if (b != null)
 			store('/etc/config/' + p, b);
 	}
+	write_reach(cursor().get_all('wireless'));
+	write_traffic(cursor().get_all('wireless'));
+	let let_in = write_portal(cursor().get_all('aeolus'));
 	system('reload_config');
-	if (write_clamp(cursor().get_all('network'), cursor().get_all('aeolus')))
+	if (write_clamp(cursor().get_all('network'), cursor().get_all('aeolus')) || let_in)
 		system('/etc/init.d/firewall reload >/dev/null 2>&1');
 	wake_prober();
 	if (index(pending.packages ?? [], 'network') >= 0)
@@ -753,6 +1039,7 @@ function revert(pending) {
 	fail('reverted to the config before version %s', pending.version);
 }
 
+// report_applied tells the manager what came of applying a version: that it took, or why not.
 function report_applied(version, hash, ok, error, token) {
 	let r = http('POST', '/v1/ap/applied', { version: version, hash: hash, ok: ok, error: error ?? '' }, token);
 	if (r.status != 200)
@@ -850,7 +1137,9 @@ const HOSTAPD_NOISE = [
 // out (HOSTAPD_NOISE).
 function hostapd_error() {
 	let out = [];
-	for (let line in split(run('logread -e hostapd | grep daemon.err | tail -n 20'), '\n')) {
+	// daemon.err: the daemon facility (3), at the error level (3), as
+	// logread -e hostapd | grep daemon.err found them before (0412).
+	for (let line in slice(log_lines((msg, pri) => pri == 27 && index(msg, 'hostapd') >= 0), -20)) {
 		let m = match(line, /hostapd: (.*)$/);
 		if (m && !length(filter(HOSTAPD_NOISE, re => match(m[1], re))))
 			push(out, m[1]);
@@ -880,7 +1169,8 @@ function fw_crash_state() {
 	catch (e) {
 		kept = null;
 	}
-	let p = fwcrash.merge(kept, fwcrash.parse(split(run(sprintf("logread | grep -E '%s'", fwcrash.GREP)), '\n')), up);
+	let crashed = regexp(fwcrash.GREP);
+	let p = fwcrash.merge(kept, fwcrash.parse(log_lines(msg => match(msg, crashed) != null)), up);
 	if (!length(p.crashes) && !length(p.restarts) && !length(p.wmi))
 		return null;
 	let keep = sprintf('%J', p);
@@ -1004,6 +1294,10 @@ function ft_ready() {
 	}
 }
 
+// apply writes the packages a render changed, each backed up first, and
+// has the AP take them up; where nothing changed, nothing is done. The AP's
+// own networks that the config takes the place of are kept first, or
+// nothing is written.
 function apply(out, version, hash) {
 	if (!length(out.changed))
 		return { ok: true };
@@ -1029,13 +1323,22 @@ function apply(out, version, hash) {
 	for (let r in out.replaced ?? [])
 		log('version %d: network %s takes the place of the AP\'s own section %s', version, r.network, r.section);
 	let clamped = write_clamp(out.config.network, out.config.aeolus);
+	// What each network's clients may reach (0370), loaded before the
+	// Wi-Fi it is for comes up under its new names.
+	write_reach(out.config.wireless);
+	// How fast they go, and what class they ride (0373), as early.
+	write_traffic(out.config.wireless);
+	// The portals' rules (0371), loaded as early, and the line the
+	// firewall lets their clients in by.
+	let let_in = write_portal(out.config.aeolus);
 	// A new 802.11r network's BSSes find their key holders' file there.
 	if (wifi)
 		ft_ready();
 	system('reload_config');
-	// fw4 loads the clamp's file; it reloads by itself when its own config
-	// changed, so only a changed file alone needs a reload here.
-	if (clamped && index(out.changed, 'firewall') < 0)
+	// fw4 loads the clamp's file and the portals' line; it reloads by
+	// itself when its own config changed, so only a changed file alone
+	// needs a reload here.
+	if ((clamped || let_in) && index(out.changed, 'firewall') < 0)
 		system('/etc/init.d/firewall reload >/dev/null 2>&1');
 	wake_prober();
 	if (index(out.changed, 'network') >= 0)
@@ -1099,11 +1402,7 @@ function keep_ssh_keys(poll) {
 	let keys = [ ...(poll.config?.system?.ssh_keys ?? []) ];
 	if (type(poll.ssh?.manager) == 'string')
 		push(keys, poll.ssh.manager);
-	let before = [];
-	try {
-		before = json(read(SSH_KEPT) ?? '[]');
-	} catch (e) {
-	}
+	let before = read_json(SSH_KEPT);
 	let now = fs.readfile(AUTH_KEYS);
 	let m = sshkeys.merge(now, type(before) == 'array' ? before : [], keys);
 	if (m.text != (now ?? '')) {
@@ -1126,6 +1425,10 @@ let attempted = {};
 // the last look found (0210): where it moves, the config renders again.
 let rendered_mgmt = null, mgmt_seen = null;
 
+// converge brings the AP to the config a poll gave: it renders it for this
+// AP and, where that is other than what runs, has the manager check it and
+// applies it. What this AP cannot render is not applied, and the manager
+// hears why; what was tried already is not tried again.
 function converge(poll, token) {
 	let version = poll.version;
 	let intent = poll.config;
@@ -1243,12 +1546,9 @@ function port_state(d) {
 // answered, in ms: the last step of the AP's own way out (0142).
 let poll_ms = null;
 
+// probes is what the prober last found, or null where that is stale.
 function probes() {
-	let p = null;
-	try {
-		p = json(read(PROBES) ?? 'null');
-	} catch (e) {
-	}
+	let p = read_json(PROBES);
 	if (type(p?.at) != 'int' || time() - p.at > PROBES_STALE)
 		return null;
 	return p;
@@ -1287,6 +1587,77 @@ function bond_state(p, devs, on) {
 // file numbers them; ustp puts RSTP's discarding as blocking (0095).
 const STP_STATES = ['disabled', 'listening', 'learning', 'forwarding', 'blocking'];
 
+// BRIDGED_TUNNEL is a tunnel carried into the uplink's bridge (0335), as
+// the renderer names it: in that bridge, and no port of the AP.
+const BRIDGED_TUNNEL = /^aeolus_b[0-9]+$/;
+
+// port_layout is the AP's Ethernet ports as its config has them: members,
+// those of the bridge the uplink is in, in the bridge's order, then the
+// tunnel ports, by name; br, that bridge; and vlans, the port under each
+// 802.1Q device Aeolus made of a tunnel port (0058). ports_state says what
+// each is.
+function port_layout() {
+	let uplink = settings().uplink;
+	let members = [];
+	let br = null;
+	let bridges = [];
+	let vlans = {};   // an 802.1Q device Aeolus made -> the port under it
+	cursor().foreach('network', 'device', d => {
+		let ports = type(d.ports) == 'array' ? d.ports : d.ports ? [d.ports] : [];
+		if (d.type == 'bridge' && index(ports, uplink) >= 0) {
+			members = filter(ports, e => !match(e, VLAN_END) && !match(e, PORTAL_END) && !match(e, BRIDGED_TUNNEL));
+			br = d.name;
+		}
+		else if (d.type == 'bridge' && match(d['.name'], /^aeolus_[0-9]+_br$/))
+			push(bridges, filter(ports, e => !match(e, PORTAL_END)));
+		else if (d.type == '8021q' && match(d['.name'], /^aeolus_port_/) && d.name && d.ifname)
+			vlans[d.name] = d.ifname;
+	});
+	let tunnel_ports = [];
+	for (let ports in bridges)
+		for (let e in ports) {
+			let p = vlans[e] ?? (match(e, /^aeolus_/) ? null : e);
+			if (p != null && index(members, p) < 0 && index(tunnel_ports, p) < 0)
+				push(tunnel_ports, p);
+		}
+	return { members: [...members, ...sort(tunnel_ports)], br, vlans };
+}
+
+// AF_BRIDGE is the kernel's family of a bridge's forwarding entries.
+const AF_BRIDGE = 7;
+
+// wired_seen is the hosts on the AP's Ethernet ports that are not its
+// uplink (0378), as aeolus.wired remembers them, by steady time.
+let wired_seen = {};
+
+// wired_look looks at what the bridges have learned on those ports, and
+// says which hosts are on which as one line, which is news where it
+// changes. The kernel is asked only where there is a port with a link to
+// ask of: most APs have one port, their uplink. An AP without ucode's rtnl
+// does not look, and reports none.
+function wired_look() {
+	if (!rtnl)
+		return '';
+	let lay = port_layout(), ups = uplinks.ports(cursor());
+	let devs = {};
+	for (let p in lay.members)
+		if (index(ups, p) < 0 && match(p, /^[A-Za-z0-9._-]+$/) && wired.port(p, fs.readfile(`/sys/class/net/${p}/uevent`)) &&
+			read(`/sys/class/net/${p}/carrier`) == '1')
+			devs[p] = p;
+	for (let name, under in lay.vlans)
+		if (devs[under] != null)
+			devs[name] = under;
+	let entries = null;
+	if (length(devs)) {
+		try {
+			entries = rtnl.request(rtnl.const.RTM_GETNEIGH, rtnl.const.NLM_F_DUMP, { family: AF_BRIDGE });
+		} catch (e) {
+		}
+	}
+	wired_seen = wired.take(wired_seen, entries, devs, int(mono()));
+	return wired.key(wired_seen);
+}
+
 // ports_state lists the Ethernet ports of the bridge the uplink is in
 // (0053), in the bridge's order: each port's state (port_state), which is
 // the uplink, for a bond its members (0093), and where the bridge runs
@@ -1298,32 +1669,11 @@ const STP_STATES = ['disabled', 'listening', 'learning', 'forwarding', 'blocking
 // holds the Wi-Fi interfaces too. A tunnel port has left that bridge for its
 // tunnels' (0058), on its own or by an 802.1Q device Aeolus made of it, and
 // follows the others, by name. The VLAN end of a network's veth pair (0061)
-// is in that bridge too, and is not a port.
+// is in that bridge too, and is not a port; nor is a tunnel carried into it
+// (0335).
 function ports_state() {
-	let uplink = settings().uplink;
-	let members = [];
-	let br = null;
-	let bridges = [];
-	let vlans = {};   // an 802.1Q device Aeolus made -> the port under it
-	cursor().foreach('network', 'device', d => {
-		let ports = type(d.ports) == 'array' ? d.ports : d.ports ? [d.ports] : [];
-		if (d.type == 'bridge' && index(ports, uplink) >= 0) {
-			members = filter(ports, e => !match(e, VLAN_END));
-			br = d.name;
-		}
-		else if (d.type == 'bridge' && match(d['.name'], /^aeolus_[0-9]+_br$/))
-			push(bridges, ports);
-		else if (d.type == '8021q' && match(d['.name'], /^aeolus_port_/) && d.name && d.ifname)
-			vlans[d.name] = d.ifname;
-	});
-	let tunnel_ports = [];
-	for (let ports in bridges)
-		for (let e in ports) {
-			let p = vlans[e] ?? (match(e, /^aeolus_/) ? null : e);
-			if (p != null && index(members, p) < 0 && index(tunnel_ports, p) < 0)
-				push(tunnel_ports, p);
-		}
-	members = [...members, ...sort(tunnel_ports)];
+	let lay = port_layout();
+	let members = lay.members, br = lay.br;
 	let devs = bus.call('network.device', 'status') ?? {};
 	let stp = br && match(br, /^[A-Za-z0-9._-]+$/) && (read(`/sys/class/net/${br}/bridge/stp_state`) ?? '0') != '0';
 	let ups = uplinks.ports(cursor());
@@ -1332,11 +1682,20 @@ function ports_state() {
 	for (let port, n in probes()?.uplink?.ports ?? {})
 		if (type(n) == 'object')
 			on[port] = { system: n.system, port: n.port };
+	// Sign-in on a port (0383), as aeolus-wired last said it, while that
+	// is fresh: its way, whether hostapd runs on it, and who signed in.
+	let pa = read_json(PORTAUTH), signs = {};
+	if (type(pa?.at) == 'int' && time() - pa.at <= 60)
+		for (let e in (type(pa.ports) == 'array' ? pa.ports : []))
+			if (type(e?.port) == 'string')
+				signs[e.port] = { way: e.way, running: !!e.running, signed_in: !!e.signed_in, mac: e.mac, ago: e.ago, why: e.why };
 	let out = [];
 	for (let p in members) {
 		let o = port_state(devs[p] ?? {});
 		o.name = p;
 		o.uplink = index(ups, p) >= 0;
+		if (signs[p])
+			o.sign_in = signs[p];
 		if (path && p == path)
 			o.path = true;
 		o.neighbor = on[p];
@@ -1344,6 +1703,17 @@ function ports_state() {
 		let s = stp ? read(`/sys/class/net/${br}/brif/${p}/state`) : null;
 		if (s != null && match(s, /^[0-4]$/))
 			o.stp = STP_STATES[int(s)];
+		push(out, o);
+	}
+	// Its spare ports (0382), after those in use: on nothing, so down, and
+	// with no link to tell of.
+	for (let p in spare_ports()) {
+		if (index(members, p) >= 0)
+			continue;
+		let o = port_state(devs[p] ?? {});
+		o.name = p;
+		o.uplink = false;
+		o.spare = true;
 		push(out, o);
 	}
 	return slice(out, 0, 32);
@@ -1539,7 +1909,9 @@ function uplink_port() {
 	let up = uplinks.path_out(uplinks.ports(cursor()));
 	if (!up || read(`/sys/class/net/${up}/address`) == null)
 		return null;
-	let num = (k) => int(read(`/sys/class/net/${up}/${k}`) ?? '0');
+	// A count the kernel gives that is none (uplinks.count) is left out: as
+	// a number it would have the manager refuse the whole report.
+	let num = (k) => uplinks.count(read(`/sys/class/net/${up}/${k}`) ?? '0');
 	let vlans = {};
 	cursor().foreach('network', 'bridge-vlan', v => {
 		for (let e in (type(v.ports) == 'array' ? v.ports : v.ports ? [v.ports] : []))
@@ -1703,11 +2075,7 @@ function time_state() {
 // not running, and clients there join as on a network that is not steered.
 function steer_state() {
 	let wanted = cursor().get('aeolus', 'aeolus_steer') == 'steer';
-	let r = null;
-	try {
-		r = json(read(STEER) ?? 'null');
-	} catch (e) {
-	}
+	let r = read_json(STEER);
 	let recent = type(r?.at) == 'int' && time() - r.at <= STEER_STALE && type(r.networks) == 'array';
 	if (!recent)
 		return wanted ? { running: false } : null;
@@ -1716,7 +2084,36 @@ function steer_state() {
 	return {
 		running: true, since: r.since ?? 0, networks: slice(r.networks, 0, 32),
 		events: slice(type(r.events) == 'array' ? r.events : [], -50), known: r.known ?? 0,
+		// What it does to each client now (0355).
+		clients: type(r.clients) == 'array' ? slice(r.clients, 0, 64) : null,
 	};
+}
+
+// unserved_state is what aeolus-journey heard of clients asking for one of
+// this AP's networks by name, that are on none of them (0410): each with
+// its network, band, channel, signal, best signal, how many probes, and
+// when its asking began and was last heard, in ms. Null where the daemon
+// has not written lately (it reads hostapd's rings, which need udebug), or
+// heard none.
+function unserved_state() {
+	let r = read_json(UNSERVED);
+	if (type(r?.at) != 'int' || time() - r.at > UNSERVED_STALE || type(r.clients) != 'array')
+		return null;
+	let list = filter(r.clients, c => type(c) == 'object' && type(c.mac) == 'string' && type(c.first) == 'int' && type(c.last) == 'int');
+	return length(list) ? slice(list, 0, 32) : null;
+}
+
+// heard_state is every client aeolus-journey heard asking that is on none
+// of this AP's networks (0413): each as unserved_state has it, with the
+// network of this AP's it named ('' for none), the other names it asked for,
+// and whether it asked for any network. Null where the daemon has not
+// written lately, or heard none.
+function heard_state() {
+	let r = read_json(UNSERVED);
+	if (type(r?.at) != 'int' || time() - r.at > UNSERVED_STALE || type(r.heard) != 'array')
+		return null;
+	let list = filter(r.heard, c => type(c) == 'object' && type(c.mac) == 'string' && type(c.first) == 'int' && type(c.last) == 'int' && type(c.ssids) == 'array');
+	return length(list) ? slice(list, 0, 64) : null;
 }
 
 // ble_state is how the lending of the AP's Bluetooth radio to Home
@@ -1733,11 +2130,7 @@ function ble_state() {
 		return null;
 	if (!fs.access('/sys/class/bluetooth/hci0'))
 		return { radio: false };
-	let r = null;
-	try {
-		r = json(read(BLE) ?? 'null');
-	} catch (e) {
-	}
+	let r = read_json(BLE);
 	if (type(r?.at) != 'int' || time() - r.at > BLE_STALE || r.radio !== true)
 		return { radio: true, running: false, tools: !!(fs.access('/usr/bin/hcitool') && fs.access('/usr/bin/hcidump')) };
 	return {
@@ -1775,11 +2168,7 @@ function ble_devices_state() {
 // rrm_state reads what radio resource management found (0073), while it is
 // on and its results are recent.
 function rrm_state() {
-	let r = null;
-	try {
-		r = json(read(RRM) ?? 'null');
-	} catch (e) {
-	}
+	let r = read_json(RRM);
 	if (r?.on != true || type(r.at) != 'int' || time() - r.at > PROBES_STALE)
 		return null;
 	let out = {
@@ -1954,6 +2343,67 @@ function ft_fetch(r, token) {
 const TRUST_MINE = '/etc/aeolus/airscan-trust.json';
 let trust_doc = null, trust_seen = null, trust_done = null;
 
+// certs_said is the manager's last word on its certificates that could
+// not be gone by, said in the log once.
+let certs_said = null;
+
+// certs_sync holds the manager's certificates as its poll's answer names
+// them (0375): the one it serves, the next one where it has made it, the
+// one before while that lasts. One the AP lacks is fetched over this line,
+// which a certificate it holds keeps, and taken only where it is the one
+// named; the file the AP's TLS trusts is then written whole. Nothing is
+// touched where the word is not read, or names as served a certificate the
+// AP does not hold.
+function certs_sync(r, token) {
+	let raw = header(r, 'Aeolus-Certs');
+	if (raw == null)
+		return;
+	let word = certs.said(raw);
+	let text = fs.readfile(CERT) ?? '';
+	let h = certs.held(text);
+	if (!word || !h.pems[word.cur]) {
+		if (certs_said != raw) {
+			certs_said = raw;
+			note('certificates: the manager\'s word is not gone by (%s): what the AP holds is kept',
+				word ? 'it serves one this AP does not hold' : 'it is not read');
+		}
+		return;
+	}
+	for (let s in certs.lacking(h.pems, word)) {
+		let g = http('GET', '/v1/ap/cert/' + s, null, token);
+		if (g.status != 200 || certs.sum(g.body) != s) {
+			if (certs_said != raw) {
+				certs_said = raw;
+				fail('certificates: one the manager names was not fetched (%s)', g.status == 200 ? 'it is another' : describe(g));
+			}
+			continue;
+		}
+		h.pems[s] = certs.blocks(g.body)[0];
+		log('certificates: the manager\'s %s certificate is held now (%s)', s == word.next ? 'next' : 'earlier', substr(s, 0, 16));
+	}
+	let out = certs.bundle(h.pems, word);
+	// The same certificates in the same order: the file is left as it is,
+	// whatever its line ends.
+	if (out == null || join(',', certs.held(out).sums) == join(',', h.sums))
+		return;
+	// This file is what the AP knows its manager by. It is written beside
+	// its place and read back, and takes its place only where what was read
+	// is what was to be written: a disk that is full leaves the old one.
+	let tmp = CERT + '.new';
+	if (fs.writefile(tmp, out) == null || fs.readfile(tmp) != out) {
+		fs.unlink(tmp);
+		fail('certificates: %s could not be written whole: what the AP holds is kept', CERT);
+		return;
+	}
+	fs.chmod(tmp, 0644);
+	if (!fs.rename(tmp, CERT)) {
+		fs.unlink(tmp);
+		fail('certificates: %s was not put in its place', CERT);
+		return;
+	}
+	log('certificates: this AP holds %d of the manager\'s now, the one it serves first', length(certs.held(out).sums));
+}
+
 // trust_fetch asks the manager what airscan is to trust where the version
 // its poll's answer names is not the one the AP has (0304).
 function trust_fetch(r, token) {
@@ -2016,6 +2466,8 @@ function trust_write() {
 const LIVE_LOAD = '/var/run/aeolus/load.json';
 let live_empty = null, live_again = null;
 
+// live_watch starts aeolus-live again where it runs and no longer says
+// what it sees (livewatch.judge), and says why.
 function live_watch() {
 	let st = fs.stat(LIVE_LOAD), load = null;
 	if (st) {
@@ -2047,15 +2499,6 @@ function live_watch() {
 // old agent's rollback script; the new agent confirms itself once it has run
 // a while, reached the manager, and procd runs every instance.
 
-function agent_json(path) {
-	try {
-		return json(read(path) ?? 'null');
-	}
-	catch (e) {
-		return null;
-	}
-}
-
 // agent_trial is the update on trial, if any: { hash, version }.
 function agent_trial() {
 	let t = read(AGENT_TRIAL) ?? '';
@@ -2081,7 +2524,7 @@ function agent_confirmed(version, hash) {
 
 // agent_backoff says whether a bundle failed or was rolled back lately.
 function agent_backoff(hash) {
-	let r = agent_json(AGENT_RESULT);
+	let r = read_json(AGENT_RESULT);
 	return r?.hash == hash && time() - (r.at ?? 0) < RETRY_AFTER;
 }
 
@@ -2102,6 +2545,7 @@ function agent_path_ok(p) {
 		match(p, /^\/(usr\/sbin|usr\/libexec|usr\/share\/ucode\/aeolus|etc\/init\.d|etc\/hotplug\.d\/[a-z0-9-]+|lib\/upgrade\/keep\.d)\/[A-Za-z0-9._-]+$/) != null;
 }
 
+// parent is the directory a path is in.
 function parent(p) {
 	return substr(p, 0, rindex(p, '/'));
 }
@@ -2213,7 +2657,7 @@ function agent_update(wanted, token) {
 // last confirmed, and an update under way, or the last that failed or was
 // rolled back.
 function agent_report() {
-	let have = agent_json(AGENT_JSON), t = agent_trial(), res = agent_json(AGENT_RESULT);
+	let have = read_json(AGENT_JSON), t = agent_trial(), res = read_json(AGENT_RESULT);
 	let out = { version: have?.version ?? '', hash: have?.hash ?? '' };
 	if (t)
 		out.update = { version: t.version, hash: t.hash, state: 'updating', ago: 0 };
@@ -2228,6 +2672,8 @@ function agent_report() {
 // What the processor had done when health_state last looked, for how busy
 // it has been since; and each process, by pid, for which used it most.
 let cpu_was = null, proc_was = {};
+// And each core, for which was busiest (0405).
+let cores_was = null;
 
 // TOP is how many processes health_state names: those holding the most
 // memory, and those that used the processor most since the last report.
@@ -2254,14 +2700,17 @@ function processes() {
 
 // health_state is how the AP itself is doing (0119): how busy its processor
 // was since the last report, in percent of all its cores, and how many it
-// has; its load; its memory, and the space left where its config is kept,
+// has; the busiest of them over the same time, with how much of it went on
+// handling packets (0405), which the figure of them all hides where one is
+// pinned; its load; its memory, and the space left where its config is kept,
 // in kB; the hottest of its temperature sensors; how many processes it
 // runs; and its connection table. The first report of a run has no figure
 // for the processor: there is nothing yet to measure from.
 function health_state() {
 	let h = {};
 	let cores = 0, total = 0, idle = 0;
-	for (let line in split(fs.readfile('/proc/stat') ?? '', '\n')) {
+	let stat = fs.readfile('/proc/stat') ?? '';
+	for (let line in split(stat, '\n')) {
 		let f = split(trim(line), /[ \t]+/);
 		if (f[0] == 'cpu') {
 			for (let i = 1; i < length(f) && i <= 8; i++)
@@ -2278,6 +2727,10 @@ function health_state() {
 			h.cpu = max(0, min(100, int(100 - 100.0 * (idle - cpu_was.idle) / span + 0.5)));
 		cpu_was = { total: total, idle: idle };
 	}
+	let per = corestat.read(stat), top = corestat.busiest(cores_was, per);
+	if (top)
+		h.core_max = top;
+	cores_was = per;
 	// The processes holding the most memory, and those that used the
 	// processor most since the last report, in percent of all its cores,
 	// as cpu is (0119): what grows, or spins.
@@ -2343,6 +2796,10 @@ function health_state() {
 // test says so for as long as it has it stopped, not while it only waits.
 const SCAN_STATES = { idle: 'idle', clients: 'clients', bss: 'bss', spectral: 'spectral', lent: 'lent', healing: 'healing' };
 
+// scan_radio_state is what airscan says of the scan radio, for the report:
+// null where the AP has none; lent or missing where airscan does not
+// answer; else what it is doing, how many networks its last look heard and
+// how long ago, and how often its driver was bound again.
 function scan_radio_state() {
 	let has = false;
 	cursor().foreach('wireless', 'wifi-device', s => {
@@ -2417,11 +2874,7 @@ function airscan_state() {
 		let watched = {};
 		for (let w in watching)
 			watched[w] = true;
-		let c = null;
-		try {
-			c = json(read(AIRSCAN_CLIENTS) ?? 'null');
-		} catch (e) {
-		}
+		let c = read_json(AIRSCAN_CLIENTS);
 		let now = time(), clients = [];
 		for (let x in (type(c?.list) == 'array' ? c.list : [])) {
 			let mac = lc(x?.mac ?? ''), id = lc(x?.bssid ?? '');
@@ -2451,6 +2904,9 @@ let short_since = {};
 // agent starts again.
 let beacons_last = {}, beacons_unread = {};
 
+// beacon_counts reads what an ath11k radio's firmware counts of its
+// beacons, or null where it has no such count; one that cannot be read is
+// not asked again.
 function beacon_counts(phy) {
 	if (!match(phy ?? '', /^phy[0-9]+$/) || beacons_unread[phy])
 		return null;
@@ -2621,6 +3077,35 @@ function state_report(running) {
 		ports: ports_state(),
 		vxlan: vxlan_state(),
 	};
+	// Whether it can hold a port for sign-in (0383), where that is known.
+	let pa_can = has_port_auth();
+	if (pa_can != null)
+		report.port_auth = pa_can;
+	// The image it runs (0361).
+	let image = firmware_state(b);
+	if (image)
+		report.firmware = image;
+	// What holds the clients of the networks that reach the internet alone
+	// (0370).
+	let held = reach_state();
+	if (held)
+		report.reach = held;
+	// What holds its networks' limits and classes (0373).
+	let shaped = traffic_state();
+	if (shaped)
+		report.traffic = shaped;
+	// Its networks' portals (0371).
+	let gate = portal_state();
+	if (gate)
+		report.portal = gate;
+	// The manager's certificates it holds (0375).
+	let mine = certs.held(fs.readfile(CERT) ?? '').sums;
+	if (length(mine))
+		report.manager_certs = slice(mine, 0, 4);
+	// The hosts on its ports that are not its uplink (0378), as last looked
+	// at: none is said too, so that those that left are known to have.
+	if (rtnl)
+		report.wired = slice(wired.hosts(wired_seen, int(mono())), 0, 256);
 	// Only where there are networks with a fallback (0061).
 	let tr = transports_state(), vp = vlan_probes();
 	if (tr)
@@ -2715,10 +3200,28 @@ function state_report(running) {
 	let sr = steer_state();
 	if (sr)
 		report.steer = sr;
+	// The clients heard asking for a network here that are on none (0410).
+	let un = unserved_state();
+	if (un)
+		report.unserved = un;
+	// And every client heard asking that is on none of them (0413).
+	let hd = heard_state();
+	if (hd)
+		report.heard = hd;
 	// Its Bluetooth radio, where it is lent to Home Assistant (0156).
 	let bt = ble_state();
 	if (bt)
 		report.ble = bt;
+	// Its Thread and Zigbee radio (0379), where its firmware says how one
+	// is: the fields the manager knows, and no others.
+	let iot = iotradio.state(bus.call('iot-radio', 'status'));
+	if (iot)
+		report.iot_radio = iot;
+	// And the Thread network its border router is in, device by device
+	// (0389), where the firmware says that too.
+	let mesh = iot?.thread?.enabled ? iotradio.mesh(bus.call('iot-radio', 'thread')) : null;
+	if (mesh)
+		report.iot_thread = mesh;
 	// What it hears there, device by device (0157).
 	let heard = ble_devices_state();
 	if (heard)
@@ -2741,6 +3244,8 @@ function state_report(running) {
 	return report;
 }
 
+// report_state sends the manager the AP's state report, and takes up what
+// its answer asks, as whose clients the scan radio is to list next (0160).
 function report_state(running, token) {
 	let res = http('POST', '/v1/ap/state', state_report(running), token);
 	if (res.status != 200) {
@@ -2760,12 +3265,7 @@ function report_state(running, token) {
 // older manager, is passed over here too, as keeping them helps no one.
 // It says whether the manager has them all now.
 function send_connections(token) {
-	let c = null, sent = null;
-	try {
-		c = json(read(CONNECTIONS) ?? 'null');
-		sent = json(read(CONNECTIONS + '.sent') ?? 'null');
-	} catch (e) {
-	}
+	let c = read_json(CONNECTIONS), sent = read_json(CONNECTIONS + '.sent');
 	if (type(c?.list) != 'array' || type(c.boot) != 'int')
 		return true;
 	let from = sent?.boot == c.boot && type(sent.seq) == 'int' ? sent.seq : 0;
@@ -2812,17 +3312,15 @@ function captures_waiting() {
 	});
 }
 
+// send_captures sends the manager the captures kept, two at a time, and
+// counts how often each was tried while its file is there.
 function send_captures(token, files) {
 	// What is tried is counted only of the files still there.
 	for (let n in keys(capture_tries))
 		if (index(files, n) < 0)
 			delete capture_tries[n];
 	for (let n in slice(files, 0, 2)) {
-		let c = null;
-		try {
-			c = json(read(`${CAPTURES}/${n}`) ?? 'null');
-		} catch (e) {
-		}
+		let c = read_json(`${CAPTURES}/${n}`);
 		if (type(c) == 'object') {
 			// Less than the manager gives a request to arrive in.
 			let res = http('POST', '/v1/ap/captures', c, token, null, 25000);
@@ -2918,6 +3416,10 @@ function loads_uclient() {
 	return system(`ucode -e 'exit(require("uclient")?.new ? 0 : 1)' >/dev/null 2>&1`) == 0;
 }
 
+// stranded is the agent without ucode's uclient module, which it cannot
+// reach its manager without: it says why, has the module put back where it
+// can, and looks again at longer waits. Once it loads, the agent starts
+// anew.
 function stranded(restore) {
 	let then = restore ? 'it is installed again through the manager' : 'the agent installs it';
 	if (fs.access('/usr/lib/ucode/uclient.so'))
@@ -2977,6 +3479,362 @@ function keys_main() {
 			sleep(30000);
 		}
 	}
+}
+
+// ask makes one request to the manager and returns at once: done is called
+// with what came of it, as http returns it, from the loop. It is for the
+// agent's portal, which serves its clients while the manager holds its
+// answer. What it returns ends the request early, with no word to done.
+function ask(method, path, body, token, timeout, done) {
+	let base = settings().url, res = { status: 0, body: '' }, uc = null, over = false;
+	let end = (said) => {
+		if (over)
+			return;
+		over = true;
+		// Not from inside the request's own callback: a moment on.
+		uloop.timer(1, () => {
+			if (uc) {
+				uc.disconnect();
+				uc.free();
+			}
+			if (said && length(res.body)) {
+				try {
+					res.json = json(res.body);
+				}
+				catch (e) {}
+			}
+			if (said)
+				done(res);
+		});
+	};
+	let give_up = (why) => {
+		res.error = why;
+		end(true);
+		return { cancel: () => null };
+	};
+	if (!base || !uclient)
+		return give_up(base ? 'ucode-mod-uclient is not installed' : 'no manager URL (aeolus.agent.url)');
+	uc = uclient.new(base + path, null, {
+		header_done: function() {
+			res.status = uc.status().status;
+			res.headers = uc.get_headers() ?? {};
+		},
+		data_read: function() {
+			let chunk;
+			while (length(chunk = uc.read() ?? ''))
+				res.body += chunk;
+		},
+		data_eof: function() {
+			end(true);
+		},
+		error: function(cb, code) {
+			res.error = 'connection error ' + code;
+			end(true);
+		},
+	});
+	if (!uc)
+		return give_up('bad manager URL');
+	if (!uc.ssl_init({ ca_files: [CERT], verify: true }))
+		return give_up('cannot set up TLS');
+	uc.set_timeout(timeout);
+	if (!uc.connect())
+		return give_up('cannot connect to ' + base);
+	let headers = { 'User-Agent': AGENT, 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' };
+	if (!uc.request(method, { headers: headers, post_data: sprintf('%J', body) }))
+		return give_up('cannot send the request');
+	return { cancel: () => end(false) };
+}
+
+// portal_main is the agent's portal (0371), a procd instance of its own. For
+// each network with a portal it listens at the AP's own end of the
+// network's veth pair, where the firewall sends what a client that is not
+// let on asks of any web server. It answers with the portal's page, and
+// lets a client that agrees on: its MAC goes in the network's set, which
+// the firewall reads, until its time. What it lets on it tells the manager
+// at once, which tells the network's other APs, and holds its answer until
+// it has something to tell: so a client let on here is let on there within
+// seconds, and one a person ended at the manager is off here as soon.
+//
+// It stays idle on an AP with no portal. Unreached by the manager it serves
+// on: its own clients stay let on, and it tells what it let on when the
+// manager is back.
+function portal_main() {
+	uloop.init();
+	signal('SIGTERM', () => exit(0));
+	signal('SIGINT', () => exit(0));
+	let socket = null;
+	try {
+		socket = require('socket');
+	}
+	catch (e) {}
+	if (!socket?.create) {
+		note('portal: ucode-mod-socket is not installed: no portal is served');
+		while (true)
+			sleep(3600 * 1000);
+	}
+	let all = {};         // the portals, by network
+	let listening = {};   // network -> { s, h, at }: its socket, and the address it is bound at
+	let sessions = {};    // network -> who is let on
+	let vouchers = {};    // network -> its vouchers, as the manager sent them (0372)
+	let tries = {};       // a client's MAC -> when it tried codes that did not do
+	let version = null;   // of the manager's word
+	let in_hand = 0;      // requests being read
+	let talk = null, later = null, again = false, news = false;
+	signal('SIGHUP', () => { again = true; });
+
+	fs.mkdir('/var/run/aeolus');
+	let kept = read_json(PORTAL_RUN);
+	if (type(kept?.sessions) == 'object')
+		for (let id, list in kept.sessions)
+			sessions[id] = guests.live(list, time());
+	// The vouchers too: a code is good with the manager away, as when the
+	// portal last heard from it.
+	if (type(kept?.vouchers) == 'object')
+		vouchers = kept.vouchers;
+
+	// fill makes a network's set what the portal holds.
+	let fill = (x) => {
+		let p = fs.popen('nft -f - >/dev/null 2>&1', 'w');
+		if (!p)
+			return;
+		p.write(guests.set_text(PORTAL_TABLE, x.tag, sessions[x.network] ?? [], time(), PORTAL_MARK));
+		p.close();
+	};
+	let save = () => {
+		let count = 0;
+		for (let id in sessions)
+			count += length(sessions[id]);
+		store(PORTAL_RUN, sprintf('%J\n', { at: time(), serving: length(listening), count: count, version: version, sessions: sessions, vouchers: vouchers }), 0600);
+	};
+	// who is the MAC of the client at an address of a network, as the
+	// firewall kept it when it sent the client's request here.
+	let who = (x, address) => {
+		if (!match(address ?? '', /^[0-9]{1,3}(\.[0-9]{1,3}){3}$/))
+			return null;
+		let out = run(sprintf('nft get element bridge %s back_%s { %s } 2>/dev/null', PORTAL_TABLE, x.tag, address)) ?? '';
+		return match(out, /: ([0-9a-f]{2}(:[0-9a-f]{2}){5})/)?.[1];
+	};
+
+	let exchange, unheard = null;
+	let on_answer = (r) => {
+		talk = null;
+		let now = time();
+		// The manager away, or refusing: said once, and once more when it
+		// is back.
+		let why = r.status == 200 || r.status == 304 ? null : describe(r);
+		if (why != unheard) {
+			if (why)
+				note('portal: the manager was not told who is let on, and did not say (%s): asked again each half minute', why);
+			else
+				log('portal: the manager answers again');
+			unheard = why;
+		}
+		if (r.status == 200 && type(r.json?.sessions) == 'object') {
+			// What the manager does not take of what this AP let on, as a
+			// voucher another AP's clients used up first (0372): off again.
+			let no = {};
+			for (let x in (type(r.json.refused) == 'array' ? r.json.refused : []))
+				no[`${x?.network} ${x?.mac}`] = true;
+			for (let id, x in all) {
+				let before = sprintf('%J', sessions[id] ?? []);
+				let mine = filter(sessions[id] ?? [], y => !no[`${id} ${y.mac}`]);
+				sessions[id] = guests.take(mine, r.json.sessions[id] ?? [], now);
+				if (sprintf('%J', sessions[id]) != before)
+					fill(x);
+			}
+			vouchers = type(r.json.vouchers) == 'object' ? r.json.vouchers : {};
+			version = type(r.json.version) == 'string' ? r.json.version : null;
+			save();
+		}
+		// Held to its end with nothing new, or answered: asked again a
+		// second on. Anything else waits, the manager away or refusing.
+		let wait = r.status == 200 || r.status == 304 ? 1000 : 30 * 1000;
+		later = uloop.timer(wait, exchange);
+	};
+	exchange = () => {
+		later = null;
+		if (talk || !length(all))
+			return;
+		let token = read(TOKEN);
+		if (!token) {
+			later = uloop.timer(30 * 1000, exchange);
+			return;
+		}
+		let said = [], now = time();
+		for (let id in all)
+			for (let x in guests.untold(sessions[id] ?? [], now))
+				push(said, { network: id, mac: x.mac, until: x.until, at: x.at ?? now, voucher: x.voucher ?? '' });
+		news = false;
+		let wait = length(said) ? 0 : PORTAL_WAIT;
+		talk = ask('POST', `/v1/ap/portal?wait=${wait}`, { have: version, networks: sort(keys(all)), said: said },
+			token, (wait + 15) * 1000, on_answer);
+	};
+	// tell has the manager told now: what it holds for the portal is let
+	// go, and asked again with the news.
+	let tell = () => {
+		news = true;
+		if (talk) {
+			talk.cancel();
+			talk = null;
+		}
+		if (later)
+			later.cancel();
+		later = uloop.timer(1, exchange);
+	};
+
+	// let_on lets a client on: for the network's session, or, by a
+	// voucher (0372), until the voucher's time ends, which began at its
+	// first use. That use is kept with the voucher here, for the next
+	// client of it, until the manager says the same.
+	let let_on = (x, mac, by) => {
+		let now = time(), until = by?.until ?? now + 60 * (+x.session || 1440);
+		let list = filter(sessions[x.network] ?? [], y => y.mac != mac);
+		push(list, { mac: mac, until: until, at: now, here: true, told: false, voucher: by?.voucher });
+		sessions[x.network] = guests.live(list, now);
+		for (let v in (by?.voucher ? vouchers[x.network] ?? [] : []))
+			if (v.id == by.voucher) {
+				if (!v.started)
+					v.started = now;
+				if (index(v.used ?? [], mac) < 0)
+					v.used = [...(v.used ?? []), mac];
+			}
+		fill(x);
+		save();
+		log('portal: %s let on to %s for %s%s', mac, x.network, guests.span(until - now), by?.voucher ? ', by voucher ' + by.voucher : '');
+		tell();
+	};
+
+	// One request: read as far as it comes, within its time; answered; and
+	// its connection closed.
+	let serve = (x, c) => {
+		let buf = '', h = null, t = null, over = false;
+		let end = (reply) => {
+			if (over)
+				return;
+			over = true;
+			in_hand--;
+			if (reply)
+				c.send(reply);
+			h?.delete();
+			t?.cancel();
+			c.close();
+		};
+		in_hand++;
+		t = uloop.timer(guests.WAIT * 1000, () => end(null));
+		h = uloop.handle(c, () => {
+			// Whatever a request does to the portal, the portal goes on:
+			// those it serves are let on to nothing yet, and what one of
+			// them sends is not to end it for the rest.
+			try {
+				let d = c.recv(4096);
+				if (d == null || !length(d))
+					return end(null);
+				buf += d;
+				let req = guests.request(buf);
+				if (req === null)
+					return;
+				let now = time(), mac = who(x, c.peername()?.address);
+				let on = mac ? filter(sessions[x.network] ?? [], y => y.mac == mac)[0] : null;
+				let a = guests.answer(x, req, {
+					mac: mac, left: on ? on.until - now : 0, now: now,
+					vouchers: vouchers[x.network], here: sessions[x.network],
+					throttled: mac != null && length(guests.tried(tries[mac], now)) >= guests.TRIES,
+				});
+				if (a.wrong && mac)
+					tries[mac] = guests.tried(tries[mac], now, true);
+				if (a.accept)
+					let_on(x, mac, a);
+				end(a.reply);
+			}
+			catch (e) {
+				note('portal: a request to %s could not be answered: %s', x.network, e);
+				end(null);
+			}
+		}, uloop.ULOOP_READ);
+	};
+
+	// listen opens a portal's socket, where it is not open at the address
+	// the portal has now; its end of the veth pair may not be up yet, and
+	// is tried again at the next look.
+	let listen = (x) => {
+		let at = `${x.address}:${x.port}`;
+		if (listening[x.network]?.at == at)
+			return;
+		if (listening[x.network]) {
+			listening[x.network].h.delete();
+			listening[x.network].s.close();
+			delete listening[x.network];
+		}
+		// The AP's own end speaks IPv4 to the portal's clients and nothing else.
+		fs.writefile(`/proc/sys/net/ipv6/conf/${x.own}/disable_ipv6`, '1');
+		let s = socket.create(socket.AF_INET, socket.SOCK_STREAM | socket.SOCK_NONBLOCK);
+		if (!s)
+			return;
+		s.setopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1);
+		if (!s.bind({ family: socket.AF_INET, address: x.address, port: +x.port }) || !s.listen(32)) {
+			s.close();
+			return;
+		}
+		// Each request is served by the portal as its config has it then,
+		// not as when its socket was opened: a portal turned from agreeing
+		// to vouchers went on letting on whoever agreed, which the manager
+		// then refused, one by one (the test APs, 2026-11-14).
+		let id = x.network;
+		let h = uloop.handle(s, () => {
+			for (let i = 0; i < 8; i++) {
+				let c = s.accept(null, socket.SOCK_NONBLOCK);
+				if (!c)
+					return;
+				if (!all[id] || in_hand >= guests.AT_ONCE)
+					c.close();
+				else
+					serve(all[id], c);
+			}
+		}, uloop.ULOOP_READ);
+		listening[x.network] = { s: s, h: h, at: at };
+		log('portal: serving %s at %s', x.network, at);
+		fill(x);
+	};
+
+	// look is the portal's look at itself, every few seconds: its config,
+	// read anew; a socket for each portal; sessions that ended; and a set
+	// that was emptied, filled again.
+	let look;
+	look = () => {
+		let now = time(), next = {};
+		for (let x in portals_of(cursor().get_all('aeolus')))
+			next[x.network] = x;
+		for (let id in keys(listening))
+			if (!next[id]) {
+				listening[id].h.delete();
+				listening[id].s.close();
+				delete listening[id];
+			}
+		let fresh = length(filter(keys(next), id => !all[id])) > 0;
+		all = next;
+		for (let id, x in all) {
+			listen(x);
+			let had = length(sessions[id] ?? []);
+			sessions[id] = guests.live(sessions[id] ?? [], now);
+			let set = again ? '' : run(sprintf('nft list set bridge %s ok_%s 2>/dev/null', PORTAL_TABLE, x.tag)) ?? '';
+			if (index(set, PORTAL_MARK) < 0 || length(sessions[id]) != had)
+				fill(x);
+		}
+		for (let id in keys(sessions))
+			if (!all[id])
+				delete sessions[id];
+		// Tries of codes are forgotten once they are old.
+		for (let mac in keys(tries))
+			if (!length(tries[mac] = guests.tried(tries[mac], now)))
+				delete tries[mac];
+		again = false;
+		save();
+		if (length(all) && (fresh || news || (!talk && !later)))
+			tell();
+		uloop.timer(PORTAL_TICK * 1000, look);
+	};
+	look();
+	uloop.run();
 }
 
 // packages points the AP's package feeds at the manager, and after a
@@ -3183,14 +4041,13 @@ function trace_set(r) {
 
 // test_running is the client test under way: { id, at, pid }, or null.
 function test_running() {
-	let r = null;
-	try {
-		r = json(read(CT_DIR + '/running') ?? 'null');
-	} catch (e) {
-	}
+	let r = read_json(CT_DIR + '/running');
 	return type(r?.id) == 'int' && type(r.at) == 'int' ? r : null;
 }
 
+// client_test starts the client test the manager asked for, where the
+// agent has the tool for it, was told what to test, and no test runs here
+// already.
 function client_test(a) {
 	if (!fs.access(CT_TOOL))
 		return { ok: false, result: 'this agent has no client test' };
@@ -3218,11 +4075,7 @@ function tests_done(token) {
 	let r = test_running();
 	if (!r)
 		return;
-	let res = null;
-	try {
-		res = json(read(CT_DIR + '/result.json') ?? 'null');
-	} catch (e) {
-	}
+	let res = read_json(CT_DIR + '/result.json');
 	let out = null;
 	if (type(res) == 'object')
 		out = { ok: res.outcome == 'passed', result: type(res.summary) == 'string' ? res.summary : '' + res.outcome, detail: res };
@@ -3281,11 +4134,7 @@ const CAP_AFTER = 240;                   // seconds one has to send what is left
 // { n, name, side, note, sent }; took, how long after the AP heard of it on
 // its line it was begun, in ms, where it heard so }, or null.
 function capture_running() {
-	let r = null;
-	try {
-		r = json(read(CAP_DIR + '/running') ?? 'null');
-	} catch (e) {
-	}
+	let r = read_json(CAP_DIR + '/running');
 	return type(r?.id) == 'int' && type(r.files) == 'array' ? r : null;
 }
 
@@ -3424,6 +4273,99 @@ function capture_pump(token) {
 	}
 }
 
+// A flash of the AP with an image the manager keeps (0361). aeolus-firmware
+// does it, apart from the agent: it fetches the image, checks it, and says
+// in FW_DIR/result whether the AP flashes. The agent tells the manager
+// that, and only then leaves the mark the flash waits for.
+const FW_TOOL = '/usr/libexec/aeolus-firmware';
+const FW_DIR = '/tmp/aeolus-firmware';
+const FW_LONGEST = 540;   // seconds the image is given to come and be checked, within the time an action waits
+
+// firmware_running is the flash under way: { id, at }, or null.
+function firmware_running() {
+	let r = read_json(FW_DIR + '/running');
+	return type(r?.id) == 'int' && type(r.at) == 'int' ? r : null;
+}
+
+// holds_still says whether the AP holds still now, in a test window (0344).
+function holds_still() {
+	let c = cursor();
+	return c.get('aeolus', 'aeolus_hold') == 'hold' && int(c.get('aeolus', 'aeolus_hold', 'until') ?? 0) > time();
+}
+
+// firmware_start begins a flash: the action, { id, params }, params the
+// image, by its SHA-256 and its size. Never while something else is under
+// way that a restart would cut short.
+function firmware_start(a) {
+	let p = a.params;
+	if (!fs.access(FW_TOOL))
+		return { ok: false, result: 'this agent cannot flash the AP' };
+	if (type(p) != 'object' || !match(p.sha256 ?? '', /^[0-9a-f]{64}$/) || type(p.size) != 'int' || p.size <= 0)
+		return { ok: false, result: 'nothing was said of which image to flash' };
+	// One whose word was passed on waits a moment more before it writes:
+	// its script still runs, and nothing of it is taken from under it.
+	let busy = read(FW_DIR + '/pid') ?? '';
+	if (firmware_running() || (match(busy, /^[0-9]+$/) != null && fs.access('/proc/' + busy)))
+		return { ok: false, result: 'a flash is under way here already' };
+	if (fs.access(PENDING))
+		return { ok: false, result: 'an apply is in progress; ask again once it is done' };
+	if (agent_trial())
+		return { ok: false, result: 'an update of the agent is on trial; ask again in a few minutes' };
+	if (test_running())
+		return { ok: false, result: 'a client test is running here; ask again once it is done' };
+	if (holds_still())
+		return { ok: false, result: 'the AP is in a test window and holds still until it ends' };
+	system(['rm', '-rf', FW_DIR]);
+	fs.mkdir(FW_DIR);
+	store(FW_DIR + '/running', sprintf('%J', { id: a.id, at: time() }), 0o600);
+	system(sprintf('setsid %s flash %s %d </dev/null >/dev/null 2>&1 &', FW_TOOL, p.sha256, p.size));
+	return { pending: true, result: 'fetching the image and checking it' };
+}
+
+// firmware_pump tells the manager what came of the flash under way, once
+// aeolus-firmware says: that the AP flashes, after which it leaves the
+// mark the flash waits for; or why it does not. One whose script is gone
+// without a word, or takes too long, is said so.
+function firmware_pump(token) {
+	let r = firmware_running();
+	if (!r)
+		return;
+	let said = split(fs.readfile(FW_DIR + '/result') ?? '', '\n'), out = null;
+	if (said[0] in ['ok', 'failed'])
+		out = { ok: said[0] == 'ok', result: substr(said[1] ?? '', 0, 300) };
+	else {
+		let pid = read(FW_DIR + '/pid') ?? '';
+		let alive = match(pid, /^[0-9]+$/) != null && !!fs.access('/proc/' + pid);
+		// Not begun yet, or still about it.
+		if (time() - r.at < (alive ? FW_LONGEST : 20))
+			return;
+		if (alive)
+			system(['kill', pid]);
+		out = { ok: false, result: alive ? 'the image took too long to come and be checked' : 'the flash stopped before it began, and said nothing' };
+	}
+	let d = http('POST', `/v1/ap/actions/${r.id}`, out, token);
+	// Said, or no longer wanted: either way it is done with.
+	if (d.status != 200 && d.status != 404) {
+		fail('action firmware: %s', describe(d));
+		return;
+	}
+	log('action firmware: %s', out.result);
+	fs.unlink(FW_DIR + '/running');
+	if (out.ok && d.status == 200) {
+		store(FW_DIR + '/said', '1\n');
+		return;
+	}
+	// Not flashed, or no longer wanted, as one the manager gave up on
+	// while the image came: what waits to flash is stopped, and its
+	// image let go.
+	let pid = read(FW_DIR + '/pid') ?? '';
+	if (out.ok && match(pid, /^[0-9]+$/) != null && fs.access('/proc/' + pid)) {
+		system(['kill', pid]);
+		log('action firmware: no longer wanted by the manager; not flashed');
+	}
+	system(['rm', '-rf', FW_DIR]);
+}
+
 // do_actions fetches the actions that wait for this AP, does each, and says
 // what came of it (0104). It says whether one changed what the AP reports
 // of itself, so that its state is reported at once.
@@ -3434,7 +4376,7 @@ function do_actions(token) {
 		return false;
 	}
 	let report = false;
-	let kinds = { locate: locate, 'restart-wifi': restart_wifi, reboot: reboot_ap, disconnect: disconnect, 'client-test': client_test, 'remove-network': remove_network, 'import-network': tell_network, capture: capture_start };
+	let kinds = { locate: locate, 'restart-wifi': restart_wifi, reboot: reboot_ap, disconnect: disconnect, 'client-test': client_test, 'remove-network': remove_network, 'import-network': tell_network, capture: capture_start, firmware: firmware_start };
 	for (let a in r.json?.actions ?? []) {
 		let out = kinds[a.kind] ? kinds[a.kind](a) : { ok: false, result: 'this agent cannot ' + a.kind };
 		log('action %s%s: %s', a.kind, a.target ? ' ' + a.target : '', out.result);
@@ -3451,6 +4393,7 @@ function do_actions(token) {
 	return report;
 }
 
+// main runs the agent until it is asked to stop.
 function main() {
 	uloop.init();
 	// uloop's own handlers only act inside uloop.run(), and the agent spends
@@ -3462,8 +4405,18 @@ function main() {
 		return stranded(true);
 	recover(read(TOKEN));
 	// The clamp's file is not kept over a sysupgrade, so make it again.
-	if (write_clamp(cursor().get_all('network'), cursor().get_all('aeolus')))
+	// The portals' files are not either (0371).
+	let let_in = write_portal(cursor().get_all('aeolus'));
+	if (write_clamp(cursor().get_all('network'), cursor().get_all('aeolus')) || let_in)
 		system('/etc/init.d/firewall reload >/dev/null 2>&1');
+	// What each network's clients may reach (0370): its file made again
+	// where it is not as the config has it, and its table loaded where
+	// the firewall did not, as on an AP with none.
+	write_reach(cursor().get_all('wireless'));
+	reach_state();
+	write_traffic(cursor().get_all('wireless'));
+	traffic_state();
+	portal_state();
 	hold_radios();
 	let next_packages = null;   // once the manager answers a poll (0276)
 	let running = running_version();
@@ -3474,7 +4427,7 @@ function main() {
 	let assigned = false;
 	let held = null;
 	let last_state = 0;
-	let news = probe_news();
+	let news = probe_news() + ' wired:' + wired_look();
 	// The first poll after a start asks for the config whole, not only
 	// whether it changed, so an updated agent renders what it already runs
 	// with its own renderer, and applies what that adds.
@@ -3498,6 +4451,7 @@ function main() {
 			if (do_actions(token))
 				last_state = 0;
 			capture_pump(token);
+			firmware_pump(token);
 		}
 		// The management interface moved under the config (0210), as when
 		// the AP is managed on another VLAN by hand: what renders from it,
@@ -3582,6 +4536,9 @@ function main() {
 			trust_fetch(r, token);
 			trust_write();
 		}
+		// The manager's certificates, as it names them now (0375).
+		if (reached)
+			certs_sync(r, token);
 		// Actions a person asked of this AP, once each (0104).
 		if (reached && int(header(r, 'Aeolus-Actions') ?? '0') > 0 && do_actions(token))
 			last_state = 0;
@@ -3592,6 +4549,9 @@ function main() {
 		// What a capture has written since the last turn (0148).
 		if (reached)
 			capture_pump(token);
+		// What came of a flash asked of the AP (0361).
+		if (reached)
+			firmware_pump(token);
 		// What the AP is, where it has changed (0122).
 		if (reached)
 			facts_again(token);
@@ -3600,9 +4560,11 @@ function main() {
 		// with it the test, which runs in its cgroup (C360-AP, 2026-11-06:
 		// v0.281.0 came at 08:40:19, the test was finishing, and its result
 		// was lost). It waits for the test's result, CT_LONGEST at most.
+		// Nor while a flash is under way (0361), whose word the agent has
+		// still to pass on.
 		let wanted = header(r, 'Aeolus-Agent');
 		if (reached && !trial && match(wanted ?? '', /^[0-9a-f]{64}$/) &&
-		    wanted != agent_json(AGENT_JSON)?.hash && !agent_backoff(wanted) && !test_running()) {
+		    wanted != read_json(AGENT_JSON)?.hash && !agent_backoff(wanted) && !test_running() && !firmware_running()) {
 			if (agent_update(wanted, token)) {
 				// The restart stops this process.
 				while (true)
@@ -3612,7 +4574,8 @@ function main() {
 		}
 		// A tunnel that went down or came back, or a loop, is reported at
 		// once rather than with the next state report (0059).
-		let now_news = probe_news();
+		// A host plugged into one of its ports, or gone from one (0378), too.
+		let now_news = probe_news() + ' wired:' + wired_look();
 		if (now_news != news) {
 			news = now_news;
 			last_state = 0;
@@ -3632,7 +4595,9 @@ function main() {
 		want();
 		// On trial, often, to confirm in good time; and while a client
 		// test runs, to say what came of it soon after it is done.
-		let poll = trial ? 10 : capture_running() ? CAP_TURN : test_running() ? 5 : settings().poll;
+		// A flash under way (0361) is looked at as often as a test: what
+		// came of it is said before the AP goes down.
+		let poll = trial ? 10 : capture_running() ? CAP_TURN : test_running() || firmware_running() ? 5 : settings().poll;
 		woken = nap(poll * 1000 * (90 + math.rand() % 21) / 100);
 	}
 }
@@ -3644,6 +4609,7 @@ case 'facts':
 // state prints the state report and the facts the agent renders with, and
 // sends nothing: it runs the agent's own code where it can be seen.
 case 'state':
+	wired_look();
 	print(sprintf('%.J\n', { report: state_report(running_version()), render: render_facts({}, null) }));
 	break;
 case 'keys':
@@ -3654,6 +4620,9 @@ case 'ping': {
 	print(r.status == 200 ? sprintf('manager reachable: %s\n', r.body) : sprintf('cannot reach the manager: %s\n', describe(r)));
 	exit(r.status == 200 ? 0 : 1);
 }
+case 'portal':
+	portal_main();
+	break;
 default:
 	main();
 }

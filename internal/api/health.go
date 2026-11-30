@@ -4,12 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"sort"
-	"strconv"
 	"time"
 
-	"github.com/WiFiGUY512/aeolus/internal/access"
-	"github.com/WiFiGUY512/aeolus/internal/change"
 	"github.com/WiFiGUY512/aeolus/internal/conditions"
 	"github.com/WiFiGUY512/aeolus/internal/hierarchy"
 	"github.com/WiFiGUY512/aeolus/internal/radio"
@@ -23,8 +19,13 @@ import (
 // its config is kept, in kB; the hottest of its temperature sensors, in
 // °C; how many processes it runs; and its connection table.
 type apHealth struct {
-	CPU          *int      `json:"cpu,omitempty"`
-	Cores        int       `json:"cores,omitempty"`
+	CPU   *int `json:"cpu,omitempty"`
+	Cores int  `json:"cores,omitempty"`
+	// CoreMax is the busiest of its cores since its last report (0405):
+	// which, how busy in percent of itself, and how much of itself went on
+	// softirqs, where packets are handled. The figure of all its cores
+	// hides one that is pinned. An older agent leaves it out.
+	CoreMax      *coreUse  `json:"core_max,omitempty"`
 	Load         []float64 `json:"load,omitempty"`
 	MemTotal     int64     `json:"mem_total,omitempty"`
 	MemAvailable int64     `json:"mem_available,omitempty"`
@@ -39,6 +40,13 @@ type apHealth struct {
 	// cores (0119). An older agent leaves them out.
 	TopMem []procUse `json:"top_mem,omitempty"`
 	TopCPU []procUse `json:"top_cpu,omitempty"`
+}
+
+// coreUse is one core's use, as an AP says it (0405).
+type coreUse struct {
+	Core    int `json:"core"`
+	Busy    int `json:"busy"`
+	Softirq int `json:"softirq"`
 }
 
 // procUse is one process an AP names: what it holds, or what it used.
@@ -65,6 +73,7 @@ type scanRadioState struct {
 
 var scanStates = map[string]bool{"idle": true, "clients": true, "bss": true, "spectral": true, "lent": true, "healing": true, "waiting": true, "missing": true}
 
+// check holds what an AP says of its scan radio to what the agent writes.
 func (s *scanRadioState) check() error {
 	if s == nil {
 		return nil
@@ -106,6 +115,7 @@ type bleClient struct {
 	Subscribed bool   `json:"subscribed,omitempty"`
 }
 
+// check holds what an AP says of its Bluetooth radio to what the agent writes.
 func (b *bleState) check() error {
 	if b == nil {
 		return nil
@@ -121,12 +131,16 @@ func (b *bleState) check() error {
 	return nil
 }
 
+// check holds what an AP says of its own health to what the agent writes.
 func (h *apHealth) check() error {
 	if h == nil {
 		return nil
 	}
 	bad := badRequest("health: a processor busy 0 to 100 percent, up to 1024 cores, three loads, memory and storage in kB with no more free than there is, a temperature from -50 to 200, and counts not negative")
 	if (h.CPU != nil && (*h.CPU < 0 || *h.CPU > 100)) || h.Cores < 0 || h.Cores > 1024 || (len(h.Load) != 0 && len(h.Load) != 3) {
+		return bad
+	}
+	if c := h.CoreMax; c != nil && (c.Core < 0 || c.Core >= 1024 || c.Busy < 0 || c.Busy > 100 || c.Softirq < 0 || c.Softirq > 100) {
 		return bad
 	}
 	for _, l := range h.Load {
@@ -179,6 +193,8 @@ func (st *stateReport) point() conditions.HealthPoint {
 // counts as coming back: three reports missed.
 const silence = 3*stateEvery + time.Minute
 
+// span is a length of time in a word: seconds under two minutes, minutes
+// under two hours, hours under two days, then days.
 func span(d time.Duration) string {
 	switch {
 	case d < 2*time.Minute:
@@ -323,8 +339,15 @@ func changes(prev *conditions.State, now time.Time, cur *stateReport, name func(
 			out = append(out, at("agent", "agent updated from %s to %s", a, b))
 		}
 	}
-	if old.OpenWrt != cur.OpenWrt && old.OpenWrt != "" && cur.OpenWrt != "" {
-		out = append(out, at("firmware", "firmware changed from %s to %s", old.OpenWrt, cur.OpenWrt))
+	// By the build where both reports name it (0361): two snapshots are
+	// one version. An agent that begins to name its build changes no
+	// firmware by doing so.
+	if a, b := firmwareSaid(&old), firmwareSaid(cur); a != b && a != "" && b != "" && (old.Firmware != nil) == (cur.Firmware != nil) {
+		out = append(out, at("firmware", "firmware changed from %s to %s", a, b))
+	} else if a, b := buildSaid(&old), buildSaid(cur); a != b && a != "" && b != "" {
+		// Two builds of one OpenWrt revision, as a port's are (0396): its
+		// release is the same, and the tag its image names is what changed.
+		out = append(out, at("firmware", "firmware changed from build %s to %s", a, b))
 	}
 	was := map[string]radioState{}
 	for _, r := range old.Radios {
@@ -389,27 +412,6 @@ func changes(prev *conditions.State, now time.Time, cur *stateReport, name func(
 		kept = append(kept, e)
 	}
 	return append(kept, more...)
-}
-
-// apNode answers 404 for a node that is no AP the caller may view.
-func apNode(c call, id hierarchy.NodeID) error {
-	t := c.state.Org.Locations
-	if n, ok := t.Node(id); !ok || n.Kind != hierarchy.KindAP || !may(c, change.Locations, t, id, access.View) {
-		return errNotFound
-	}
-	return nil
-}
-
-func hoursOf(r *http.Request, def, most int) (int, error) {
-	q := r.URL.Query().Get("hours")
-	if q == "" {
-		return def, nil
-	}
-	n, err := strconv.Atoi(q)
-	if err != nil || n < 1 || n > most {
-		return 0, badRequest("hours: from 1 to %d", most)
-	}
-	return n, nil
 }
 
 // apHealthView is an AP's health over the last ?hours= (24 unless set, at
@@ -496,92 +498,5 @@ func (s *Server) apHealthView(w http.ResponseWriter, r *http.Request, c call) er
 		}
 	}
 	writeJSON(w, http.StatusOK, res)
-	return nil
-}
-
-// apTimeline is what happened to an AP over the last ?hours= (168 unless
-// set, at most 720), newest first, at most 300: GET /v1/aps/{ap}/timeline.
-// Each entry has when, a kind and what, in words: what changed between its
-// reports (restart, silence, agent, firmware, radio, channel, uplink,
-// first); each config it applied or failed to (config); each alert that
-// began or ended (alert); and each thing it was asked to do once (action).
-// severity is set where it is trouble: critical, warning or info.
-func (s *Server) apTimeline(w http.ResponseWriter, r *http.Request, c call) error {
-	id := hierarchy.NodeID(r.PathValue("ap"))
-	if err := apNode(c, id); err != nil {
-		return err
-	}
-	hours, err := hoursOf(r, 168, 720)
-	if err != nil {
-		return err
-	}
-	since := time.Now().Add(-time.Duration(hours) * time.Hour)
-	type entry struct {
-		At       time.Time `json:"at"`
-		Kind     string    `json:"kind"`
-		Text     string    `json:"text"`
-		Severity string    `json:"severity,omitempty"`
-	}
-	var out []entry
-	events, err := s.conds.Events(id, since, 300)
-	if err != nil {
-		return err
-	}
-	for _, e := range events {
-		sev := ""
-		if e.Kind == "restart" || e.Kind == "silence" {
-			sev = "warning"
-		}
-		out = append(out, entry{e.At, e.Kind, e.Text, sev})
-	}
-	applies, err := s.conds.AppliesSince(id, since, 300)
-	if err != nil {
-		return err
-	}
-	for _, a := range applies {
-		if a.OK {
-			out = append(out, entry{a.At, "config", fmt.Sprintf("applied config version %d", a.Version), ""})
-		} else {
-			out = append(out, entry{a.At, "config", fmt.Sprintf("could not apply config version %d: %s", a.Version, a.Error), "warning"})
-		}
-	}
-	logged, err := s.conds.AlertLog(since, []hierarchy.NodeID{id}, 300)
-	if err != nil {
-		return err
-	}
-	for _, a := range logged {
-		if !a.Began.Before(since) {
-			out = append(out, entry{a.Began, "alert", a.Message, a.Severity})
-		}
-		if a.Ended != nil {
-			out = append(out, entry{*a.Ended, "alert", "ended: " + a.Message, ""})
-		}
-	}
-	actions, err := s.conds.Actions(id, 300)
-	if err != nil {
-		return err
-	}
-	for _, a := range actions {
-		if a.At.Before(since) {
-			continue
-		}
-		text := fmt.Sprintf("%s asked it to %s", a.Actor, a.Kind)
-		if a.Target != "" {
-			text += " " + a.Target
-		}
-		text += ": " + a.State
-		if a.Result != "" {
-			text += ", " + a.Result
-		}
-		out = append(out, entry{a.At, "action", text, ""})
-	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].At.After(out[j].At) })
-	if len(out) > 300 {
-		out = out[:300]
-	}
-	if out == nil {
-		out = []entry{}
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"hours": hours, "events": out})
 	return nil
 }

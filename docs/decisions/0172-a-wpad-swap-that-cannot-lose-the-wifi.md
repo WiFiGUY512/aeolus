@@ -1,6 +1,6 @@
 # 0172. A wpad swap that cannot lose the Wi-Fi
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-17
 - Proposed by: Griff, "do 1-4", the fourth being the design question 0171 left under Not done. Written up by Claude
 - Refines: 0050, 0057, 0171

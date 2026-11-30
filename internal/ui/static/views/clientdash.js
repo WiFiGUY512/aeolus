@@ -7,11 +7,11 @@
 // it stayed are its page's other tabs.
 
 import { h, link } from '../dom.js';
-import { get } from '../api.js';
+import { shared } from '../api.js';
 import { bandName, size, ago } from '../format.js';
 import { cell } from './overview.js';
 import { took } from './roaming.js';
-import { chart, at, token, bandColour, spanPicker, spanName, HOW } from '../chart.js';
+import { chart, at, token, bandColour, spanPicker, spanName, spanOf, keepSpan, HOW } from '../chart.js';
 
 // A signal at or under this, in dBm, is weak (Griff, 2026-10-30: -70 to -72
 // is good; -80 is weak).
@@ -20,9 +20,6 @@ const DAY = 24 * 3600 * 1000;
 const BANDS = ['2g', '5g', '6g'];
 // The spans its charts look back over: its minutes are kept a week.
 const SPANS = [[24, 'A day'], [168, 'A week']];
-
-// How far back each client's charts look, kept over redraws.
-const spans = new Map();
 
 const middle = (xs) => {
 	const s = xs.filter((x) => x != null && Number.isFinite(x)).sort((a, b) => a - b);
@@ -34,7 +31,7 @@ const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 // minutesOf reads a client's minutes over hours (0207): those it was on an
 // AP for any of. None from a manager that keeps none.
 export async function minutesOf(mac, hours) {
-	const r = await get(`/v1/minutes?mac=${encodeURIComponent(mac)}&hours=${hours}`).catch(() => null);
+	const r = await shared(`/v1/minutes?mac=${encodeURIComponent(mac)}&hours=${hours}`).catch(() => null);
 	return (r?.client?.minutes || []).filter((m) => m.secs == null || m.secs > 0);
 }
 
@@ -60,7 +57,7 @@ export function clientStrip(ctx, j, res, mins, now, latest, base) {
 	const toRate = middle(day.map((m) => m.tx_rate));
 	const fromRate = middle(day.map((m) => m.rx_rate));
 	return h('section', { class: 'nowstrip', 'aria-label': 'This client now' },
-		now ? cell('Now on', now.name || ctx.name('locations', now.ap), [bandName(now.band), now.signal_avg != null && `${now.signal_avg} dBm`, now.ssid || now.network].filter(Boolean).join(' · '),
+		now ? cell('Now on', now.name || ctx.name('locations', now.ap), [now.ssid || now.network, bandName(now.band), now.signal_avg != null && `${now.signal_avg} dBm`, now.address].filter(Boolean).join(' · '),
 			'', `#/aps/${encodeURIComponent(now.ap)}/clients`)
 			: cell('Now', 'Not on', latest ? `last seen ${ago(latest.to)} on ${latest.name}` : 'not seen in this time', 'warn'),
 		cell('Signal, 24 h', signal != null ? `${signal} dBm` : '—', weakest != null && Number.isFinite(weakest) ? `typical · weakest ${weakest} dBm` : 'typical',
@@ -111,10 +108,10 @@ function buckets(mins, n) {
 // move between bands shows; the rates to it and from it; what it moved
 // each way. Each point says the AP it was on.
 export async function clientChart(mac, pick) {
-	const hours = spans.get(mac) || 24;
+	const hours = spanOf('client', 24);
 	const mins = await minutesOf(mac, hours);
 	const head = h('h2', { title: `From its APs' minutes (0207): its signal as the AP heard it, the rates each way, and what it moved. ${HOW}` },
-		h('span', { class: 'title' }, 'Over time', spanPicker(hours, (v) => { spans.set(mac, v); pick(); }, SPANS)));
+		h('span', { class: 'title' }, 'Over time', spanPicker(hours, (v) => { keepSpan('client', v); pick(); }, SPANS)));
 	if (!mins.length)
 		return h('section', { class: 'panel main' }, head, h('p', { class: 'sub pad' }, `No AP you can see has a minute of it over the last ${spanName(hours, SPANS)}.`));
 	const n = hours > 24 ? 10 : 1;

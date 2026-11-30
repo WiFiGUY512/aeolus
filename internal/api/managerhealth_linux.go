@@ -15,6 +15,8 @@ import (
 // and the manager's own, in clock ticks, as /proc counts them.
 type cpuSample struct{ total, idle, own uint64 }
 
+// cpuTimes reads how long the processors have run and idled, from
+// /proc/stat, and how long the manager itself has run, from /proc/self/stat.
 func cpuTimes() (cpuSample, bool) {
 	stat, err := os.ReadFile("/proc/stat")
 	if err != nil {
@@ -90,6 +92,7 @@ type hostStats struct {
 	memTotal, memAvailable uint64
 }
 
+// hostNow reads the host's load and memory from /proc.
 func hostNow() (hostStats, bool) {
 	var h hostStats
 	b, err := os.ReadFile("/proc/loadavg")

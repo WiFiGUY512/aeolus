@@ -1,0 +1,117 @@
+no Thread network:
+{
+	"chip": "EFR32MG24",
+	"enabled": true,
+	"firmware": {
+		"mode": "multiprotocol",
+		"version": "SL-OPENTHREAD/2.4.6.0_GitHub-bdb394eb3; EFR32; Nov 14 2026 11:08:34"
+	},
+	"services": {
+		"cpcd": {
+			"up": true,
+			"since": 1794710468,
+			"link": true,
+			"version": "4.4.6.0"
+		},
+		"hci_bridge": {
+			"up": true,
+			"since": 1794710468
+		},
+		"otbr": {
+			"up": true,
+			"since": 1794710468,
+			"version": "OPENTHREAD/gsdk-4.4.6; POSIX; Nov 10 2026 23:31:52"
+		},
+		"zigbeed": {
+			"up": true,
+			"since": 1794710468
+		}
+	},
+	"bluetooth": {
+		"hci": "hci0",
+		"address": "02:00:00:00:0c:60"
+	},
+	"thread": {
+		"enabled": true,
+		"backbone": "br-lan.1",
+		"rest": {
+			"enabled": false,
+			"allowed": [
+			],
+			"port": 8081
+		},
+		"state": "disabled",
+		"channel": 11,
+		"network_name": "OpenThread",
+		"panid": "ffff",
+		"extpanid": "dead00beef00cafe",
+		"provisioned": false,
+		"rloc16": "fffe",
+		"border_router": false,
+		"neighbors": 0,
+		"neighbor_list": [
+		]
+	},
+	"zigbee": {
+		"enabled": true,
+		"coordinator": true,
+		"tcp": {
+			"enabled": false,
+			"allowed": [
+			],
+			"port": 6638
+		}
+	}
+}
+just made: { "enabled": true, "backbone": "br-lan.1", "rest": { "enabled": false, "allowed": [ ], "port": 8081 }, "state": "detached", "channel": 22, "network_name": "example-net", "panid": "1a2b", "extpanid": "1122334455667788", "provisioned": true, "rloc16": "fffe", "border_router": false, "neighbors": 0, "neighbor_list": [ ] }
+attached: { "enabled": true, "backbone": "br-lan.1", "rest": { "enabled": false, "allowed": [ ], "port": 8081 }, "state": "leader", "channel": 22, "network_name": "example-net", "panid": "1a2b", "extpanid": "1122334455667788", "provisioned": true, "rloc16": "7000", "partition_id": 255826337, "border_router": true, "neighbors": 0, "neighbor_list": [ ] }
+neighbours: [ { "role": "child", "rloc16": "7001", "age": 12, "rssi": -61, "extaddr": "aabbccddeeff0011" }, { "role": "router", "rloc16": "2c00", "age": 3, "rssi": -74, "extaddr": "0011223344556677" }, { "rloc16": "4400" } ]
+lent: { "enabled": true, "allowed": [ "192.0.2.10", "2001:db8::10" ], "port": 8081 } { "enabled": true, "coordinator": true, "tcp": { "enabled": true, "allowed": [ "192.0.2.10", "2001:db8::10" ], "port": 6638, "client": "192.0.2.10" } }
+off: { "chip": "EFR32MG24", "enabled": false, "firmware": { "mode": "ble" }, "services": { "cpcd": { "up": true, "since": 1794710468, "link": true, "version": "4.4.6.0" }, "hci_bridge": { "up": true, "since": 1794710468 }, "otbr": { "up": true, "since": 1794710468, "version": "OPENTHREAD/gsdk-4.4.6; POSIX; Nov 10 2026 23:31:52" }, "zigbeed": { "up": true, "since": 1794710468 } }, "bluetooth": { "hci": "hci0", "address": "02:00:00:00:0c:60" } }
+starting: { "chip": "EFR32MG24", "enabled": true, "firmware": { "mode": "unknown" }, "services": { "cpcd": { "up": true, "since": 1794710468, "link": false }, "hci_bridge": { "up": false }, "otbr": { "up": false, "waiting": true }, "zigbeed": { "up": false, "waiting": true } }, "thread": { "enabled": true, "rest": { "enabled": false, "allowed": [ ], "port": 8081 } }, "zigbee": { "enabled": false } }
+not answering: { "up": true, "since": 1794719278, "answering": false } { "enabled": true, "rest": { "enabled": false, "allowed": [ ], "port": 8081 } }
+answering of one not up, and not a yes or no: { "up": false } { "up": true, "since": 1794710468, "link": true }
+odd: version 128 long, mode unknown; { "otbr": { "up": false, "waiting": true } } { } { "enabled": false, "rloc16": "fffe" } { "enabled": true, "tcp": { "enabled": true, "allowed": [ "ab", "192.0.2.10" ] } }
+nothing more passed on: bluetooth chip enabled firmware services thread zigbee
+radio: { "since": 1794792441, "resets": 0 } { "since": 1794792441, "resets": 2, "last_reset": 1794795000 }; badly said: null null
+reset by: { "since": 1794792441, "resets": 4, "last_reset": 1794795000, "last_reset_by": "radio", "last_reset_reason": 120, "last_reset_reason_name": "watchdog" } { "since": 1794792441, "resets": 4, "last_reset": 1794795000, "last_reset_by": "daemon" }; badly said: { "since": 1794792441, "resets": 4, "last_reset": 1794795000 } { "since": 1794792441, "resets": 4, "last_reset": 1794795000, "last_reset_by": "radio" } { "since": 1794792441, "resets": 4, "last_reset": 1794795000, "last_reset_by": "radio" } { "since": 1794792441, "resets": 4, "last_reset": 1794795000, "last_reset_by": "radio", "last_reset_reason": 112, "last_reset_reason_name": "power on" } { "since": 1794792441, "resets": 4, "last_reset": 1794795000, "last_reset_by": "radio", "last_reset_reason": 117 }
+backbone: "br-lan.20"; none: null null null null
+none: null null null null
+the mesh, alone:
+{
+	"answering": true,
+	"at": 1794788281,
+	"state": "leader",
+	"routers": [
+		{
+			"id": 12,
+			"rloc16": "3000",
+			"extaddr": "aabbccddeeff0001",
+			"age": 0,
+			"lq_in": 0,
+			"next_hop": 63,
+			"path_cost": 0,
+			"lq_out": 0,
+			"self": true
+		}
+	],
+	"children": [
+	],
+	"srp": {
+		"hosts": [
+		],
+		"services": [
+		],
+		"state": "disabled"
+	},
+	"prefixes": {
+		"omr": "fd00:db8:1:1::/64",
+		"onlink": "fd00:db8:2:2::/64"
+	}
+}
+routers: [ { "id": 12, "rloc16": "3000", "extaddr": "aabbccddeeff0001", "age": 0, "lq_in": 0, "next_hop": 63, "path_cost": 0, "lq_out": 0, "self": true }, { "id": 5, "rloc16": "1400", "extaddr": "aabbccddeeff0002", "age": 4, "lq_in": 3, "avg_rssi": -58, "last_rssi": -60, "next_hop": 5, "path_cost": 1, "lq_out": 3 }, { "id": 9, "rloc16": "2400", "extaddr": "aabbccddeeff0003", "age": 30, "lq_in": 0, "next_hop": 5, "path_cost": 2, "lq_out": 0 } ]
+children: [ { "id": 1, "rloc16": "3001", "extaddr": "aabbccddeeff0011", "age": 12, "lq_in": 3, "avg_rssi": -61, "last_rssi": -63, "timeout": 240, "version": 4, "rx_on_idle": false, "ftd": false }, { "id": 2, "rloc16": "3002", "extaddr": "aabbccddeeff0012", "age": 2, "lq_in": 2, "avg_rssi": -74, "last_rssi": -72, "timeout": 240, "version": 4, "rx_on_idle": true, "ftd": true } ]
+srp: { "hosts": [ { "name": "A1B2C3D4E5F60708", "addresses": [ "fd00:db8:1:1:1234:5678:9abc:def0" ] }, { "name": "gone-host", "addresses": [ ], "deleted": true } ], "services": [ { "instance": "0123456789ABCDEF-00000000000000A1", "type": "_matter._tcp", "host": "A1B2C3D4E5F60708", "port": 5540, "ttl": 7200, "subtypes": [ "_I0123456789ABCDEF" ], "txt_keys": [ "SII", "SAI", "T" ] } ], "state": "running" }
+not answering: { "answering": false, "at": 1794788281 }
+odd: [ { "rloc16": "3000" } ]; 64 children kept of 70; srp { "hosts": [ { "name": "a namewith a second line", "addresses": [ "fd00:db8::1" ] } ], "services": [ { "instance": "x", "txt_keys": [ "a" ] } ] }; prefixes null; keys answering children routers srp
+none: null null null

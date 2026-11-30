@@ -90,8 +90,8 @@ func actionRight(kind string) access.Right {
 func (s *Server) addAction(w http.ResponseWriter, r *http.Request, c call) error {
 	id := hierarchy.NodeID(r.PathValue("ap"))
 	t := c.state.Org.Locations
-	if n, ok := t.Node(id); !ok || n.Kind != hierarchy.KindAP || !may(c, change.Locations, t, id, access.View) {
-		return errNotFound
+	if err := apNode(c, id); err != nil {
+		return err
 	}
 	var body struct {
 		Kind    string `json:"kind"`
@@ -200,8 +200,8 @@ func (s *Server) addAction(w http.ResponseWriter, r *http.Request, c call) error
 func (s *Server) actionList(w http.ResponseWriter, r *http.Request, c call) error {
 	id := hierarchy.NodeID(r.PathValue("ap"))
 	t := c.state.Org.Locations
-	if n, ok := t.Node(id); !ok || n.Kind != hierarchy.KindAP || !may(c, change.Locations, t, id, access.View) {
-		return errNotFound
+	if err := apNode(c, id); err != nil {
+		return err
 	}
 	list, err := s.conds.Actions(id, 20)
 	if err != nil {
@@ -237,8 +237,8 @@ func actionShown(c call, t *hierarchy.Tree, a conditions.Action) conditions.Acti
 func (s *Server) action(w http.ResponseWriter, r *http.Request, c call) error {
 	id := hierarchy.NodeID(r.PathValue("ap"))
 	t := c.state.Org.Locations
-	if n, ok := t.Node(id); !ok || n.Kind != hierarchy.KindAP || !may(c, change.Locations, t, id, access.View) {
-		return errNotFound
+	if err := apNode(c, id); err != nil {
+		return err
 	}
 	n, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {

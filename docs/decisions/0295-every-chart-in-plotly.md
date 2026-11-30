@@ -1,6 +1,6 @@
 # 0295. Every chart in Plotly
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-11-03
 - Proposed by: Griff: "move the health and other charts to plotly too" (2026-11-03, about 14:35 CST), once 0294 had moved Clients and Usage. Written up by Claude
 - Refines: 0119, 0141, 0158, 0207, 0294

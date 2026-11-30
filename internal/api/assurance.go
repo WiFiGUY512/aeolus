@@ -1,17 +1,14 @@
 package api
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
+	"hash/fnv"
 	"log/slog"
-	"net/http"
 	"slices"
 	"sort"
-	"strconv"
 	"time"
 
-	"github.com/WiFiGUY512/aeolus/internal/access"
 	"github.com/WiFiGUY512/aeolus/internal/alerts"
 	"github.com/WiFiGUY512/aeolus/internal/change"
 	"github.com/WiFiGUY512/aeolus/internal/conditions"
@@ -47,6 +44,15 @@ const (
 	// short of the wait would else put the test off a whole minute, every
 	// time, so that every 15 minutes were every 16.
 	assureSlack = 10 * time.Second
+	// speedEveryUnset is how often one AP's tests on a schedule measure
+	// speed where its folders do not say (0406): a measurement fills a
+	// radio's air for some twelve seconds, and with every test, each a
+	// quarter of an hour, that was the network's clients' to bear.
+	speedEveryUnset = 4 * time.Hour
+	// speedApart is how long after one speed measurement was asked for no
+	// other is asked for against the same server (0406): a test with its
+	// speeds takes a minute or two, and two at once measure each other.
+	speedApart = 3 * time.Minute
 )
 
 // assureCombo is one thing tested: a network, the AP it is joined on, the
@@ -65,6 +71,8 @@ type testRecord struct {
 	detail *clientTest
 }
 
+// readTest is a client test as it was asked, from its action's params, and
+// what came of it, from its detail, where it has one that reads.
 func readTest(a conditions.Action) testRecord {
 	r := testRecord{Action: a}
 	json.Unmarshal(a.Params, &r.ask)
@@ -77,6 +85,7 @@ func readTest(a conditions.Action) testRecord {
 	return r
 }
 
+// combo is what the test was of: its network, the AP it joined on, and the band.
 func (r testRecord) combo() assureCombo {
 	return assureCombo{Network: r.ask.Network, On: r.ask.On, Band: r.ask.Band}
 }
@@ -86,9 +95,26 @@ func (r testRecord) combo() assureCombo {
 // says nothing of the network.
 func (r testRecord) ran() bool { return r.detail != nil && r.detail.Client != "" }
 
+// failed says the test ran and did not pass.
 func (r testRecord) failed() bool { return r.ran() && r.detail.Outcome != "passed" }
 
+// open says the test is still to be made, or being made.
 func (r testRecord) open() bool { return r.State == "pending" || r.State == "running" }
+
+// measured says a test asked with a speed measurement came back with one,
+// or may yet, being open still (0407). One that is done and has none
+// measured nothing: its network could not reach the server, or the test
+// did not get so far.
+func (r testRecord) measured() bool {
+	if len(r.ask.measures()) == 0 {
+		return false
+	}
+	if r.open() {
+		return true
+	}
+	got := func(s *testSpeed) bool { return s != nil && (s.Down != nil || s.Up != nil) }
+	return r.detail != nil && (got(r.detail.Speed) || got(r.detail.SpeedRemote))
+}
 
 // Which tests an AP is asked for (0131): through the air, with its scan
 // radio (0121); over the wire, from its uplink (0128); or both.
@@ -144,6 +170,52 @@ func assureSettings(state *change.State, ap hierarchy.NodeID) (every time.Durati
 		}
 	}
 	return every, speed, over
+}
+
+// speedEvery is how often an AP's tests on a schedule measure speed, from
+// its folders (assurance.tests.speed_every, in minutes; 0406): four hours
+// where none says, and 0 for with every test, as it was before.
+func speedEvery(state *change.State, ap hierarchy.NodeID) time.Duration {
+	r, ok := state.Org.Locations.Resolve(ap, hierarchy.Path("assurance.tests.speed_every"))
+	if !ok {
+		return speedEveryUnset
+	}
+	switch v := r.Value.(type) {
+	case float64:
+		return time.Duration(v) * time.Minute
+	case int:
+		return time.Duration(v) * time.Minute
+	case json.Number:
+		if n, err := v.Int64(); err == nil {
+			return time.Duration(n) * time.Minute
+		}
+	}
+	return speedEveryUnset
+}
+
+// speedWait is how long after an AP's last speed measurement on a schedule
+// its next is due (0406): three quarters to five quarters of how often its
+// folders say, a time of the AP's own each time, worked out from the AP and
+// that measurement, so it is the same at every look and after a restart.
+// The APs of a site so drift apart, and do not measure together.
+func speedWait(ap hierarchy.NodeID, last time.Time, every time.Duration) time.Duration {
+	h := fnv.New32a()
+	h.Write([]byte(ap))
+	h.Write([]byte(last.UTC().Format(time.RFC3339)))
+	return every*3/4 + time.Duration(float64(every/2)*float64(h.Sum32()%1000)/1000)
+}
+
+// measures says a test was asked with a speed measurement, and against
+// which servers: the local one's URL, and the remote one's host.
+func (a clientTestAsk) measures() []string {
+	var out []string
+	if a.Speed != "" {
+		out = append(out, a.Speed)
+	}
+	if a.SpeedRemote != nil {
+		out = append(out, "remote:"+a.SpeedRemote.Host)
+	}
+	return out
 }
 
 // roamsOn says whether an AP's folders ask its tests through the air to
@@ -510,6 +582,22 @@ func (s *Server) assure(now time.Time) []conditions.Action {
 		return nil
 	}
 	verdicts := assureVerdicts(list, time.Time{}, newThresholds(state).after)
+	// When a speed measurement was last asked for against each server, by
+	// whichever AP and whoever asked (0406): no other is asked for
+	// against it for speedApart, nor while that test is open.
+	measuring := map[string]time.Time{}
+	for i := range list {
+		r := &list[i]
+		at := r.At
+		if r.open() {
+			at = now
+		}
+		for _, server := range r.ask.measures() {
+			if at.After(measuring[server]) {
+				measuring[server] = at
+			}
+		}
+	}
 	var asked []conditions.Action
 	loads := map[hierarchy.NodeID]*load{}
 	for _, ap := range state.Org.Locations.APs() {
@@ -561,7 +649,7 @@ func (s *Server) assure(now time.Time) []conditions.Action {
 		// its folders say, a test through the air roams, once on, to the
 		// other APs of all it tests the network on, on that band (0225).
 		roams := roamsOn(state, ap)
-		pick := func(order, all []assureCombo) (clientTestAsk, *assureCombo) {
+		pick := func(order, all []assureCombo, speed speedWant) (clientTestAsk, *assureCombo) {
 			for i := range order {
 				c := order[i]
 				ask, err := s.clientTestOf(state, ap, c.Network, c.On, c.Band, speed, func(hierarchy.NodeID) bool { return true })
@@ -587,7 +675,7 @@ func (s *Server) assure(now time.Time) []conditions.Action {
 					due = append(due, c)
 				}
 			}
-			if ask, next = pick(due, all); next != nil {
+			if ask, next = pick(due, all, speed); next != nil {
 				ask.Round = true
 			}
 		}
@@ -619,7 +707,32 @@ func (s *Server) assure(now time.Time) []conditions.Action {
 				}
 				ready = append(ready, c)
 			}
-			ask, next = pick(ready, all)
+			// Its speed is measured once in a while, at a time of its own,
+			// and not with every test (0406): the test whose turn it is
+			// goes without, unless this is that time. Then the thing whose
+			// radio it measured longest ago is tested, out of its turn.
+			want := speed
+			if often := speedEvery(state, ap); often > 0 && (speed.Local || speed.Remote) {
+				want = speedWant{}
+				if c, due := speedTurn(ap, ready, list, last, verdicts, often, now); due {
+					with, on := pick(append([]assureCombo{c}, ready...), all, speed)
+					busy := false
+					for _, server := range with.measures() {
+						busy = busy || now.Sub(measuring[server]) < speedApart
+					}
+					// Not while another measures against the same server:
+					// it stays due, and waits for this AP's next turn.
+					if on != nil && *on == c && len(with.measures()) > 0 && !busy {
+						ask, next = with, on
+						for _, server := range with.measures() {
+							measuring[server] = now
+						}
+					}
+				}
+			}
+			if next == nil {
+				ask, next = pick(ready, all, want)
+			}
 		}
 		if next == nil {
 			continue
@@ -637,6 +750,89 @@ func (s *Server) assure(now time.Time) []conditions.Action {
 		asked = append(asked, a)
 	}
 	return asked
+}
+
+// speedTurn says whether an AP's test on a schedule is to measure speed now
+// (0406), and of which thing: of those it can test through the air now,
+// the one whose radio, an AP and a band, it measured longest ago, one never
+// measured before any. It is due once speedWait has passed since the last
+// measurement the manager asked of it, and at once where it has none in
+// the time it looks back over. Not while a thing that failed for the first
+// time is to be tried again: that goes first, and the speed waits a turn.
+//
+// A measurement is a test that came back with a speed (0407). One asked
+// with speed that came back with none, as of a network that cannot reach
+// the server, was none: the AP is due still, and at its next turn measures
+// through another thing, that one passed over for as long as its test is
+// looked back on. Where nothing it can test now is known to measure, the
+// thing tried longest ago is tried again, once in the wait and not at
+// every turn.
+func speedTurn(ap hierarchy.NodeID, ready []assureCombo, list []testRecord, last *testRecord, verdicts map[assureKey]*assureVerdict,
+	often time.Duration, now time.Time) (assureCombo, bool) {
+	if last != nil && last.failed() {
+		if v := verdicts[assureKey{tester: ap, combo: last.combo()}]; v != nil && !v.failing {
+			return assureCombo{}, false
+		}
+	}
+	type radioOf struct{ on, band string }
+	var measured, asked time.Time        // its latest measurement, and when one was last asked for
+	at := map[radioOf]time.Time{}        // when each radio was last measured
+	tried := map[assureCombo]time.Time{} // when each thing's latest test with speed was asked, of those made
+	none := map[assureCombo]bool{}       // whether that test came back with no speed
+	for i := range list {
+		r := &list[i]
+		if hierarchy.NodeID(r.AP) != ap || r.Actor != change.SystemActor || len(r.ask.measures()) == 0 {
+			continue
+		}
+		if r.At.After(asked) {
+			asked = r.At
+		}
+		if r.measured() {
+			if r.At.After(measured) {
+				measured = r.At
+			}
+			if k := (radioOf{r.ask.On, r.ask.Band}); r.At.After(at[k]) {
+				at[k] = r.At
+			}
+		}
+		// A test that was never made says nothing of the thing.
+		if c := r.combo(); (r.open() || r.ran()) && r.At.After(tried[c]) {
+			tried[c], none[c] = r.At, !r.measured()
+		}
+	}
+	if !measured.IsZero() && now.Sub(measured) < speedWait(ap, measured, often)-assureSlack {
+		return assureCombo{}, false
+	}
+	var pick *assureCombo
+	for i := range ready {
+		c := &ready[i]
+		if c.Band == wireBand || none[*c] {
+			continue
+		}
+		if pick == nil || at[radioOf{c.On, c.Band}].Before(at[radioOf{pick.On, pick.Band}]) {
+			pick = c
+		}
+	}
+	if pick != nil {
+		return *pick, true
+	}
+	// Nothing it can test now is known to measure: one is tried again.
+	if !asked.IsZero() && now.Sub(asked) < speedWait(ap, asked, often)-assureSlack {
+		return assureCombo{}, false
+	}
+	for i := range ready {
+		c := &ready[i]
+		if c.Band == wireBand {
+			continue
+		}
+		if pick == nil || tried[*c].Before(tried[*pick]) {
+			pick = c
+		}
+	}
+	if pick == nil {
+		return assureCombo{}, false
+	}
+	return *pick, true
 }
 
 // scheduledOrder is what an AP on a schedule is asked next, the likeliest
@@ -682,57 +878,17 @@ func scheduledOrder(ap hierarchy.NodeID, combos []assureCombo, verdicts map[assu
 }
 
 // AssureAt asks what is due at a time, once, and says how many tests it
-// asked: for whoever drives the schedule by hand.
+// asked: for whoever drives the schedule by hand. The local UI harness
+// (cmd/uidev, kept out of the repository) seeds a history of tests so, which
+// is why it stays though nothing here calls it.
 func (s *Server) AssureAt(now time.Time) int { return len(s.assure(now)) }
 
 // Assure asks the client tests the folders want on a schedule (0123),
-// looking every interval until ctx ends, and forgets tests older than a
-// month.
+// looking every interval until ctx ends.
 func (s *Server) Assure(ctx context.Context, every time.Duration) {
 	// Once ever (0141).
 	s.countKeptTests()
-	pruned := time.Time{}
-	look := func() {
-		now := time.Now()
-		s.assure(now)
-		if now.Sub(pruned) > time.Hour {
-			pruned = now
-			if n, err := s.conds.PruneClientTests(now.Add(-assureKeep)); err != nil {
-				slog.Warn("assurance: old tests not forgotten", "err", err)
-			} else if n > 0 {
-				slog.Info("assurance: old tests forgotten", "tests", n)
-			}
-			// Power control's steps are kept a month (0206), forgotten here
-			// with the tests, once an hour.
-			if _, err := s.conds.PruneAPCEvents(now.Add(-apcKeep)); err != nil {
-				slog.Warn("power control: old steps not forgotten", "err", err)
-			}
-			// What each minute came to (0207): the radios' a month, the
-			// clients' a week.
-			if _, _, err := s.conds.PruneMinutes(now.Add(-radioMinutesKeep), now.Add(-clientMinutesKeep)); err != nil {
-				slog.Warn("old minutes not forgotten", "err", err)
-			}
-			// The uplinks' minutes as long as the radios' (0351).
-			if _, err := s.conds.PruneUplinkMinutes(now.Add(-radioMinutesKeep)); err != nil {
-				slog.Warn("old uplink minutes not forgotten", "err", err)
-			}
-			// The flight recorder's recordings: a month (0207 part 3).
-			if _, err := s.conds.PruneRecordings(now.Add(-recordingsKeep)); err != nil {
-				slog.Warn("old recordings not forgotten", "err", err)
-			}
-		}
-	}
-	look()
-	tick := time.NewTicker(every)
-	defer tick.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-tick.C:
-			look()
-		}
-	}
+	nowAndEvery(ctx, every, func() { s.assure(time.Now()) })
 }
 
 // withinReach is list without the tests through the air that failed with
@@ -813,10 +969,10 @@ func (s *Server) failingTests(state *change.State, now time.Time) map[hierarchy.
 				continue
 			}
 		}
-		since := v.since
+		since, last := v.since, v.last.At
 		out[on] = append(out[on], alerts.FailingTest{
 			Network: k.combo.Network, SSID: v.last.ask.SSID, Band: k.combo.Band, Tester: tester.Name, Itself: on == k.tester,
-			Signal: v.last.detail.signal(), Stage: v.last.detail.Stage, Reason: v.last.detail.Reason, Since: &since,
+			Signal: v.last.detail.signal(), Stage: v.last.detail.Stage, Reason: v.last.detail.Reason, Since: &since, Last: &last,
 		})
 	}
 	for _, list := range out {
@@ -827,588 +983,5 @@ func (s *Server) failingTests(state *change.State, now time.Time) map[hierarchy.
 			return list[i].Band < list[j].Band
 		})
 	}
-	return out
-}
-
-// assuranceView is one AP that tests, for a person.
-type assuranceTester struct {
-	AP      hierarchy.NodeID `json:"ap"`
-	Name    string           `json:"name"`
-	Every   int              `json:"every"` // minutes; 0 where it is not asked on a schedule
-	Speed   bool             `json:"speed"`
-	Remote  bool             `json:"speed_remote"`     // those tests measure against the remote speed server too (0134)
-	Things  int              `json:"things"`           // how many things it tests in turn
-	Air     bool             `json:"air"`              // it has a scan radio, to test through the air with
-	Wire    bool             `json:"wire"`             // it is asked for tests over the wire, and can make them (0128)
-	CanWire bool             `json:"can_wire"`         // its agent can test over the wire, asked on a schedule or not
-	Round   int              `json:"round"`            // how many things it tests in a round asked by hand, of both (0129)
-	Over    string           `json:"over"`             // which tests its folders ask for on a schedule: air, wire or both (0131)
-	Paused  bool             `json:"paused"`           // its folders pause its schedule, which is kept (0180)
-	Bands   []string         `json:"bands,omitempty"`  // the bands its tests through the air join on, where its folders say (0181)
-	Window  string           `json:"window,omitempty"` // when its tests on a schedule are asked, in its local time (0181)
-	// Its blocks of time, which take the window's place, and when a run of
-	// tests asked for a while ends (0188).
-	Windows []string   `json:"windows,omitempty"`
-	Until   *time.Time `json:"until,omitempty"`
-	// Whether a test on a schedule may be asked now: not paused, in its
-	// window or a block, and its run not over (0188).
-	Running bool `json:"running"`
-}
-
-// assuranceCheck is one thing tested by one AP, and what its tests of the
-// time come to.
-type assuranceCheck struct {
-	Tester     hierarchy.NodeID   `json:"tester"`
-	TesterName string             `json:"tester_name"`
-	Network    string             `json:"network"`
-	SSID       string             `json:"ssid,omitempty"`
-	On         string             `json:"on"`
-	OnName     string             `json:"on_name"`
-	Band       string             `json:"band,omitempty"`
-	Scheduled  bool               `json:"scheduled"` // among what the AP is asked for in turn now
-	Failing    bool               `json:"failing"`
-	Since      *time.Time         `json:"since,omitempty"`
-	Passed     int                `json:"passed"`
-	Failed     int                `json:"failed"`
-	Last       *conditions.Action `json:"last,omitempty"`
-	Runs       []assuranceRun     `json:"runs,omitempty"`
-	// Way is its tests' way online, a point at a time (0130): how many
-	// passed each, how long it typically took them, and how many stopped
-	// at it, over the tests of the time asked.
-	Way []wayTypical `json:"way,omitempty"`
-}
-
-// briefChecks is the checks as the Overview needs them (0285): each with
-// its counts and whether it fails, and its last test in brief; not its
-// runs or its way online.
-func briefChecks(checks []assuranceCheck) []assuranceCheck {
-	out := make([]assuranceCheck, len(checks))
-	for i, ch := range checks {
-		ch.Runs, ch.Way = nil, nil
-		out[i] = ch
-	}
-	return out
-}
-
-// briefTest is a client test as a line of a list says it (0287): how it
-// came out, where it stopped and why, and what it was of; not its steps,
-// its way online or what it found, which the line fetches when it is
-// opened (GET /v1/aps/{ap}/actions/{id}).
-func briefTest(a conditions.Action) conditions.Action {
-	var d struct {
-		Outcome string `json:"outcome,omitempty"`
-		Stage   string `json:"stage,omitempty"`
-		Reason  string `json:"reason,omitempty"`
-		TookMS  int64  `json:"took_ms,omitempty"`
-	}
-	var p struct {
-		Network string `json:"network,omitempty"`
-		On      string `json:"on,omitempty"`
-		SSID    string `json:"ssid,omitempty"`
-		Band    string `json:"band,omitempty"`
-		Round   bool   `json:"round,omitempty"`
-	}
-	if len(a.Detail) > 0 && json.Unmarshal(a.Detail, &d) == nil {
-		a.Detail, _ = json.Marshal(d)
-	} else {
-		a.Detail = nil
-	}
-	if len(a.Params) > 0 && json.Unmarshal(a.Params, &p) == nil {
-		a.Params, _ = json.Marshal(p)
-	} else {
-		a.Params = nil
-	}
-	return a
-}
-
-// assuranceRun is one test of a thing in brief, for how it did over the
-// time asked: when, whether it passed, where it stopped if not, and how
-// long each step took, in ms, with its speed in Mbit/s where measured.
-type assuranceRun struct {
-	At        time.Time `json:"at"`
-	Passed    bool      `json:"passed"`
-	Stage     string    `json:"stage,omitempty"`
-	JoinedMS  int64     `json:"joined_ms,omitempty"`
-	DHCPMS    int64     `json:"dhcp_ms,omitempty"`
-	GatewayMS *float64  `json:"gateway_ms,omitempty"`
-	DNSMS     *int64    `json:"dns_ms,omitempty"`
-	Down      *float64  `json:"down,omitempty"`
-	Up        *float64  `json:"up,omitempty"`
-	// The same against the remote speed server (0134); and that it was
-	// asked for and could not be measured, which fails no test.
-	RemoteDown   *float64 `json:"remote_down,omitempty"`
-	RemoteUp     *float64 `json:"remote_up,omitempty"`
-	RemoteFailed bool     `json:"remote_failed,omitempty"`
-}
-
-// assuranceRunsMost is how many tests of a thing are given in brief.
-const assuranceRunsMost = 48
-
-// runOf is a test in brief.
-func runOf(r testRecord) assuranceRun {
-	d := r.detail
-	out := assuranceRun{At: r.At, Passed: d.Outcome == "passed", JoinedMS: d.JoinedMS}
-	if !out.Passed {
-		out.Stage = d.Stage
-	}
-	if d.DHCP != nil {
-		out.DHCPMS = d.DHCP.MS
-	}
-	if d.Gateway != nil {
-		// Its pings, or over the wire (0128) its ARP answer.
-		if out.GatewayMS = d.Gateway.Avg; out.GatewayMS == nil {
-			out.GatewayMS = d.Gateway.ARPMS
-		}
-	}
-	if d.DNS != nil {
-		out.DNSMS = d.DNS.MS
-	}
-	if d.Speed != nil {
-		out.Down, out.Up = d.Speed.Down, d.Speed.Up
-	}
-	if d.SpeedRemote != nil {
-		out.RemoteDown, out.RemoteUp = d.SpeedRemote.Down, d.SpeedRemote.Up
-		// Of a test that passed: one that failed before it has its own reason.
-		out.RemoteFailed = out.Passed && d.SpeedRemote.Error != ""
-	}
-	return out
-}
-
-// assurance is the client tests of the APs the caller may view, below one
-// Locations node where ?under= names it, over ?hours= (24 unless set, at
-// most 720): GET /v1/assurance. testers are the APs that can test, through the air or over the wire (0128);
-// checks, each thing one of them is asked for in turn, or was, or that is
-// failing, with what its tests come to and the latest 48 of them in brief
-// (runs), the failing first; tests, the latest 50 of them, by hand or on
-// the schedule, newest first; joins, how the clients' own attempts to come
-// online went over the time asked, by network (0127).
-func (s *Server) assurance(w http.ResponseWriter, r *http.Request, c call) error {
-	t := c.state.Org.Locations
-	under := hierarchy.NodeID(r.URL.Query().Get("under"))
-	hours := 24
-	// The Overview asks only how the tests stand (0285); the Assurance tab
-	// asks for each test in brief, and fetches one in full when it opens it
-	// (0287). Unasked, each is given in full, as a tool reads it.
-	brief := r.URL.Query().Get("brief") == "1"
-	lean := brief || r.URL.Query().Get("tests") == "brief"
-	shown := withWay
-	if lean {
-		shown = briefTest
-	}
-	if h := r.URL.Query().Get("hours"); h != "" {
-		n, err := strconv.Atoi(h)
-		if err != nil || n < 1 || n > 720 {
-			return badRequest("hours: 1 to 720")
-		}
-		hours = n
-	}
-	now := time.Now()
-	from := now.Add(-time.Duration(hours) * time.Hour)
-	docs := map[hierarchy.NodeID]map[string]any{}
-	// What is failing is worked out as an alert is, over three rounds of
-	// the schedule; the counts and the tests listed are of the time asked.
-	turns, inTurn, window := s.assureRounds(c.state, docs)
-	list, err := s.tests(now.Add(-max(window, now.Sub(from))))
-	if err != nil {
-		return err
-	}
-	// An AP the caller may not view is shown neither as a tester nor as
-	// where a test joined: not its name, nor its BSSIDs.
-	views := func(id string) bool {
-		return id == "" || may(c, change.Locations, t, hierarchy.NodeID(id), access.View)
-	}
-	view := map[hierarchy.NodeID]bool{}
-	testers := []assuranceTester{}
-	checks := []assuranceCheck{}
-	name := func(id hierarchy.NodeID) string {
-		if n, ok := t.Node(id); ok {
-			return n.Name
-		}
-		return string(id)
-	}
-	seen := map[assureKey]bool{}
-	verdicts := assureVerdicts(list, from, newThresholds(c.state).after)
-	// Each thing's latest tests of the time asked, in brief: read once, as
-	// the tests are many.
-	runs := map[assureKey][]assuranceRun{}
-	ways := map[assureKey]*wayTally{}
-	for _, r := range list {
-		if r.At.Before(from) || !r.ran() {
-			continue
-		}
-		k := assureKey{tester: hierarchy.NodeID(r.AP), combo: r.combo()}
-		if len(runs[k]) < assuranceRunsMost {
-			runs[k] = append(runs[k], runOf(r))
-		}
-		if ways[k] == nil {
-			kind := wayAir
-			if r.detail.Band == wireBand {
-				kind = wayWire
-			}
-			ways[k] = newWayTally(kind)
-		}
-		ways[k].add(testWay(r.detail))
-	}
-	// The round asked by hand that the APs shown are in (0129), the latest
-	// where they are in more than one, and how far it has got. It is of the
-	// tests those APs are asked for in it (0131).
-	var inRound *roundView
-	roundAir, roundWire := false, false
-	for _, id := range t.APs() {
-		// An AP that can test: on a schedule, or only when asked, as one
-		// with no scan radio whose folders ask for no tests over the wire.
-		canWire := s.wireTests(id)
-		if !may(c, change.Locations, t, id, access.View) || !(scanRadio(c.state, id) || canWire) {
-			continue
-		}
-		if under != "" && under != id && !slices.Contains(t.Ancestry(id), under) {
-			continue
-		}
-		view[id] = true
-		every, speed, over := assureSettings(c.state, id)
-		if !s.tester(c.state, id) {
-			every = 0
-		}
-		ctl := assureControls(c.state, id)
-		combos := s.assureCombos(c.state, id, docs)
-		could := s.roundCombos(c.state, id, docs, overBoth)
-		things := len(could)
-		if every > 0 {
-			things = len(combos)
-		}
-		var until *time.Time
-		if ctl.until > 0 {
-			u := time.Unix(ctl.until, 0).UTC()
-			until = &u
-		}
-		testers = append(testers, assuranceTester{AP: id, Name: name(id), Every: int(every / time.Minute), Speed: speed.Local, Remote: speed.Remote, Things: things, Paused: ctl.paused, Bands: ctl.bands, Window: ctl.window,
-			Windows: ctl.windows, Until: until, Running: every > 0 && !ctl.paused && ctl.open(now),
-			Air: scanRadio(c.state, id), Wire: byWire(over) && canWire, CanWire: canWire, Round: len(could), Over: over})
-		// An AP is in a round where the round asks something of it: one
-		// through the air says nothing of an AP with no scan radio. The
-		// round said of it is the one asked last of those that do: where,
-		// when and by whom are that one's. Two kinds asked at one node are
-		// one round there.
-		airRound, wireRound, ok := s.rounds.of(t, id, now)
-		var mine []assureCombo
-		if ok {
-			for _, cb := range s.roundCombos(c.state, id, docs, roundsOver(airRound, wireRound)) {
-				if roundKeeps(airRound, wireRound, cb) {
-					mine = append(mine, cb)
-				}
-			}
-		}
-		var one round
-		hasAir, hasWire := false, false
-		for _, cb := range mine {
-			if cb.Band == wireBand {
-				hasWire = true
-			} else {
-				hasAir = true
-			}
-		}
-		if hasAir {
-			one = airRound
-		}
-		if hasWire && wireRound.At.After(one.At) {
-			one = wireRound
-		}
-		if len(mine) > 0 {
-			if inRound == nil || one.At.After(inRound.At) {
-				// A round asked at a folder above is said to have been
-				// asked, and when: its folder's name and who asked it only
-				// to one who may view that folder, as the tree names it to
-				// no other.
-				inRound = &roundView{round: round{Node: one.Node, At: one.At, Filter: one.Filter}}
-				roundAir, roundWire = false, false
-				if may(c, change.Locations, t, one.Node, access.View) {
-					inRound.Name, inRound.By = name(one.Node), one.By
-				}
-			}
-			if one.At.Equal(inRound.At) && one.Node == inRound.Node {
-				// What this AP tests in it: of the tests the round asked for.
-				could := mine
-				inRound.Of += len(could)
-				roundAir, roundWire = roundAir || hasAir, roundWire || hasWire
-				// Each thing once, by the first test of it since its kind
-				// was asked for, which is the round's: the tests come newest
-				// first, and the schedule may have come to the thing again.
-				first := map[assureCombo]*testRecord{}
-				for i := range list {
-					r := &list[i]
-					if hierarchy.NodeID(r.AP) == id && r.Actor == change.SystemActor && slices.Contains(could, r.combo()) && !r.At.Before(roundSince(airRound, wireRound, r.combo())) {
-						first[r.combo()] = r
-					}
-				}
-				for _, r := range first {
-					inRound.Asked++
-					if !r.open() {
-						inRound.Done++
-					}
-				}
-			}
-		}
-		ssid := func(network string) string {
-			n, _ := docs[id][network].(map[string]any)
-			v, _ := n["ssid"].(string)
-			return v
-		}
-		add := func(k assureKey, scheduled bool) {
-			if seen[k] || !views(k.combo.On) {
-				return
-			}
-			seen[k] = true
-			ch := assuranceCheck{Tester: id, TesterName: name(id), Network: k.combo.Network, SSID: ssid(k.combo.Network), On: k.combo.On,
-				OnName: name(hierarchy.NodeID(k.combo.On)), Band: k.combo.Band, Scheduled: scheduled}
-			if k.combo.On == "" {
-				ch.OnName = ""
-			}
-			if v := verdicts[k]; v != nil {
-				// Failing is said for as long as its alert is (0123): of a
-				// thing no longer tested, not for as long as its last tests
-				// are in the time shown.
-				ch.Failing, ch.Passed, ch.Failed = v.failing && verdictStands(now, v.last.At, turnOf(turns, inTurn, k)), v.passed, v.failed
-				if ch.Failing {
-					since := v.since
-					ch.Since = &since
-				}
-				last := shown(v.last.Action)
-				ch.Last = &last
-				if w := ways[k]; w != nil {
-					ch.Way = w.typical()
-				}
-				if ch.SSID == "" {
-					ch.SSID = v.last.ask.SSID
-				}
-				// Its tests of the time asked, in brief, the oldest first.
-				ch.Runs = slices.Clone(runs[k])
-				sort.SliceStable(ch.Runs, func(i, j int) bool { return ch.Runs[i].At.Before(ch.Runs[j].At) })
-			}
-			checks = append(checks, ch)
-		}
-		// What it is asked for in turn; and what it was, or that fails,
-		// though it is asked for no longer. A thing a person tried once by
-		// hand is among the tests, not here.
-		if every > 0 {
-			for _, combo := range combos {
-				add(assureKey{tester: id, combo: combo}, true)
-			}
-		}
-		for k, v := range verdicts {
-			if k.tester == id && (v.failing || v.last.Actor == change.SystemActor) {
-				add(k, false)
-			}
-		}
-	}
-	sort.SliceStable(checks, func(i, j int) bool {
-		a, b := checks[i], checks[j]
-		if a.Failing != b.Failing {
-			return a.Failing
-		}
-		if a.TesterName != b.TesterName {
-			return a.TesterName < b.TesterName
-		}
-		if a.SSID != b.SSID {
-			return a.SSID < b.SSID
-		}
-		if a.OnName != b.OnName {
-			return a.OnName < b.OnName
-		}
-		return a.Band < b.Band
-	})
-	// The Overview asks only how the tests stand (0285): not the tests
-	// themselves, the clients' joins or the tests' roams, which are most of
-	// the work and of the answer.
-	if brief {
-		writeJSON(w, http.StatusOK, map[string]any{"testers": testers, "checks": briefChecks(checks), "hours": hours})
-		return nil
-	}
-	tests := []conditions.Action{}
-	for _, r := range list {
-		if view[hierarchy.NodeID(r.AP)] && views(r.ask.On) && !r.At.Before(from) && len(tests) < 50 {
-			tests = append(tests, shown(r.Action))
-		}
-	}
-	// And how the clients' own attempts to come online went (0127).
-	joins, err := s.joinsView(c, under, from, now)
-	if err != nil {
-		return err
-	}
-	if inRound != nil {
-		inRound.Over = overAir
-		if roundWire {
-			inRound.Over = overWire
-			if roundAir {
-				inRound.Over = overBoth
-			}
-		}
-	}
-	visible := func(r *testRecord) bool {
-		if !view[hierarchy.NodeID(r.AP)] || !views(r.ask.On) {
-			return false
-		}
-		for _, id := range r.ask.RoamOn {
-			if !views(id) {
-				return false
-			}
-		}
-		return true
-	}
-	measured, err := s.roamsMeasured(c, list, from, visible)
-	if err != nil {
-		return err
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"testers": testers, "checks": checks, "tests": tests, "joins": joins, "hours": hours, "round": inRound,
-		"roams": testRoams(list, from, visible, measured)})
-	return nil
-}
-
-// roamTestSlack is how far from a test's own time the attempt an AP
-// recorded of one of its roams may be: the AP's clock, and the test's
-// waiting for the scan radio.
-const roamTestSlack = time.Minute
-
-// roamsMeasured matches each roam a test made to the attempt the AP it went
-// to recorded of the test's client (0225), as the roaming page reads the
-// clients' own (0136): how that AP says the client came by its keys, and
-// how long from its first authentication there until it was let on. That
-// is the roam's own time: the test's own, from its side, takes in the scan
-// radio going to the other channel, a third of a second on a C-360's. The
-// attempt is on the test's network: the same client tests one network
-// after another, a minute or so apart. It gives, for a roam, the kind and
-// ms; or none, where the AP has recorded nothing of it, or nothing timed.
-func (s *Server) roamsMeasured(c call, list []testRecord, from time.Time, shown func(*testRecord) bool) (func(*testRecord, testRoam) (string, *int64), error) {
-	var macs []string
-	for i := range list {
-		r := &list[i]
-		if !r.At.Before(from) && r.ran() && r.detail != nil && len(r.detail.Roams) > 0 && r.detail.Client != "" && shown(r) && !slices.Contains(macs, r.detail.Client) {
-			macs = append(macs, r.detail.Client)
-		}
-	}
-	none := func(*testRecord, testRoam) (string, *int64) { return "", nil }
-	if len(macs) == 0 {
-		return none, nil
-	}
-	conns, err := s.conds.ConnectionsOfClients(macs, from.Add(-roamTestSlack), roamingMost)
-	if err != nil {
-		return nil, err
-	}
-	roams, err := s.roamsAmong(c, conns)
-	if err != nil {
-		return nil, err
-	}
-	owners := s.fleetBSSIDs(c.state)
-	used := map[int64]bool{}
-	return func(r *testRecord, h testRoam) (string, *int64) {
-		ap, ok := owners[h.BSSID]
-		if !ok {
-			return "", nil
-		}
-		end := r.At.Add(15 * time.Minute)
-		if r.DoneAt != nil {
-			end = *r.DoneAt
-		}
-		for _, x := range roams {
-			if x.MAC != r.detail.Client || x.AP != ap || x.Network != r.ask.Network || used[x.ID] || x.MS == nil || x.At.Before(r.At.Add(-roamTestSlack)) || x.At.After(end.Add(roamTestSlack)) {
-				continue
-			}
-			used[x.ID] = true
-			ms := int64(*x.MS)
-			return x.Kind, &ms
-		}
-		return "", nil
-	}, nil
-}
-
-// assuranceRoams is what the tests' roams came to (0225), a network and a
-// band at a time, of the time asked: how many roams, how many were not let
-// on, and each kind's count and typical, least and most ms, as the roaming
-// page says the clients' own (0136).
-type assuranceRoams struct {
-	Network string              `json:"network"`
-	SSID    string              `json:"ssid"`
-	Band    string              `json:"band"`
-	Roams   int                 `json:"roams"`
-	Failed  int                 `json:"failed"`
-	Kinds   []assuranceRoamKind `json:"kinds"`
-}
-
-// assuranceRoamKind is one kind's roams: how many, how many of them the AP
-// gone to could not time, and the typical, least and most ms of the rest,
-// none where it timed none.
-type assuranceRoamKind struct {
-	Kind      string `json:"kind"`
-	Roams     int    `json:"roams"`
-	Untimed   int    `json:"untimed,omitempty"`
-	TypicalMS *int64 `json:"typical_ms,omitempty"`
-	LowMS     *int64 `json:"low_ms,omitempty"`
-	HighMS    *int64 `json:"high_ms,omitempty"`
-}
-
-// testRoams is assuranceRoams of the tests since from that shown says the
-// caller may see, the network's name first: each roam as measured says the
-// AP it went to recorded it. One that AP did not time is counted, of the
-// kind the test says, and left out of the times: the test's own clock takes
-// in the scan radio going to the other channel, a third of a second. An AP
-// times no 802.11r roam on a network that signs clients in by 802.1X, as
-// it says nothing of their authentication there (0133). A key held,
-// whether the AP says by OKC or PMKSA caching, is one kind, cached.
-func testRoams(list []testRecord, from time.Time, shown func(*testRecord) bool, measured func(*testRecord, testRoam) (string, *int64)) []assuranceRoams {
-	type key struct{ network, band string }
-	got := map[key]*assuranceRoams{}
-	ms := map[key]map[string][]int64{}
-	untimed := map[key]map[string]int{}
-	for i := range list {
-		r := &list[i]
-		if r.At.Before(from) || !r.ran() || r.detail == nil || len(r.detail.Roams) == 0 || !shown(r) {
-			continue
-		}
-		for _, h := range r.detail.Roams {
-			k := key{r.ask.Network, cmp.Or(h.Band, r.detail.Band)}
-			if got[k] == nil {
-				got[k] = &assuranceRoams{Network: k.network, SSID: r.ask.SSID, Band: k.band, Kinds: []assuranceRoamKind{}}
-				ms[k], untimed[k] = map[string][]int64{}, map[string]int{}
-			}
-			got[k].Roams++
-			if !h.OK || h.MS == nil {
-				got[k].Failed++
-				continue
-			}
-			kind, took := measured(r, h)
-			if took == nil {
-				kind = h.Kind
-			}
-			if kind == roamOKC || kind == roamPMKSA {
-				kind = roamCached
-			}
-			if took == nil {
-				untimed[k][kind]++
-				continue
-			}
-			ms[k][kind] = append(ms[k][kind], *took)
-		}
-	}
-	out := []assuranceRoams{}
-	for k, v := range got {
-		for _, kind := range []string{roamFT, roamCached, roamKeys, roamFull} {
-			times, n := ms[k][kind], untimed[k][kind]
-			if len(times)+n == 0 {
-				continue
-			}
-			one := assuranceRoamKind{Kind: kind, Roams: len(times) + n, Untimed: n}
-			if len(times) > 0 {
-				slices.Sort(times)
-				one.TypicalMS, one.LowMS, one.HighMS = &times[(len(times)-1)/2], &times[0], &times[len(times)-1]
-			}
-			v.Kinds = append(v.Kinds, one)
-		}
-		out = append(out, *v)
-	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].SSID != out[j].SSID {
-			return out[i].SSID < out[j].SSID
-		}
-		return out[i].Band < out[j].Band
-	})
 	return out
 }

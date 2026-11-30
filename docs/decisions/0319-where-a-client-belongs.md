@@ -1,6 +1,6 @@
 # 0319. Where a client belongs
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-11-05
 - Proposed by: Griff, of per-client steering: "per client steering sounds like a great feature". Written up by Claude
 - Refines: 0138 (steering a network at a time), 0289 (sticky clients), 0300 (keep on 6 GHz)

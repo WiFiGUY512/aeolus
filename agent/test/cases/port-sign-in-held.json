@@ -1,0 +1,67 @@
+{
+	"about": "Sign-in on a port that cannot be had (0383), each refused with its reason: lan2 with no RADIUS server set for the ports; lan3 with a way of sign-in the agent does not know. No port is left with netifd's auth, and the daemon has no section.",
+	"current": "shed-current.json",
+	"facts": {
+		"prober": true,
+		"veth": true,
+		"ap": "ap-a0046082275e",
+		"uplink": "wan",
+		"management": "lan",
+		"vxlan": true,
+		"nft_bridge": true,
+		"radios": {
+			"radio0": {
+				"htmodes": [
+					"HT20",
+					"HT40",
+					"VHT20",
+					"VHT40",
+					"VHT80",
+					"VHT80+80",
+					"VHT160"
+				]
+			},
+			"radio1": {
+				"htmodes": [
+					"HT20",
+					"HT40"
+				]
+			}
+		},
+		"spare": [],
+		"port_auth": true
+	},
+	"intent": {
+		"system": {
+			"country": "US",
+			"poll": 60
+		},
+		"network": {
+			"lab": {
+				"ssid": "Aeolus Lab",
+				"security": "wpa2-psk",
+				"passphrase": "fixture-passphrase-1",
+				"transport": {
+					"primary": {
+						"type": "vlan",
+						"vlan": 20
+					}
+				}
+			}
+		},
+		"ports": {
+			"lan2": {
+				"mode": "native",
+				"sign_in": "802.1x"
+			},
+			"lan3": {
+				"mode": "native",
+				"sign_in": "badge"
+			}
+		}
+	},
+	"errors": [
+		"ports.lan2.sign_in: no RADIUS server is set for the ports (wired.radius.auth_server and auth_secret)",
+		"ports.lan3.sign_in: badge is no way of sign-in this agent knows"
+	]
+}

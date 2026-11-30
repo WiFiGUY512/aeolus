@@ -1,0 +1,82 @@
+{
+	"about": "ShedAP with a guest network each of whose clients is held to 5 Mbit/s down and 1 up, all of them together to 20 down, riding the background class (0373); a network of handsets that rides voice and is held to nothing; and one left as it is. The 5 GHz radio speaks no slower than 12 Mbit/s. The held networks' Wi-Fi interfaces take names of their own, and the firewall loads the agent's file.",
+	"current": "shed-current.json",
+	"facts": {
+		"uplink": "wan",
+		"radios": {
+			"radio0": {
+				"htmodes": [
+					"HT20",
+					"HT40",
+					"VHT20",
+					"VHT40",
+					"VHT80",
+					"VHT80+80",
+					"VHT160"
+				]
+			},
+			"radio1": {
+				"htmodes": [
+					"HT20",
+					"HT40"
+				]
+			}
+		},
+		"nft_bridge": true
+	},
+	"intent": {
+		"system": {
+			"country": "US",
+			"poll": 60
+		},
+		"network": {
+			"guest": {
+				"ssid": "Guests",
+				"security": "wpa2-psk",
+				"passphrase": "fixture-passphrase-2",
+				"transport": {
+					"primary": {
+						"type": "vlan",
+						"vlan": 30
+					}
+				},
+				"rate_limit": {
+					"down_kbps": 5000,
+					"up_kbps": 1000,
+					"total_down_kbps": 20000,
+					"total_up_kbps": 0
+				},
+				"traffic_class": "background"
+			},
+			"lab": {
+				"ssid": "Aeolus Lab",
+				"security": "wpa2-psk",
+				"passphrase": "fixture-passphrase-1",
+				"transport": {
+					"primary": {
+						"type": "vlan",
+						"vlan": 20
+					}
+				}
+			},
+			"phones": {
+				"ssid": "Handsets",
+				"security": "wpa2-psk",
+				"passphrase": "fixture-passphrase-3",
+				"traffic_class": "voice",
+				"transport": {
+					"primary": {
+						"type": "vlan",
+						"vlan": 40
+					}
+				}
+			}
+		},
+		"radio": {
+			"5g": {
+				"min_rate": 12
+			}
+		}
+	},
+	"errors": []
+}

@@ -22,6 +22,7 @@ var (
 	makers map[uint32]string
 )
 
+// load reads the registry's table into makers: gzipped, a prefix and its maker a line.
 func load() {
 	makers = map[uint32]string{}
 	z, err := gzip.NewReader(bytes.NewReader(table))

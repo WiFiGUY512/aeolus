@@ -14,6 +14,7 @@ type LockedError struct {
 	By   NodeID
 }
 
+// Error says which path is locked, and by which node.
 func (e *LockedError) Error() string {
 	return fmt.Sprintf("%s is locked by %s", e.Path, e.By)
 }

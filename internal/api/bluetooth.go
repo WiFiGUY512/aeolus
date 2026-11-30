@@ -4,10 +4,9 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/WiFiGUY512/aeolus/internal/access"
 	"github.com/WiFiGUY512/aeolus/internal/change"
@@ -127,7 +126,7 @@ func (s *Server) bluetoothDevice(w http.ResponseWriter, r *http.Request, c call)
 		return err
 	}
 	// Who may view none of the APs that heard it hears nothing of it.
-	if !ok || (len(seen) == 0 && !slicesContain(aps, d.LastAP)) {
+	if !ok || (len(seen) == 0 && !slices.Contains(aps, d.LastAP)) {
 		return errNotFound
 	}
 	if seen == nil {
@@ -150,20 +149,9 @@ func (s *Server) bluetoothRename(w http.ResponseWriter, r *http.Request, c call)
 	if !bleMACRE.MatchString(mac) {
 		return badRequest("a MAC such as c1:00:00:00:00:01")
 	}
-	var body struct {
-		Name string `json:"name"`
-	}
-	if err := readJSON(r, &body); err != nil {
+	name, err := nameGiven(r)
+	if err != nil {
 		return err
-	}
-	name := strings.Join(strings.Fields(body.Name), " ")
-	if utf8.RuneCountInString(name) > clientNameMost {
-		return badRequest("name: at most %d characters", clientNameMost)
-	}
-	for _, ch := range name {
-		if unicode.IsControl(ch) || ch == utf8.RuneError {
-			return badRequest("name: letters, digits, spaces and marks, on one line")
-		}
 	}
 	d, ok, err := s.conds.BluetoothDeviceKnown(mac)
 	if err != nil {
@@ -181,13 +169,4 @@ func (s *Server) bluetoothRename(w http.ResponseWriter, r *http.Request, c call)
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"mac": mac, "name": name})
 	return nil
-}
-
-func slicesContain(aps []hierarchy.NodeID, ap hierarchy.NodeID) bool {
-	for _, a := range aps {
-		if a == ap {
-			return true
-		}
-	}
-	return false
 }

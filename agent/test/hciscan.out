@@ -1,0 +1,34 @@
+extended: true; not: false; an error: false
+no answer: null null null null null null
+an answer: [ 1, 66, 32, 12 ]; none: null
+extended: scan, each device once: { "scan": true, "once": true }
+extended: scan, every advertisement: { "scan": true, "once": false }
+extended: scan, once a period: { "scan": true, "once": true }
+extended: stop: { "scan": false, "once": false }
+in small letters: { "scan": true, "once": false }
+scan, each device once: { "scan": true, "once": true }
+scan, every advertisement: { "scan": true, "once": false }
+stop: { "scan": false, "once": false }
+not of scanning: null null null null null null null
+the first line alone is read: { "scan": true, "once": false }
+shared: true true true; not: false false false false false false
+stop: hcitool -i hci0 cmd 0x08 0x000c 00 00
+stop, extended: hcitool -i hci0 cmd 0x08 0x0042 00 00 00 00 00 00
+== listening
+echo $$ > '/var/run/aeolus/ble-scan.pid'
+c() { hcitool -i hci0 cmd 0x08 "$@" 2>/dev/null | awk 'END { exit !($4 == "00") }'; }
+c 0x0041 00 00 01 00 10 00 10 00 || exit 1
+c 0x0042 01 00 00 00 00 00 || exit 1
+trap 'kill $s 2>/dev/null; c 0x0042 00 00 00 00 00 00; exit 0' INT TERM
+while :; do sleep 30 & s=$!; wait $s; done
+== actively
+echo $$ > '/tmp/x/ble-scan.pid'
+c() { hcitool -i hci1 cmd 0x08 "$@" 2>/dev/null | awk 'END { exit !($4 == "00") }'; }
+c 0x0041 01 00 01 01 10 00 10 00 || exit 1
+c 0x0042 01 00 00 00 00 00 || exit 1
+trap 'kill $s 2>/dev/null; c 0x0042 00 00 00 00 00 00; exit 0' INT TERM
+while :; do sleep 30 & s=$!; wait $s; done
+== listening, on a shared radio
+c 0x0041 00 00 01 00 00 02 30 00 || exit 1
+== actively, on a shared radio
+c 0x0041 01 00 01 01 00 02 30 00 || exit 1

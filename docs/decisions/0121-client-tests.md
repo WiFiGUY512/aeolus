@@ -1,6 +1,6 @@
 # 0121. A client test from the scan radio
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-11
 - Proposed by: Griff, on seeing the C-360's spare radio join a test network as a client: "Are you able to use the C-360 spare radio as a client to do this testing? That would be so cool." And before, 2026-10-08: the spare radio as a client, with a speed test to the AP, to a server on the premises and to the internet, "a full view of the chokepoints in the system". Written up by Claude
 - Refines: 0081, 0104, 0116, 0118

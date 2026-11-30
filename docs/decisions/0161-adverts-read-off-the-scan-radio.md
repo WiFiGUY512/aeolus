@@ -1,6 +1,6 @@
 # 0161. Adverts read off the scan radio
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-14
 - Proposed by: Griff, on the neighbour map showing the two C-360s as strangers: "why arent the 3360s formining neighbor relationships"; then "there has to be a way to encode the wire side IP address of an AP in the airspace hello, OR hear a hello and respond with a wireside ip address", and "I want this to be able to work without the manager being online". Written up by Claude
 - Refines: 0073, 0116

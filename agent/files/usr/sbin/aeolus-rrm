@@ -76,7 +76,8 @@ import * as fs from 'fs';
 import * as socket from 'socket';
 import { cursor } from 'uci';
 import { connect } from 'ubus';
-import { openlog, syslog, LOG_PID, LOG_DAEMON, LOG_INFO, LOG_WARNING } from 'log';
+import { openlog, LOG_PID, LOG_DAEMON } from 'log';
+import { log, note, read, store, now } from 'aeolus.base';   // what every daemon needs, written once
 import * as rrm from 'aeolus.rrm';
 import * as measure from 'aeolus.measure';
 import * as letgo from 'aeolus.letgo';
@@ -161,32 +162,7 @@ let bus = connect();
 let wifi_names = wifinames.keeper();   // what netifd's Wi-Fi status last said of each radio it is not setting up (0301)
 openlog('aeolus-rrm', LOG_PID, LOG_DAEMON);
 
-function log(fmt, ...args) {
-	syslog(LOG_INFO, fmt, ...args);
-}
-
-function note(fmt, ...args) {
-	syslog(LOG_WARNING, fmt, ...args);
-}
-
-function read(path) {
-	let v = fs.readfile(path);
-	return v == null ? null : trim(v);
-}
-
-function store(path, data) {
-	let tmp = path + '.new';
-	if (fs.writefile(tmp, data) == null)
-		return false;
-	return fs.rename(tmp, path);
-}
-
-// now is monotonic time in seconds, to the microsecond.
-function now() {
-	let c = clock(true);
-	return c[0] + c[1] / 1e9;
-}
-
+// dbm is a signal as a whole number of dBm, from -127 to 0, or null where it is none.
 function dbm(v) {
 	return type(v) in ['int', 'double'] && v >= -127 && v <= 0 ? int(v < 0 ? v - 0.5 : v) : null;
 }
@@ -281,6 +257,9 @@ function settings() {
 		still_until: hs?.['.type'] == 'hold' ? int(hs.until ?? 0) : 0, still_why: hs?.why,
 		// The powers Aeolus sets, which aeolus-power holds (0349), by radio.
 		powers: power.wanted(c.get_all('aeolus', 'aeolus_power')),
+		// The channels kept for clients that keep to one (0411): this AP's,
+		// by band, and every such client's.
+		keep: rrm.keeps(s?.keep), keep_for: rrm.keeps_for(s?.keep_for),
 	};
 }
 
@@ -298,16 +277,18 @@ function when_said(t) {
 }
 
 // management is the address of the interface that holds the default route,
-// as the agent finds its management (0040).
+// as the agent finds its management (0040): not a route put in a table of
+// its own, as a portal's own end's is (0371).
 function management() {
 	for (let i in bus.call('network.interface', 'dump')?.interface ?? [])
 		if (!i.ip4table)
 			for (let r in i.route ?? [])
-				if (r.target == '0.0.0.0' && r.mask == 0)
+				if (r.target == '0.0.0.0' && r.mask == 0 && r.table == null)
 					return i['ipv4-address']?.[0]?.address;
 	return null;
 }
 
+// ifindex is an interface's index, as sysfs says it.
 function ifindex(name) {
 	return read(`/sys/class/net/${name}/ifindex`);
 }
@@ -329,6 +310,7 @@ function calm(r) {
 	r.hot_sum = 0;
 }
 
+// record keeps a move, and of them all the last KEPT.
 function record(m) {
 	push(moves, m);
 	if (length(moves) > KEPT)
@@ -712,6 +694,9 @@ const DFS_LOOK_OFF = '/etc/aeolus/dfs-look-off';   // Aeolus stopped dfs-look; k
 const MOVER_EVERY = 60;
 let mover = { at: null, wanted: null };
 
+// one_mover sees that one thing alone moves this AP's channels (0261):
+// where RRM moves them, the port's dfs-look is stopped, and it runs again
+// where RRM no longer does.
 function one_mover(at) {
 	let wanted = cfg.on && cfg.moves;
 	if (wanted === mover.wanted && mover.at != null && at - mover.at < MOVER_EVERY)
@@ -733,6 +718,8 @@ function one_mover(at) {
 	}
 }
 
+// look reads RRM's settings again and acts on what changed: turned on or
+// off, and a test window begun or over (0344).
 function look(at) {
 	let was = cfg.on;
 	cfg = settings();
@@ -1953,6 +1940,24 @@ function pre_follow(r, c, at) {
 	end_claim(r, 'failed');
 }
 
+// keep_said logs what a channel kept for a client asks of a radio (0411),
+// once each time that changes.
+function keep_said(r, k) {
+	let said = k == null ? null : k.to != null ? 'to ' + k.to : k.why == 'here' ? 'here' : 'client ' + k.mac;
+	if (said == r.kept)
+		return;
+	let was = r.kept;
+	r.kept = said;
+	if (k?.to != null)
+		log('%s: keeps channel %d for a client that keeps to it (0411): it moves there from %d', r.band, k.to, r.channel);
+	else if (k?.why == 'here')
+		log('%s: on channel %d, which it keeps for a client that keeps to it (0411): it stays there', r.band, r.channel);
+	else if (k?.why == 'client')
+		log('%s: %s keeps to channel %d and is on it: the radio stays there while it is (0411)', r.band, k.mac, r.channel);
+	else if (was != null)
+		log('%s: no channel is kept for a client now (0411)', r.band);
+}
+
 // decide moves the radios that should (0073). A move is claimed in hellos
 // first, and made HOLD later, unless a neighbour's claim at the same time
 // goes first, or it is no longer worth it. Planned moves wait for their
@@ -1973,9 +1978,15 @@ function decide(at, list) {
 		let others = claims(at, r.band);
 		if (length(others))
 			claimed[r.band] = at;
+		// A channel kept for a client (0411): this AP's, which the radio
+		// moves to and holds, moves set off or not; or a client that keeps
+		// to the radio's channel is on it, and it is not moved away. A
+		// channel set, or a test window, comes first.
+		let k = r.pinned || held ? null : rrm.kept(r.band, r.channel, cfg.keep, cfg.keep_for, length(cfg.keep_for) ? stations(r) : null);
+		keep_said(r, k);
 		// Held still in a test window (0344): nothing planned, and a claim
 		// withdrawn, its radar check let go of with it.
-		if (!cfg.moves || r.pinned || held) {
+		if ((!cfg.moves && k?.to == null) || r.pinned || held || k?.hold) {
 			if (r.claim && held)
 				pre_end(r.claim);
 			if (r.claim)
@@ -1995,6 +2006,15 @@ function decide(at, list) {
 		let far = dark ? [] : far_targets(r, these, at, blot);
 		let wide = dark ? [] : wide_targets(r, these, at, blot);
 		let c = r.claim;
+		// To the channel kept here (0411), claimed as any move is, one at a
+		// time among neighbours; a claim for another move gives way to it.
+		if (k?.to != null && c?.move?.why != 'keep') {
+			if (c)
+				end_claim(r, 'withdrawn');
+			if (!cooling(r.band) && !length(others) && at - (claimed[r.band] ?? -SETTLE) >= SETTLE)
+				claim(r, at, k.to, 'keep', cur?.cost ?? 0, false, false);
+			continue;
+		}
 		if (c) {
 			// Two claims at once: the tie-break says which goes first.
 			for (let o in others)
@@ -2017,7 +2037,9 @@ function decide(at, list) {
 			// near and the block it claimed still keeps apart. Widening
 			// (0329) stands while the block is still one it may widen to.
 			let own = c.move?.why == 'own';
-			if (!(wid ? t && rrm.widen(cur, [t], cl, cfg.margin) :
+			// A keep's move (0411) stands while this AP keeps that channel.
+			let keeping = c.move?.why == 'keep';
+			if (keeping ? k?.to != c.to : !(wid ? t && rrm.widen(cur, [t], cl, cfg.margin) :
 			    own ? t && near_own(r, cur?.members ?? [r.channel]) :
 			    c.radar ? rrm.radar_reason(cur, plain, t, cl, cfg.margin) : rrm.reason(cur, t, cl, cfg.margin, r.hot, c.start))) {
 				end_claim(r, 'withdrawn');
@@ -2471,6 +2493,7 @@ function powers() {
 	return slice(out, 0, 4);
 }
 
+// write keeps what RRM knows, for the agent's report; where RRM is off, that alone.
 function write(at) {
 	if (!cfg.on) {
 		store(out, sprintf('%J', { at: time(), on: false }));
@@ -2618,6 +2641,7 @@ function stop() {
 	exit(0);
 }
 
+// main runs radio resource management until it is asked to stop.
 function main() {
 	signal('SIGTERM', stop);
 	signal('SIGINT', stop);

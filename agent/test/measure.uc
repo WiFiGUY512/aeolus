@@ -13,6 +13,13 @@ import * as measure from 'aeolus.measure';
 printf('mode %J %J %J %J %J %J\n', measure.mode([123, 6, 0, 96, 0]), measure.mode([0x20, 0, 0, 0, 0]), measure.mode([0x40, 0, 0, 0, 0]),
 	measure.mode([0, 0, 0, 0, 0]), measure.mode([]), measure.mode(null));
 
+// How a client is asked of the BSS it is on (0399): from its table where
+// it keeps one, with no time to listen; else to measure, passively or with
+// a probe; one whose table said nothing, to measure where it can; and none
+// that takes no request.
+printf('own %J %J %J %J, its table said nothing %J %J, none %J %J %J\n', measure.own([123, 6, 0, 96, 0]), measure.own([0x33, 0, 0, 0, 0]), measure.own([0x20, 0, 0, 0, 0]),
+	measure.own([0x41, 8, 1, 0, 0]), measure.own([123, 6, 0, 96, 0], true), measure.own([0x41, 8, 1, 0, 0], true), measure.own([0x01, 0, 0, 0, 0]), measure.own([]), measure.own(null));
+
 // The operating class of a 20 MHz channel.
 printf('op class %J %J %J %J %J %J %J\n', measure.op_class(2437, 6), measure.op_class(2484, 14), measure.op_class(5180, 36), measure.op_class(5260, 52),
 	measure.op_class(5500, 100), measure.op_class(5785, 157), measure.op_class(5975, 5));
@@ -24,6 +31,9 @@ let r2 = '<3>BEACON-RESP-RX 04:4a:69:29:d3:26 1 00 796426236a1f00000000b04300605
 printf('report %J\n', measure.report(r1));
 printf('report %J\n', measure.report(r2));
 printf('report, half a dB %J\n', measure.report(replace(r1, '0e6cff3a', '0e61ff3a'))?.dbm);
+// One from the client's table (0399) says no start and no time listened,
+// and is read as one measured.
+printf('report, from its table %J\n', measure.report(replace(r1, 'aafa7d3a060100007800', '00000000000000000000')));
 // One that writes its signal as a signed dBm (0xc2, -62): read so; and one
 // that is no signal heard (0x10, -102 dBm).
 printf('report, a signed dBm %J, -102 %J\n', measure.report(replace(r1, '0e6cff3a', '0ec2ff3a')), measure.report(replace(r1, '0e6cff3a', '0e10ff3a')));

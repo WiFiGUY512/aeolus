@@ -116,13 +116,9 @@ type recordingView struct {
 // the latest first, at most 200.
 func (s *Server) recordingsList(w http.ResponseWriter, r *http.Request, c call) error {
 	q := r.URL.Query()
-	hours := 168
-	if v := q.Get("hours"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 || n > 720 {
-			return badRequest("hours: from 1 to 720")
-		}
-		hours = n
+	hours, err := hoursOf(r, 168, 720)
+	if err != nil {
+		return err
 	}
 	aps := mayView(c, hierarchy.NodeID(q.Get("under")))
 	recs, err := s.conds.Recordings(time.Now().Add(-time.Duration(hours)*time.Hour), aps, recordingsListed)

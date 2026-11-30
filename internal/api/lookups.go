@@ -134,17 +134,13 @@ func most(places []dnslog.Place) []dnslog.Place {
 // first few each time, from the attempts kept, and join_places their
 // domains: there with or without a server.
 func (s *Server) clientLookups(w http.ResponseWriter, r *http.Request, c call) error {
-	mac := strings.ToLower(r.PathValue("mac"))
-	if !macRE.MatchString(mac) {
-		return badRequest("a client is named by its MAC, such as aa:bb:cc:00:11:22")
+	mac, err := clientMAC(r)
+	if err != nil {
+		return err
 	}
-	hours := 24
-	if h := r.URL.Query().Get("hours"); h != "" {
-		n, err := strconv.Atoi(h)
-		if err != nil || n < 1 || n > 720 {
-			return badRequest("hours is a whole number from 1 to 720")
-		}
-		hours = n
+	hours, err := hoursOf(r, 24, 720)
+	if err != nil {
+		return err
 	}
 	cl, ok, err := s.conds.ClientOf(mac)
 	if err != nil {
@@ -313,13 +309,9 @@ func topOf(ctx context.Context, base, token string, hours int) *topKept {
 // at}, or error. A log is read at most every five minutes, the latest
 // twenty thousand lookups of it, and nothing of it is kept beyond that.
 func (s *Server) lookupsTop(w http.ResponseWriter, r *http.Request, c call) error {
-	hours := 24
-	if h := r.URL.Query().Get("hours"); h != "" {
-		n, err := strconv.Atoi(h)
-		if err != nil || n < 1 || n > 168 {
-			return badRequest("hours is a whole number from 1 to 168")
-		}
-		hours = n
+	hours, err := hoursOf(r, 24, 168)
+	if err != nil {
+		return err
 	}
 	t := c.state.Org.Locations
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)

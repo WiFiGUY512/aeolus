@@ -1,0 +1,204 @@
+{
+ "interfaces": {
+  "Ethernet10": {
+   "name": "Ethernet10",
+   "description": "to the core",
+   "interfaceStatus": "connected",
+   "lineProtocolStatus": "up",
+   "hardware": "ethernet",
+   "bandwidth": 10000000000,
+   "duplex": "duplexFull",
+   "mtu": 9214,
+   "forwardingModel": "bridged",
+   "interfaceStatistics": {
+    "inBitsRate": 1234.5,
+    "outBitsRate": 2345.6,
+    "inPktsRate": 1.0,
+    "outPktsRate": 2.0,
+    "updateInterval": 300.0
+   },
+   "interfaceCounters": {
+    "inOctets": 987654321012,
+    "outOctets": 123456789012,
+    "inUcastPkts": 10,
+    "outUcastPkts": 20,
+    "inDiscards": 0,
+    "outDiscards": 42,
+    "totalInErrors": 0,
+    "totalOutErrors": 0,
+    "linkStatusChanges": 3,
+    "counterRefreshTime": 1794600000.5,
+    "lastClear": 1794000000.0,
+    "inputErrorsDetail": {
+     "fcsErrors": 0,
+     "runtFrames": 0
+    },
+    "outputErrorsDetail": {
+     "collisions": 0
+    }
+   }
+  },
+  "Ethernet2": {
+   "name": "Ethernet2",
+   "description": "",
+   "interfaceStatus": "notconnect",
+   "lineProtocolStatus": "down",
+   "hardware": "ethernet",
+   "bandwidth": 0,
+   "duplex": "duplexUnknown",
+   "mtu": 9214,
+   "forwardingModel": "bridged",
+   "interfaceStatistics": {
+    "inBitsRate": 1234.5,
+    "outBitsRate": 2345.6,
+    "inPktsRate": 1.0,
+    "outPktsRate": 2.0,
+    "updateInterval": 300.0
+   },
+   "interfaceCounters": {
+    "inOctets": 0,
+    "outOctets": 0,
+    "inUcastPkts": 10,
+    "outUcastPkts": 20,
+    "inDiscards": 0,
+    "outDiscards": 0,
+    "totalInErrors": 0,
+    "totalOutErrors": 0,
+    "linkStatusChanges": 0,
+    "counterRefreshTime": 1794600000.5,
+    "lastClear": 1794000000.0,
+    "inputErrorsDetail": {
+     "fcsErrors": 0,
+     "runtFrames": 0
+    },
+    "outputErrorsDetail": {
+     "collisions": 0
+    }
+   }
+  },
+  "Ethernet1": {
+   "name": "Ethernet1",
+   "description": "an AP",
+   "interfaceStatus": "connected",
+   "lineProtocolStatus": "up",
+   "hardware": "ethernet",
+   "bandwidth": 2500000000,
+   "duplex": "duplexFull",
+   "mtu": 9214,
+   "forwardingModel": "bridged",
+   "interfaceStatistics": {
+    "inBitsRate": 1234.5,
+    "outBitsRate": 2345.6,
+    "inPktsRate": 1.0,
+    "outPktsRate": 2.0,
+    "updateInterval": 300.0
+   },
+   "interfaceCounters": {
+    "inOctets": 5000000,
+    "outOctets": 9000000,
+    "inUcastPkts": 10,
+    "outUcastPkts": 20,
+    "inDiscards": 2,
+    "outDiscards": 0,
+    "totalInErrors": 7,
+    "totalOutErrors": 1,
+    "linkStatusChanges": 5,
+    "counterRefreshTime": 1794600000.5,
+    "lastClear": 1794000000.0,
+    "inputErrorsDetail": {
+     "fcsErrors": 7,
+     "runtFrames": 0
+    },
+    "outputErrorsDetail": {
+     "collisions": 0
+    }
+   }
+  },
+  "Ethernet3/1": {
+   "name": "Ethernet3/1",
+   "description": "old hub",
+   "interfaceStatus": "connected",
+   "lineProtocolStatus": "up",
+   "hardware": "ethernet",
+   "bandwidth": 100000000,
+   "duplex": "duplexHalf",
+   "mtu": 9214,
+   "forwardingModel": "bridged",
+   "interfaceStatistics": {
+    "inBitsRate": 1234.5,
+    "outBitsRate": 2345.6,
+    "inPktsRate": 1.0,
+    "outPktsRate": 2.0,
+    "updateInterval": 300.0
+   },
+   "interfaceCounters": {
+    "inOctets": 100,
+    "outOctets": 200,
+    "inUcastPkts": 10,
+    "outUcastPkts": 20,
+    "inDiscards": 0,
+    "outDiscards": 0,
+    "totalInErrors": 0,
+    "totalOutErrors": 0,
+    "linkStatusChanges": 0,
+    "counterRefreshTime": 1794600000.5,
+    "lastClear": 1794000000.0,
+    "inputErrorsDetail": {
+     "fcsErrors": 0,
+     "runtFrames": 0
+    },
+    "outputErrorsDetail": {
+     "collisions": 0
+    }
+   }
+  },
+  "Port-Channel2": {
+   "name": "Port-Channel2",
+   "interfaceStatus": "connected",
+   "hardware": "portChannel",
+   "bandwidth": 5000000000,
+   "interfaceCounters": {
+    "inOctets": 1,
+    "outOctets": 2,
+    "inDiscards": 0,
+    "outDiscards": 0,
+    "totalInErrors": 0,
+    "totalOutErrors": 0,
+    "linkStatusChanges": 1
+   }
+  },
+  "Vlan20": {
+   "name": "Vlan20",
+   "interfaceStatus": "connected",
+   "hardware": "vlan",
+   "bandwidth": 0
+  },
+  "Management1": {
+   "name": "Management1",
+   "interfaceStatus": "connected",
+   "hardware": "ethernet",
+   "bandwidth": 1000000000,
+   "duplex": "duplexFull",
+   "interfaceCounters": {
+    "inOctets": 5,
+    "outOctets": 6,
+    "inDiscards": 0,
+    "outDiscards": 0,
+    "totalInErrors": 0,
+    "totalOutErrors": 0,
+    "linkStatusChanges": 1
+   }
+  },
+  "Loopback0": {
+   "name": "Loopback0",
+   "interfaceStatus": "connected",
+   "hardware": "loopback"
+  },
+  "Ethernet4": {
+   "name": "Ethernet4",
+   "interfaceStatus": "connected",
+   "hardware": "ethernet",
+   "bandwidth": 1000000000
+  }
+ }
+}

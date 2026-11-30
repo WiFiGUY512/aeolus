@@ -15,11 +15,12 @@
 // carry a VNI into the AP's own bridge, on its untagged network or a VLAN
 // (0335): a monitoring server at its far end is then on that network.
 
-import { h, link } from '../dom.js';
+import { h, link, svg } from '../dom.js';
 import { schema } from '../api.js';
-import { group, value, origin, ago, secondsAgo, probeOnly, PROBE_ONLY, uplinkJudgment, switchPort } from '../format.js';
+import { group, value, origin, ago, secondsAgo, probeOnly, PROBE_ONLY, uplinkJudgment, switchPort, rate as gbit, speedShort as short } from '../format.js';
 import { tabBar, pick, bandOf, pageBand } from '../layout.js';
 import { configs } from './sections.js';
+import { given } from '../names.js';
 import { bandsSection } from './bands.js';
 import { neighboursSection, ratingsSection } from './neighbours.js';
 import { powerSection } from './power.js';
@@ -36,25 +37,28 @@ import { vxlanPath, probed } from './path.js';
 import { networkTab } from './network.js';
 import { pathTab } from './pathout.js';
 import { uplinkSection } from './uplink.js';
+import { switchesSection } from './switches.js';
+import { spectrumSection } from './spectrum.js';
 
 // Radios and Wired are tabs of their own (0284). Wired's Network Paths
 // (Griff, 2026-10-12): how long the networks' own services take to answer
 // (0141), and on an AP its own way out before that (0142). Its Uplink: what
 // each AP's uplink carried, a minute at a time, against its link (0351).
-const WIRED = [['ethernet', 'Ethernet'], ['uplink', 'Uplink'], ['tunnels', 'Tunnels'], ['paths', 'Network Paths']];
+const WIRED = [['ethernet', 'Ethernet'], ['uplink', 'Uplink'], ['switches', 'Switches'], ['tunnels', 'Tunnels'], ['paths', 'Network Paths']];
 // Radios' parts: the band cards with their settings and channel maps
 // (0075), the other Aeolus APs each hears, how it rates each channel
 // (0073), and the other networks heard (0106); power control, with its
 // clients (0077, 0206); how busy each channel was, minute by minute
-// (0207); and how each radio's beacons went over time (0350). Bands and
+// (0207); how each radio's beacons went over time (0350); and the band
+// along its frequencies, where each radio is and what is heard (0418). Bands and
 // their channel maps are one part (Griff, 2026-10-09); an old link to
 // Channels lands there.
-const RADIOS = [['bands', 'Settings'], ['neighbours', 'Neighbours'], ['power', 'Power'], ['load', 'Load'], ['beacons', 'Beacons'], ['ratings', 'Ratings'], ['airspace', 'Networks heard']];
+const RADIOS = [['bands', 'Settings'], ['spectrum', 'Spectrum'], ['neighbours', 'Neighbours'], ['power', 'Power'], ['load', 'Load'], ['beacons', 'Beacons'], ['ratings', 'Ratings'], ['airspace', 'Networks heard']];
 
 // The port fields offered, in order: on or off, its speed (0094), its mode
 // and VLANs. LACP and its bond are not applied yet, and the uplink is the
 // agent's own setting.
-const FIELDS = ['enabled', 'speed', 'mode', 'untagged', 'tagged'];
+const FIELDS = ['enabled', 'speed', 'mode', 'untagged', 'tagged', 'sign_in'];
 
 const RELOAD = "Applying reloads each AP's network: wired clients on this port drop briefly. An AP that can no longer reach Aeolus puts its old settings back within 90 seconds.";
 
@@ -90,6 +94,7 @@ export async function radiosTab(ctx, base, id, page, view, ap, edit) {
 	else if (view === 'load') body = await loadSection(ctx, at, band);
 	else if (view === 'beacons') body = await beaconsSection(at, band, !!ap);
 	else if (view === 'airspace') body = await airspaceSection(ctx, at, band);
+	else if (view === 'spectrum') body = await spectrumSection(ctx, at, await rows(), band);
 	else body = bandsSection(ctx, id, page, ap?.cfg?.condition?.state, await rows());
 	// The live view stops once its page is left (0207 part 2).
 	if (view !== 'load' || !watchingAt(id)) stopWatching();
@@ -104,8 +109,12 @@ export const radiosBar = (base, view, end) => tabBar(`${base}/radios`, RADIOS, r
 // wiredTab draws the Wired tab of a Locations node whose page is at base:
 // its part sub, as radiosTab.
 export async function wiredTab(ctx, base, id, page, sub, ap, edit) {
-	sub = pick(WIRED, sub);
-	const bar = tabBar(`${base}/wired`, WIRED, sub, true);
+	// The switches' ports (0357) are a folder's: an AP's page has its own
+	// uplink.
+	const parts = ap ? WIRED.filter(([k]) => k !== 'switches') : WIRED;
+	sub = pick(parts, sub);
+	const bar = tabBar(`${base}/wired`, parts, sub, true);
+	if (sub === 'switches') return [bar, await switchesSection(ctx, id)];
 	if (sub === 'paths') return [bar, ap && pathTab(ap.cfg?.condition), await networkTab(ctx, id)].flat().filter(Boolean);
 	if (sub === 'uplink') return [bar, await uplinkSection(ctx, id, page, ap)];
 	const body = sub === 'tunnels' ? await tunnels(ctx, id, page, ap, edit) : await ethernet(ctx, id, page, ap, edit);
@@ -733,17 +742,14 @@ const opened = new Set();
 // jackIcon is an RJ45 jack as people know it from the front: its body, the
 // latch's slot below, and its eight pins (Griff, 2026-10-09; 0093).
 function jackIcon() {
-	const ns = 'http://www.w3.org/2000/svg';
-	const el = (tag, attrs) => {
-		const e = document.createElementNS(ns, tag);
-		for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
-		return e;
-	};
-	const svg = el('svg', { viewBox: '0 0 44 36', 'aria-hidden': 'true' });
-	svg.append(el('polygon', { class: 'body', points: '2,2 42,2 42,26 32,26 32,34 12,34 12,26 2,26' }),
-		...[7.5, 11.5, 15.5, 19.5, 23.5, 27.5, 31.5, 35.5].map((x) => el('line', { class: 'pin', x1: x, y1: 6, x2: x, y2: 13 })));
-	return h('span', { class: 'icon' }, svg);
+	return h('span', { class: 'icon' }, svg('svg', { viewBox: '0 0 44 36', 'aria-hidden': 'true' },
+		svg('polygon', { class: 'body', points: '2,2 42,2 42,26 32,26 32,34 12,34 12,26 2,26' }),
+		[7.5, 11.5, 15.5, 19.5, 23.5, 27.5, 31.5, 35.5].map((x) => svg('line', { class: 'pin', x1: x, y1: 6, x2: x, y2: 13 }))));
 }
+
+// SPARE is what a spare port's details say (0382).
+const SPARE = "No: this is one of the AP's LAN ports, and its config has it on nothing, so it is down. Give it a mode and it joins the AP's network. "
+	+ "A cable from it back to the switch the uplink is on makes a loop, unless spanning tree runs on the AP.";
 
 // jackState is how a port is drawn (0093). On a folder: white where it is
 // set, the uplink and a bond's members included; grey where it is not, or
@@ -766,7 +772,6 @@ function jack(name, state, under, title, onclick, marks = []) {
 
 // mbit reads a link's speed ("2500F") in Mbit/s.
 const mbit = (speed) => Number(/^(\d+)/.exec(speed || '')?.[1] || 0);
-const gbit = (m) => (m >= 1000 ? `${m / 1000} Gbit/s` : `${m} Mbit/s`);
 
 // speedSet is the speed a port is set to (0094), as a template says it:
 // Auto, the port and the far end agreeing it, unless it is set, as 1GbE or
@@ -776,8 +781,7 @@ function speedSet(kf, base, name) {
 	return v === undefined || v === 'auto' ? 'Auto' : gbe(v);
 }
 
-// short writes a speed the short way, 2.5G or 100M; gbe a port's, 10GbE.
-const short = (m) => (m >= 1000 ? `${m / 1000}G` : `${m}M`);
+// gbe writes the speed a port can go to, 10GbE.
 const gbe = (m) => (m >= 1000 ? `${m / 1000}GbE` : `${m}M`);
 
 // sync says a link as its port and the speed it synced at, "10GbE
@@ -1144,6 +1148,15 @@ function portJack(c, name, reps, pick) {
 	// Where spanning tree runs, the port's state in it, as its AP says (0095).
 	const stp = !folder ? reps[0]?.p.stp : null;
 	const blocked = stp === 'blocking';
+	// Spare (0382): the board's LAN port that the AP's config has on
+	// nothing. A mode brings it into the uplink's bridge.
+	const spare = reps.length > 0 && reps.every((r) => r.p.spare === true);
+	// Sign-in on it (0383), as its AP says: held until a device signs in.
+	const signIn = !folder ? reps[0]?.p.sign_in : null;
+	const signedIn = signIn?.signed_in === true;
+	const signSaid = signIn && (signedIn
+		? `${signIn.mac ? `${given(signIn.mac) || signIn.mac} signed in` : 'a device signed in'}${signIn.ago != null ? ` ${ago(Date.now() - signIn.ago * 1000)}` : ''}: open`
+		: signIn.running ? 'shut until a device signs in (802.1X)' : `shut, and no one can sign in: ${signIn.why || 'hostapd does not run on it'}`);
 	// Where the uplink is two ports, its bond taken apart (0096): which is the
 	// path out, the AP's traffic's, and the switch port each port is on.
 	const twoUp = !folder && allUplink && new Set([...kind.ports.values()].flat().filter((r) => r.p.uplink).map((r) => r.p.name)).size > 1;
@@ -1200,9 +1213,12 @@ function portJack(c, name, reps, pick) {
 			twoUp && row('Uplink', path ? "the path out, which the AP's traffic takes" : 'standby: the AP takes it if the path out goes'),
 			row('Switch port', nb),
 			row('Spanning tree', stp && (blocked ? h('span', { class: 'chip warn' }, 'blocking: a second path to the network') : stp)),
+			spare && row('In use', h('span', { class: 'sub' }, SPARE)),
+			signIn && row('Sign-in', h('span', { class: `chip ${signedIn ? 'ok' : signIn.running ? 'idle' : 'bad'}` }, signSaid)),
 			!vlanLine && row('Mode', mode ?? h('span', { class: 'sub' }, 'not set')),
 			row('Port', [what ?? h('span', { class: 'sub' }, 'not set'), from.length > 0 && h('span', { class: 'whence' }, from.join(', '))]),
 			vlanLine,
+			!folder && !allUplink && row('Hosts', hostsOn(reps[0]?.cfg?.condition?.state, name)),
 			row('Power', power)].filter(Boolean));
 		// A port with a draft opens on it.
 		if (canEdit && !allUplink && c.drafted(name)) show(editForm);
@@ -1211,6 +1227,7 @@ function portJack(c, name, reps, pick) {
 	const marks = [(uplinkOn.length > 0 || allUplink) && (!twoUp || path) && h('span', { class: 'up', title: path ? 'the path out' : allUplink ? 'the uplink' : `the uplink on ${uplinkOn.map((r) => r.ap.name).join(', ')}` }, '↑'),
 		power && h('span', { class: 'poe', title: power }, '⚡'),
 		blocked && h('span', { class: 'stpblock', title: 'blocked by spanning tree: a second path to the network' }, '⊘'),
+		signIn && h('span', { class: signedIn ? 'signed' : 'held', title: `Sign-in: ${signSaid}` }, signedIn ? '🔓' : '🔒'),
 		reps.some((r) => r.cfg?.condition?.state?.report?.vxlan?.loops?.some((l) => l.port === name)) && h('span', { class: 'loop', title: 'off its tunnels: a loop' }, '!')];
 	const choose = (e) => {
 		pick(name, detail);
@@ -1229,10 +1246,24 @@ function portJack(c, name, reps, pick) {
 		return group;
 	}
 	const p0 = reps[0]?.p;
-	let under = folder ? [speedSet(kf, base, name), mode].filter(Boolean).join(' · ') : p0 ? (p0.carrier ? gbit(mbit(p0.speed)) : p0.up ? 'no link' : 'down') : '';
+	let under = folder ? [speedSet(kf, base, name), mode].filter(Boolean).join(' · ') : p0 ? (p0.carrier ? gbit(mbit(p0.speed)) : p0.up ? 'no link' : spare ? 'spare' : 'down') : '';
 	if (twoUp) under = path ? `${under} · path out` : blocked ? 'blocked' : p0?.carrier ? 'standby' : under;
+	// What is plugged into it (0378), on an AP's own page.
+	const plugged = !folder && !allUplink ? (reps[0]?.cfg?.condition?.state?.report?.wired || []).filter((x) => x.port === name).length : 0;
+	if (plugged) under = `${under} · ${plugged} host${plugged === 1 ? '' : 's'}`;
 	return jack(name, jackState(folder, { off, set: configured, carrier: !!p0?.carrier, blocked }), blocked ? 'blocked' : under,
-		[name, mode, what && text(what)].filter(Boolean).join(' · '), choose, marks);
+		[name, mode, what && text(what), spare && 'spare: on nothing yet'].filter(Boolean).join(' · '), choose, marks);
+}
+
+// hostsOn is the hosts an AP's last report (state) lists on one of its
+// ports (0378): each by what a person called it, and its MAC, with its
+// VLAN and when it was last heard.
+// Clients, On AP ports has the rest of each. Null where it lists none.
+function hostsOn(state, port) {
+	const list = (state?.report?.wired || []).filter((x) => x.port === port);
+	if (!list.length) return null;
+	return list.map((x) => h('div', null, given(x.mac) && `${given(x.mac)} `, h('span', { class: given(x.mac) ? 'sub mono' : 'mono' }, x.mac),
+		x.vlan ? h('span', { class: 'sub' }, ` · VLAN ${x.vlan}`) : null, h('span', { class: 'sub' }, ` · heard ${secondsAgo(x.ago, state.at)}`)));
 }
 
 // vniPath is where a tunnel port sets one of a VNI's fields (0058, 0059).
@@ -1307,6 +1338,8 @@ function portForm(ctx, d, here, nodeName, name, fields, close, edit, kind = { ba
 		};
 		show('untagged', m === 'access' || m === 'trunk');
 		show('tagged', m === 'trunk');
+		// Sign-in (0383) holds a port of the AP's network, not a tunnel's.
+		show('sign_in', m === 'access' || m === 'trunk' || m === 'native');
 		vnis.el.hidden = m !== 'tunnel';
 	};
 	mode?.addEventListener('change', sync);
@@ -1604,6 +1637,5 @@ function linkState(p) {
 	if (!p.carrier) return h('span', { class: 'sub' }, 'no link');
 	const m = /^(\d+)([FH])$/.exec(p.speed || '');
 	if (!m) return 'link';
-	const mbit = Number(m[1]);
-	return `${mbit >= 1000 ? mbit / 1000 + ' Gbit/s' : mbit + ' Mbit/s'}${m[2] === 'H' ? ', half duplex' : ''}`;
+	return `${gbit(Number(m[1]))}${m[2] === 'H' ? ', half duplex' : ''}`;
 }

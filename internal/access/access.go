@@ -35,6 +35,7 @@ const (
 
 var roleNames = map[Role]string{None: "none", Viewer: "viewer", Operator: "operator", Admin: "admin", Manager: "manager", Installer: "installer"}
 
+// String is the role's name.
 func (r Role) String() string { return roleNames[r] }
 
 // ParseRole reads "viewer", "operator", "admin", "manager" or "installer".

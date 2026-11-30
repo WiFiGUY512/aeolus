@@ -16,10 +16,13 @@
 /usr/sbin/aeolus-steer
 /usr/sbin/aeolus-live
 /usr/sbin/aeolus-ble
+/usr/sbin/aeolus-wired
 /usr/sbin/aeolus-clienttest
 /usr/sbin/aeolus-capture
 /usr/sbin/aeolus-setup
+/usr/sbin/aeolus-shell
 /usr/libexec/aeolus-enroll
+/usr/libexec/aeolus-firmware
 /usr/libexec/aeolus-gi
 /usr/libexec/aeolus-power
 /usr/libexec/aeolus-packages

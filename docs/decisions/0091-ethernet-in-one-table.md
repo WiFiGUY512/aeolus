@@ -1,6 +1,6 @@
 # 0091. Interfaces › Ethernet in one table
 
-- Status: Proposed
+- Status: Accepted (built, and refined since by 0092 and 0093, which draw the ports by kind of AP and as jacks. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-09
 - Proposed by: Griff ("it's all over the place"), on a mockup Claude drew. Written up by Claude
 - Refines: 0053, 0058, 0064, 0089

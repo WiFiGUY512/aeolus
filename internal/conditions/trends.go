@@ -145,14 +145,13 @@ func (s *Store) UsesByHour(since time.Time, fn func(Use) error) error {
 	defer rows.Close()
 	for rows.Next() {
 		var u Use
-		var ap string
 		var hour int64
 		by := make([]sql.NullInt64, len(Bands))
-		if err := rows.Scan(&ap, &hour, &u.Clients, &u.Down, &u.Up, &by[0], &by[1], &by[2]); err != nil {
+		if err := rows.Scan(&u.AP, &hour, &u.Clients, &u.Down, &u.Up, &by[0], &by[1], &by[2]); err != nil {
 			return err
 		}
 		u.Bands = readBands(by)
-		u.AP, u.At = hierarchy.NodeID(ap), time.Unix(hour, 0).UTC()
+		u.At = time.Unix(hour, 0).UTC()
 		if err := fn(u); err != nil {
 			return err
 		}
@@ -208,27 +207,20 @@ func (s *Store) ClientTotalsByDay(since time.Time) ([]ClientTotal, error) {
 		FROM (SELECT ap, mac, sum(down) AS down, sum(up) AS up FROM client_usage_days WHERE day >= ? GROUP BY ap, mac) t
 		LEFT JOIN (SELECT ap, mac, host, max(host_at) AS host_at FROM client_usage_days WHERE day >= ? AND host != '' GROUP BY ap, mac) n
 			USING (ap, mac)`, dayOf(since), dayOf(since))
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []ClientTotal
-	for rows.Next() {
+	return orNil(collect(rows, err, func(rows *sql.Rows) (ClientTotal, error) {
 		var t ClientTotal
-		var ap string
 		var host, at sql.NullString
-		if err := rows.Scan(&ap, &t.MAC, &t.Down, &t.Up, &host, &at); err != nil {
-			return nil, err
+		if err := rows.Scan(&t.AP, &t.MAC, &t.Down, &t.Up, &host, &at); err != nil {
+			return t, err
 		}
-		t.AP, t.Host = hierarchy.NodeID(ap), host.String
+		t.Host = host.String
 		if at.Valid && at.String != "" {
 			if t.HostAt, err = time.Parse(time.RFC3339Nano, at.String); err != nil {
-				return nil, err
+				return t, err
 			}
 		}
-		out = append(out, t)
-	}
-	return out, rows.Err()
+		return t, nil
+	}))
 }
 
 // HealthByHour is an AP's health since since, an hour at a time, oldest
@@ -238,65 +230,22 @@ func (s *Store) ClientTotalsByDay(since time.Time) ([]ClientTotal, error) {
 func (s *Store) HealthByHour(ap hierarchy.NodeID, since time.Time) ([]HealthPoint, error) {
 	rows, err := s.db.Query(`SELECT hour, clients, cpu, load, mem_total, mem_available, storage_total, storage_free, temp, procs
 		FROM health_hours WHERE ap = ? AND hour >= ? ORDER BY hour`, string(ap), hourOf(since))
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []HealthPoint{}
-	for rows.Next() {
+	return collect(rows, err, func(rows *sql.Rows) (HealthPoint, error) {
 		var p HealthPoint
 		var hour int64
-		var cpu, procs, mt, ma, st, sf sql.NullInt64
-		var load, temp sql.NullFloat64
-		if err := rows.Scan(&hour, &p.Clients, &cpu, &load, &mt, &ma, &st, &sf, &temp, &procs); err != nil {
-			return nil, err
-		}
+		err := rows.Scan(&hour, &p.Clients, &p.CPU, &p.Load, &p.MemTotal, &p.MemAvailable, &p.StorageTotal, &p.StorageFree, &p.Temp, &p.Procs)
 		p.At = time.Unix(hour, 0).UTC()
-		if cpu.Valid {
-			v := int(cpu.Int64)
-			p.CPU = &v
-		}
-		if procs.Valid {
-			v := int(procs.Int64)
-			p.Procs = &v
-		}
-		if load.Valid {
-			p.Load = &load.Float64
-		}
-		if temp.Valid {
-			p.Temp = &temp.Float64
-		}
-		for _, x := range []struct {
-			from sql.NullInt64
-			to   **int64
-		}{{mt, &p.MemTotal}, {ma, &p.MemAvailable}, {st, &p.StorageTotal}, {sf, &p.StorageFree}} {
-			if x.from.Valid {
-				v := x.from.Int64
-				*x.to = &v
-			}
-		}
-		out = append(out, p)
-	}
-	return out, rows.Err()
+		return p, err
+	})
 }
 
 // TrimTrends deletes the hours and days that began more than keep ago, and
 // returns how many rows.
 func (s *Store) TrimTrends(keep time.Duration) (int64, error) {
-	cut := s.now().Add(-keep).Unix()
+	counts, err := s.forget(s.now().Add(-keep), agedTrends...)
 	var n int64
-	for _, q := range []string{
-		`DELETE FROM usage_hours WHERE hour < ?`,
-		`DELETE FROM client_usage_days WHERE day < ?`,
-		`DELETE FROM health_hours WHERE hour < ?`,
-		`DELETE FROM step_hours WHERE hour < ?`,
-	} {
-		res, err := s.db.Exec(q, cut)
-		if err != nil {
-			return n, err
-		}
-		m, _ := res.RowsAffected()
-		n += m
+	for _, c := range counts {
+		n += c
 	}
-	return n, nil
+	return n, err
 }

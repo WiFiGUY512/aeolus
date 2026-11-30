@@ -50,6 +50,7 @@ CREATE INDEX ble_rotating_slot ON ble_rotating (slot);`
 // BLESlot is how long each of a device's sightings stands for.
 const BLESlot = 5 * time.Minute
 
+// slotOf is the start of the BLESlot a time is in, in Unix seconds.
 func slotOf(t time.Time) int64 {
 	s := int64(BLESlot / time.Second)
 	return t.Unix() / s * s
@@ -182,14 +183,14 @@ func (s *Store) BluetoothHeard(aps []hierarchy.NodeID, since time.Time, most int
 	}
 	by := map[string][]BLEAPHeard{}
 	for rows.Next() {
-		var mac, ap string
+		var mac string
 		var h BLEAPHeard
 		var first, last int64
-		if err := rows.Scan(&mac, &ap, &h.Slots, &h.Best, &first, &last); err != nil {
+		if err := rows.Scan(&mac, &h.AP, &h.Slots, &h.Best, &first, &last); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		h.AP, h.First, h.Last = hierarchy.NodeID(ap), time.Unix(first, 0).UTC(), time.Unix(last, 0).UTC()
+		h.First, h.Last = time.Unix(first, 0).UTC(), time.Unix(last, 0).UTC()
 		by[mac] = append(by[mac], h)
 	}
 	rows.Close()
@@ -232,16 +233,15 @@ func (s *Store) BluetoothHeard(aps []hierarchy.NodeID, since time.Time, most int
 func (s *Store) BluetoothDeviceKnown(mac string) (BLEDevice, bool, error) {
 	var d BLEDevice
 	var first, last int64
-	var ap string
 	err := s.db.QueryRow(`SELECT mac, first_at, last_at, last_ap, name, kind, what, maker, tracker, type FROM ble_devices WHERE mac = ?`, strings.ToLower(mac)).
-		Scan(&d.MAC, &first, &last, &ap, &d.Name, &d.Kind, &d.What, &d.Maker, &d.Tracker, &d.Type)
+		Scan(&d.MAC, &first, &last, &d.LastAP, &d.Name, &d.Kind, &d.What, &d.Maker, &d.Tracker, &d.Type)
 	if err == sql.ErrNoRows {
 		return BLEDevice{}, false, nil
 	}
 	if err != nil {
 		return BLEDevice{}, false, err
 	}
-	d.FirstAt, d.LastAt, d.LastAP = time.Unix(first, 0).UTC(), time.Unix(last, 0).UTC(), hierarchy.NodeID(ap)
+	d.FirstAt, d.LastAt = time.Unix(first, 0).UTC(), time.Unix(last, 0).UTC()
 	return d, true, nil
 }
 
@@ -260,13 +260,12 @@ func (s *Store) BluetoothSeen(mac string, aps []hierarchy.NodeID, since time.Tim
 	defer rows.Close()
 	var out []BLESeen
 	for rows.Next() {
-		var ap string
 		var slot int64
 		var x BLESeen
-		if err := rows.Scan(&ap, &slot, &x.RSSI); err != nil {
+		if err := rows.Scan(&x.AP, &slot, &x.RSSI); err != nil {
 			return nil, err
 		}
-		x.AP, x.At = hierarchy.NodeID(ap), time.Unix(slot, 0).UTC()
+		x.At = time.Unix(slot, 0).UTC()
 		out = append(out, x)
 	}
 	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
@@ -285,34 +284,13 @@ func (s *Store) BluetoothRotating(aps []hierarchy.NodeID, since time.Time) ([]BL
 	ph, args := in(aps)
 	rows, err := s.db.Query(`SELECT what, slot, MAX(count) FROM ble_rotating WHERE ap IN (`+ph+`) AND slot >= ?
 		GROUP BY what, slot ORDER BY slot, what`, append(args, slotOf(since))...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []BLECount
-	for rows.Next() {
+	return orNil(collect(rows, err, func(rows *sql.Rows) (BLECount, error) {
 		var c BLECount
 		var slot int64
 		if err := rows.Scan(&c.What, &slot, &c.Count); err != nil {
-			return nil, err
+			return c, err
 		}
 		c.At = time.Unix(slot, 0).UTC()
-		out = append(out, c)
-	}
-	return out, rows.Err()
-}
-
-// trimBluetooth deletes what was heard before cut, and the devices last
-// heard before it.
-func (s *Store) trimBluetooth(cut time.Time) error {
-	for _, q := range []string{
-		`DELETE FROM ble_seen WHERE slot < ?`,
-		`DELETE FROM ble_rotating WHERE slot < ?`,
-		`DELETE FROM ble_devices WHERE last_at < ?`,
-	} {
-		if _, err := s.db.Exec(q, cut.Unix()); err != nil {
-			return err
-		}
-	}
-	return nil
+		return c, nil
+	}))
 }

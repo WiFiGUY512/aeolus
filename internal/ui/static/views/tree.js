@@ -26,12 +26,15 @@ import { problemsTab } from './threats.js';
 import { overviewTab } from './overview.js';
 import { assuranceTab } from './assurance.js';
 import { bluetoothFolderTab } from './bluetooth.js';
+import { IOT_CLIENTS, iotClients } from './otherradios.js';
 import { testNetworkPanel } from './testnet.js';
 import { pageSave } from './pagesave.js';
 import { roamingPanel } from './roaming.js';
 import { detected } from './aps.js';
 import { leavingPanel } from './leaving.js';
 import { stickyPanel } from './sticky.js';
+import { healthPanel } from './clienthealth.js';
+import { heardPanel } from './heard.js';
 import { appliesAtPanel } from './servicefolders.js';
 
 const TABS = [['overview', 'Overview'], ['aps', 'APs'], ['clients', 'Clients'], ['radios', 'Radios'], ['wired', 'Wired'], ['networks', 'Networks'], ['problems', 'Problems'], ['assurance', 'Assurance'], ['settings', 'Settings']];
@@ -39,8 +42,12 @@ const TABS = [['overview', 'Overview'], ['aps', 'APs'], ['clients', 'Clients'], 
 // A folder's Clients (0337): the Wi-Fi clients; how they roamed and why
 // they left; those that held on weakly (0340); what the Bluetooth radios
 // hear.
-const CLIENTS = [['wifi', 'Wi-Fi'], ['roaming', 'Wi-Fi roaming'], ['sticky', 'Sticky'], ['bluetooth', 'Bluetooth']];
+// With the devices of the radios beside the Wi-Fi's: Bluetooth's, Thread's and Zigbee's (0388).
+const CLIENTS = [['wifi', 'Wi-Fi'], ['heard', 'Heard'], ['health', 'Health'], ['roaming', 'Wi-Fi roaming'], ['sticky', 'Sticky'], ['bluetooth', 'Bluetooth'], ...IOT_CLIENTS];
 
+// treePage is a folder's page, in Locations or Services: the tab the
+// address names, of the folder id, or of the tree's root where it names
+// none.
 export async function treePage(ctx, tree, id, tab, sub, view) {
 	const t = ctx.trees[tree];
 	id = id || t.root;
@@ -119,8 +126,13 @@ export async function treePage(ctx, tree, id, tab, sub, view) {
 		// What the APs' Bluetooth radios hear (0157); how its clients roam
 		// (0136) and why they left (0255), a part of their own (0337).
 		else if (tab === 'clients') main.push(...(sub === 'bluetooth' ? [await bluetoothFolderTab(ctx, page, id)]
+			: sub === 'thread' || sub === 'zigbee' ? iotClients(await configs(page.hardware?.aps || []), false, sub)
 			: sub === 'roaming' ? await Promise.all([get(`/v1/roaming?under=${encodeURIComponent(id)}`).then(roamingPanel, () => roamingPanel(null)), leavingPanel({ under: id })])
 				: sub === 'sticky' ? [await stickyPanel(id, pageBand())]
+					// Those a fault touches, by cause (0368).
+					: sub === 'health' ? [await healthPanel(id)]
+					// The devices heard asking that are on none of the networks (0413).
+					: sub === 'heard' ? [await heardPanel(id)]
 					: [await clientsTab(ctx, page, null)]));
 		else if (tab === 'problems') main.push(...await problemsTab(ctx, base, id, page, sub));
 		else if (tab === 'assurance') main.push(...await assuranceTab(ctx, id, page, editing(ctx, tree, page)));
@@ -169,6 +181,7 @@ function overrides(ctx, tree, ov) {
 	return h('div', { class: 'menu' }, button, drop);
 }
 
+// labelOf is a field's path as people read it: its network or group, then its label.
 function labelOf(path) {
 	const g = group(path);
 	return g.network ? `${g.network} · ${g.label}` : `${g.title} · ${g.label}`;

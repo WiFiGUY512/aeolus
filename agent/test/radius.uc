@@ -84,3 +84,14 @@ says('never answers status, a sign-in timed out 700 s ago', { signed: 100, timed
 says('never answers status, a sign-in timed out and was answered in the same read, 200 s ago', { signed: 800, timed_out: 800, misses: 9, ever: false });
 says('answers status, and a sign-in timed out 30 s ago', { answered: 990, timed_out: 970, misses: 0, ever: true });
 says('was answering, silent, and a sign-in is answered now', { answered: 500, signed: 995, misses: 12, ever: true });
+
+// A network's second server, as the BSS's own hostapd options name it
+// (0376): each with its port and secret; an accounting server's lines are
+// not a sign-in server's; one with no secret is left out.
+let opts = ['pmk_r1_push=1', 'auth_server_addr=192.168.20.6', 'auth_server_port=1645', 'auth_server_shared_secret=fixture-second-secret',
+	'acct_server_addr=192.168.20.6', 'acct_server_port=1813', 'acct_server_shared_secret=fixture-acct-secret', 'radius_retry_primary_interval=300'];
+printf('seconds %J\n', radius.seconds(opts));
+printf('seconds, the port unsaid %J\n', radius.seconds(['auth_server_addr=192.168.20.7', 'auth_server_shared_secret=s3']));
+printf('seconds, no secret %J\n', radius.seconds(['auth_server_addr=192.168.20.7', 'auth_server_port=1812']));
+printf('seconds, two %J\n', length(radius.seconds(['auth_server_addr=192.0.2.1', 'auth_server_shared_secret=a', 'auth_server_addr=192.0.2.2', 'auth_server_shared_secret=b'])));
+printf('seconds, none %J %J\n', radius.seconds(['pmk_r1_push=1']), radius.seconds(null));

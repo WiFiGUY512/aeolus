@@ -9,7 +9,8 @@
 // roaming (0337). It reads what the other tabs do, and sets nothing.
 
 import { h, link } from '../dom.js';
-import { get } from '../api.js';
+import { healthTile } from './clienthealth.js';
+import { get, shared } from '../api.js';
 import { apStatus, pageBand } from '../layout.js';
 import { bandName, size } from '../format.js';
 import { called } from '../names.js';
@@ -30,11 +31,6 @@ const WEAK = -80;
 
 // What is folded opens by its name, and stays as it was left over a redraw.
 const open = new Set();
-
-export function tile(label, big, sub, cls, href) {
-	const body = [h('div', { class: 'tlabel' }, label), h('div', { class: 'tbig' }, big), sub && h('div', { class: 'tsub' }, sub)];
-	return href ? h('a', { class: `tile ${cls || ''}`, href }, body) : h('div', { class: `tile ${cls || ''}` }, body);
-}
 
 // cell is one of the strip's: a label, a figure, a line under it; cls
 // colours the figure, href leads to the tab that says more, and onclick
@@ -74,25 +70,29 @@ function assured(a, base) {
 	return cell('Client tests', tried.length ? `${passed} of ${tried.length}` : '—', sub, failing ? 'bad' : passed < tried.length ? 'warn' : '', `${base}/assurance`);
 }
 
+// overviewTab is the Overview tab of a Locations folder or the Org (0102,
+// 0284). A folder with no AP below it says so, and no more.
 export async function overviewTab(ctx, id, page, fleet) {
 	const below = page.hardware?.aps || [];
 	if (!below.length) return [h('div', { class: 'banner info' }, 'No APs here yet.')];
 	const ids = new Set(below.map((a) => a.id));
 	const aps = (fleet?.aps || []).filter((a) => ids.has(a.id));
 	const under = encodeURIComponent(id);
-	const [rows, al, day, assurance, noise, roams] = await Promise.all([configs(below), get(`/v1/alerts?under=${under}`),
-		get(`/v1/usage?under=${under}&hours=24`).catch(() => null), // an older manager has none
+	const [rows, al, day, assurance, noise, roams, health] = await Promise.all([configs(below), get(`/v1/alerts?under=${under}`),
+		shared(`/v1/usage?under=${under}&hours=24`).catch(() => null), // an older manager has none
 		// How the tests stand, without the tests (0285).
 		get(`/v1/assurance?under=${under}&brief=1`).catch(() => null),
 		get(`/v1/noise?under=${under}`).catch(() => null),
 		// How clients roamed (0305).
-		get(`/v1/roaming?under=${under}&hours=24`).catch(() => null)]);
+		get(`/v1/roaming?under=${under}&hours=24`).catch(() => null),
+		// The clients a fault touches (0368).
+		get(`/v1/clients/health?under=${under}`).catch(() => null)]);
 	const base = `#/locations/${under}`;
 
 	// APs: up is heard from lately. One in maintenance (0218) is said
 	// apart: it is down on purpose.
 	const alerts = al.alerts || [];
-	const resting = new Set(alerts.filter((a) => a.maintenance).map((a) => a.ap));
+	const resting = new Set(alerts.filter((a) => a.maintenance && !a.maintenance_ended).map((a) => a.ap));
 	const st = aps.map((a) => ({ a, s: apStatus(a) }));
 	const down = st.filter((x) => DOWN.has(x.s.label));
 	const off = down.filter((x) => !resting.has(x.a.id)).length;
@@ -116,6 +116,7 @@ export async function overviewTab(ctx, id, page, fleet) {
 			worst ? `${worst.name}: ${worst.short || worst.message}` : c.maintenance ? `${c.maintenance} in maintenance` : 'no alert', c.critical ? 'bad' : c.warning ? 'warn' : '', `${base}/problems/alerts`),
 		day && cell('Joins, 24 h', failed ? `${failed} failed` : 'none failed', failed ? `by ${day.failed_clients || 0} client${day.failed_clients === 1 ? '' : 's'}` : 'every client that tried got on', '', `${base}/assurance`),
 		assured(assurance, base),
+		healthTile(health, base, cell),
 		roamed(roams, base),
 		day && cell('Traffic, 24 h', `${size(day.down)} down`, `${size(day.up)} up`));
 
@@ -124,7 +125,7 @@ export async function overviewTab(ctx, id, page, fleet) {
 		h('div', { class: 'overgrid' },
 			apsPanel(rows, st, resting, noise),
 			h('div', { class: 'side' }, attention(alerts, clients, base), movedMost(day))),
-		await clientsPanel(id, byBand, `/locations/${under}`, true),
+		await clientsPanel(id, ctx),
 		traffic(id, await usagePanel(id, true)),
 	].filter(Boolean);
 }

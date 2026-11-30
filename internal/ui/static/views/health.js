@@ -6,10 +6,11 @@
 import { h, link } from '../dom.js';
 import { get } from '../api.js';
 import { chart as plot, at, series, spanPicker, HOW } from '../chart.js';
+import { dateTimeSecs } from '../format.js';
 
-const stamp = (t) => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' });
 const mb = (kb) => (kb >= 1048576 ? `${(kb / 1048576).toFixed(1)} GB` : `${Math.round(kb / 1024)} MB`);
 
+// upFor says seconds of uptime as people do: seconds, minutes, hours or days.
 function upFor(s) {
 	if (s < 120) return `${s} s`;
 	if (s < 7200) return `${Math.round(s / 60)} min`;
@@ -33,6 +34,10 @@ const freeOf = (free, total) => Math.floor((100 * free) / total);
 // processor, its memory and its temperature, and its storage where that is
 // nearly full, with the worst of them as its grade. Null where the AP has
 // not said.
+// corePinned says one of an AP's cores was pinned while its processor as a
+// whole was not (0405), as the alert of that name has it.
+const corePinned = (x) => x?.core_max?.busy >= 90 && !(x.cpu >= 90);
+
 export function healthBrief(x) {
 	if (!x) return null;
 	const rank = { ok: 1, warn: 2, bad: 3 };
@@ -43,6 +48,8 @@ export function healthBrief(x) {
 		if (rank[g] > rank[grade]) grade = g;
 	};
 	if (x.cpu != null) add(`CPU ${x.cpu}%`, cpuGrade(x.cpu));
+	// One core pinned while the whole is not (0405).
+	if (corePinned(x)) add(`one core ${x.core_max.busy}%`, 'warn');
 	if (x.mem_total) add(`memory ${100 - freeOf(x.mem_available, x.mem_total)}%`, memGrade(freeOf(x.mem_available, x.mem_total)));
 	if (x.temp != null) add(`${Math.round(x.temp)} °C`, tempGrade(x.temp));
 	if (x.storage_total && freeOf(x.storage_free, x.storage_total) < 5) add('storage nearly full', 'warn');
@@ -68,7 +75,7 @@ function scanRadio(s) {
 // bluetooth is the tile of the AP's Bluetooth radio, where it is lent to
 // Home Assistant (0156): how many devices it heard in the last five
 // minutes, whether it scans, who listens, and how much it has heard and
-// handed on. Nothing where it is not lent. The System tab says the same
+// handed on. Nothing where it is not lent. Radios says the same (0386)
 // beside the setting.
 export function bluetooth(b) {
 	if (!b) return null;
@@ -89,8 +96,12 @@ function tiles(now) {
 		h('div', { class: 'tlabel' }, label), h('div', { class: 'tbig' }, big), h('div', { class: 'tsub' }, sub));
 	const out = [];
 	const load = x.load ? `load ${x.load[0]} on ${x.cores || '?'} core${x.cores === 1 ? '' : 's'}` : '';
-	out.push(tile('Processor', x.cpu != null ? `${x.cpu}%` : '—', x.cpu != null ? `busy since its last report · ${load}` : `${load || 'no figure yet'}`,
-		x.cpu != null ? cpuGrade(x.cpu) : ''));
+	// The busiest of its cores (0405): the figure of them all hides one
+	// that is pinned.
+	const c = x.core_max;
+	const core = c && x.cores !== 1 ? ` · busiest core ${c.busy}%${c.softirq >= 50 ? ', handling packets' : ''}` : '';
+	out.push(tile('Processor', x.cpu != null ? `${x.cpu}%` : '—', x.cpu != null ? `busy since its last report${core} · ${load}` : `${load || 'no figure yet'}`,
+		corePinned(x) ? 'warn' : x.cpu != null ? cpuGrade(x.cpu) : ''));
 	if (x.mem_total) {
 		const free = freeOf(x.mem_available, x.mem_total);
 		out.push(tile('Memory', `${100 - free}%`, `in use · ${mb(x.mem_available)} free of ${mb(x.mem_total)}`, memGrade(free)));
@@ -100,7 +111,7 @@ function tiles(now) {
 		out.push(tile('Storage', `${100 - free}%`, `in use · ${mb(x.storage_free)} free of ${mb(x.storage_total)}, where its config is kept`, free < 5 ? 'warn' : 'ok'));
 	}
 	if (x.temp != null) out.push(tile('Temperature', `${x.temp} °C`, 'its hottest sensor', tempGrade(x.temp)));
-	out.push(tile('Up', upFor(now.uptime), `since ${stamp(new Date(now.at).getTime() - now.uptime * 1000)}`, ''));
+	out.push(tile('Up', upFor(now.uptime), `since ${dateTimeSecs(new Date(now.at).getTime() - now.uptime * 1000)}`, ''));
 	if (x.procs) out.push(tile('Running', String(x.procs), `processes${x.conntrack_max ? ` · ${x.conntrack} connections tracked of ${x.conntrack_max}` : ''}`, ''));
 	const scan = scanRadio(now.scan_radio);
 	if (scan) out.push(tile('Scan radio', ...scan));

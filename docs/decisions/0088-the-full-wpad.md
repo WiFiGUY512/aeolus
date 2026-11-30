@@ -1,6 +1,6 @@
 # 0088. The full wpad, so band steering and 802.11v work
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-09
 - Proposed by: Griff: band steering and 802.11v are refused on every AP, though the C-360 can do them. Written up by Claude
 - Refines: 0050, 0057, 0069

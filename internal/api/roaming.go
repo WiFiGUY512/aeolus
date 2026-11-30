@@ -7,7 +7,6 @@ import (
 	"regexp"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -100,6 +99,8 @@ type connHow struct {
 
 var howAlgRE = regexp.MustCompile(`^[a-z0-9]{1,12}$`)
 
+// UnmarshalJSON reads how a client came online. One that does not read is
+// marked bad, not refused, so the rest of its record is still read.
 func (h *connHow) UnmarshalJSON(b []byte) error {
 	type plain connHow
 	var p plain
@@ -111,6 +112,7 @@ func (h *connHow) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
+// ok says whether it read, and is as the agent writes it.
 func (h *connHow) ok() bool {
 	return !h.bad && (h.Alg == "" || howAlgRE.MatchString(h.Alg)) && (h.PMK == "" || h.PMK == "pmksa" || h.PMK == "okc") &&
 		h.SAQ >= 0 && h.SAQ <= 64 && (h.OnMS == nil || (*h.OnMS >= 0 && *h.OnMS <= 600000)) && (h.Began == "" || h.Began == "assoc")
@@ -329,6 +331,8 @@ type roamJoins struct {
 // roamingJoins is how many of the clients that came most are listed.
 const roamingJoins = 10
 
+// middle is the median of some numbers, with the least and the most: nils
+// for none. It sorts them.
 func middle(v []int) (mid, low, high *int) {
 	if len(v) == 0 {
 		return nil, nil, nil
@@ -556,13 +560,9 @@ func (s *Server) roamsAmong(c call, list []conditions.Connection) ([]roam, error
 // set, at most 720): GET /v1/roaming.
 func (s *Server) roaming(w http.ResponseWriter, r *http.Request, c call) error {
 	q := r.URL.Query()
-	hours := 24
-	if v := q.Get("hours"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 || n > 720 {
-			return badRequest("hours: from 1 to 720")
-		}
-		hours = n
+	hours, err := hoursOf(r, 24, 720)
+	if err != nil {
+		return err
 	}
 	var tests []string
 	for mac := range testClients(c.state) {

@@ -310,10 +310,12 @@ type InUseError struct {
 	By   []string
 }
 
+// Error says what is in use, and by what.
 func (e *InUseError) Error() string {
 	return fmt.Sprintf("%s is %v by %v", e.What, ErrInUse, e.By)
 }
 
+// Unwrap makes it an ErrInUse.
 func (e *InUseError) Unwrap() error { return ErrInUse }
 
 // Apply applies op to s and reports its effect. It returns the state to use
@@ -395,6 +397,9 @@ func Apply(s *State, op Op) (*State, Effect, error) {
 	return s, eff, err
 }
 
+// validate says whether a change is well formed, before it is tried on any
+// state: each kind by what it must carry. Only some kinds may end themselves
+// (0345): any other with an until is refused.
 func validate(op Op) error {
 	if !op.Until.IsZero() && op.Kind != MoveEnd && !Endable(op) {
 		return fmt.Errorf("%w: only a set, unset, add-folder, assign-services or a batch of them ends itself, not %s", ErrBadUntil, op.Kind)
@@ -593,6 +598,10 @@ func addBuiltins(o *hierarchy.Org, set []builtin) (Effect, error) {
 	return Effect{After: created}, nil
 }
 
+// apply makes a change of a tree: folders and APs added, renamed or moved,
+// a field set or unset, locked or unlocked, a hierarchy broken, services
+// assigned. Its Effect is what was there before and after, and what the
+// change took away with it.
 func apply(o *hierarchy.Org, op Op) (Effect, error) {
 	if op.Kind == AssignServices {
 		before, _ := o.Locations.Own(op.Node, hierarchy.ServicesPath)
@@ -751,6 +760,8 @@ func unset(t *hierarchy.Tree, op Op) (Effect, error) {
 	return Effect{Before: before}, nil
 }
 
+// applyAccess makes a change of who may do what: accounts, their tokens and
+// their roles. The system's own account can be no one's.
 func applyAccess(s *State, op Op) (Effect, error) {
 	a := s.Access
 	switch op.Kind {
@@ -799,6 +810,7 @@ func applyAccess(s *State, op Op) (Effect, error) {
 	return Effect{Before: view}, a.Revoke(g)
 }
 
+// tree is the tree of a name in an Org: ErrUnknownTree for any other name.
 func tree(o *hierarchy.Org, name TreeName) (*hierarchy.Tree, error) {
 	switch name {
 	case Locations:
@@ -809,6 +821,7 @@ func tree(o *hierarchy.Org, name TreeName) (*hierarchy.Tree, error) {
 	return nil, fmt.Errorf("%w: %q", ErrUnknownTree, name)
 }
 
+// placement is where a change puts a node, for its Effect: its name and its parent.
 func placement(op Op) map[string]string {
 	return map[string]string{"name": op.Name, "parent": string(op.Parent)}
 }
@@ -854,6 +867,7 @@ func makesNodes(ops []Op) bool {
 	return false
 }
 
+// batchKinds lists the kinds a batch may hold, for a message.
 func batchKinds() string {
 	s := make([]string, len(batchable))
 	for i, k := range batchable {

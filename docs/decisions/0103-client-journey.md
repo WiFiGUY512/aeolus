@@ -1,6 +1,6 @@
 # 0103. A client's journey, first part
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-10
 - Proposed by: Griff, a dashboard that follows each client coming online, stage by stage, and pinpoints every issue it has. This is a first part of it, written up by Claude
 - Refines: 0039, 0065, 0066, 0067

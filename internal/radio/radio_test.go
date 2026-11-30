@@ -124,8 +124,8 @@ func TestWhole(t *testing.T) {
 	}
 }
 
-// 6 GHz (0087): blocks of 40, 80, 160 and 320 MHz across 1–233, two
-// overlapping families at 320; the preferred scanning channels.
+// 6 GHz (0087): blocks of 40, 80, 160 and 320 MHz across 1–233, at 320 the
+// four OpenWrt makes (0415); the preferred scanning channels.
 func TestSixGHz(t *testing.T) {
 	if len(Channels6) != 59 || Channels6[0] != 1 || Channels6[58] != 233 {
 		t.Fatalf("channels %v", Channels6)
@@ -146,8 +146,8 @@ func TestSixGHz(t *testing.T) {
 			t.Errorf("Fits(6g, %d, %d) = %v %q", c.ch, c.width, ok, why)
 		}
 	}
-	// 1–29 is a whole 160 MHz block, 33–57 is not; at 320 the two
-	// families overlap, so 1–93 holds two whole blocks.
+	// 1–29 is a whole 160 MHz block, 33–57 is not; at 320 OpenWrt makes
+	// 1–61 and 65–125, not 33–93 (0415), so 1–93 holds one whole block.
 	set := []int{1, 5, 9, 13, 17, 21, 25, 29, 33, 37, 41, 45, 49, 53, 57}
 	if got := Whole("6g", set, 160, false); len(got) != 8 || got[7] != 29 {
 		t.Errorf("Whole 160 = %v", got)
@@ -156,8 +156,60 @@ func TestSixGHz(t *testing.T) {
 	for c := 1; c <= 93; c += 4 {
 		low = append(low, c)
 	}
-	if got := Whole("6g", low, 320, false); len(got) != 24 || got[0] != 1 || got[23] != 93 {
+	if got := Whole("6g", low, 320, false); len(got) != 16 || got[0] != 1 || got[15] != 61 {
 		t.Errorf("Whole 320 = %v", got)
+	}
+	// 129–221 holds the two that overlap, 129–189 and 161–221.
+	var high []int
+	for c := 129; c <= 221; c += 4 {
+		high = append(high, c)
+	}
+	if got := Whole("6g", high, 320, false); !slices.Equal(got, high) {
+		t.Errorf("Whole 320 of 129-221 = %v", got)
+	}
+}
+
+// At 320 MHz a radio is where OpenWrt centres it (0415): its hostapd takes
+// the centre from the primary alone, 31 to 61, 95 to 125, 159 to 189 and 191
+// to 221. A channel of 193–221 beacons on 197, which it centres on 191
+// (6745–7065 MHz); 161–189 is 129–189's, on 133 (6585–6905 MHz), and 37 is
+// 1–61's, on 5, as no block 33–93 is made.
+func TestSixGHz320(t *testing.T) {
+	centre := func(p int) int {
+		for _, m := range [][2]int{{61, 31}, {125, 95}, {189, 159}, {221, 191}} {
+			if p <= m[0] {
+				return m[1]
+			}
+		}
+		return 0
+	}
+	for _, c := range []struct{ channel, prime, lo, hi int }{
+		{1, 5, 5945, 6265}, {37, 5, 5945, 6265}, {61, 5, 5945, 6265},
+		{65, 69, 6265, 6585}, {101, 69, 6265, 6585}, {125, 69, 6265, 6585},
+		{129, 133, 6585, 6905}, {165, 133, 6585, 6905}, {189, 133, 6585, 6905},
+		{193, 197, 6745, 7065}, {197, 197, 6745, 7065}, {221, 197, 6745, 7065},
+	} {
+		p := Primary("6g", c.channel, 320)
+		lo, hi := Edges("6g", c.channel, 320)
+		if p != c.prime || lo != c.lo || hi != c.hi {
+			t.Errorf("channel %d at 320: primary %d, %d-%d MHz; want %d, %d-%d", c.channel, p, lo, hi, c.prime, c.lo, c.hi)
+		}
+		// The block's middle is where OpenWrt centres its primary.
+		if mid := (lo + hi) / 2; mid != 5950+5*centre(p) {
+			t.Errorf("channel %d at 320: block centred at %d MHz, OpenWrt centres primary %d at %d", c.channel, mid, p, 5950+5*centre(p))
+		}
+	}
+	for _, c := range []struct {
+		name   string
+		spread bool
+		want   []int
+	}{
+		{"every block's primary", false, []int{5, 69, 133, 197}},
+		{"one to a block, apart", true, []int{5, 69, 133}},
+	} {
+		if got := Usable("6g", Channels6, 320, false, false, c.spread); !slices.Equal(got, c.want) {
+			t.Errorf("%s at 320: %v, want %v", c.name, got, c.want)
+		}
 	}
 }
 
@@ -209,7 +261,8 @@ func TestUsable(t *testing.T) {
 		{"psc, one to a block, at 160", 160, true, true, []int{5, 37, 69, 101, 133, 165, 197}},
 		{"one to a block at 160", 160, false, true, []int{5, 37, 69, 101, 133, 165, 197}},
 		{"psc at 80, one to a block anyway", 80, true, true, []int{5, 21, 37, 53, 69, 85, 101, 117, 133, 149, 165, 181, 197, 213}},
-		{"psc, one to a block, at 320: one family", 320, true, true, []int{5, 69, 133}},
+		{"psc at 320: the four blocks OpenWrt makes (0415)", 320, true, false, []int{5, 69, 133, 197}},
+		{"psc, one to a block, at 320: apart", 320, true, true, []int{5, 69, 133}},
 	} {
 		if got := Usable("6g", Channels6, c.width, false, c.psc, c.spread); !slices.Equal(got, c.want) {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
@@ -360,5 +413,46 @@ func TestStartWidth(t *testing.T) {
 		if got := StartWidth(c.setting, c.width, c.auto, c.moves, c.set); got != c.want {
 			t.Errorf("StartWidth(%q, %d, auto %v, moves %v, %v) = %d, want %d", c.setting, c.width, c.auto, c.moves, c.set, got, c.want)
 		}
+	}
+}
+
+// A band is said by its name where it has one, and as it was given where
+// it has none; BandName says nothing of one it does not know.
+func TestBandSaid(t *testing.T) {
+	for band, want := range map[string]string{"2g": "2.4 GHz", "5g": "5 GHz", "6g": "6 GHz", "60g": "60g", "": ""} {
+		if got := BandSaid(band); got != want {
+			t.Errorf("BandSaid(%q) = %q, want %q", band, got, want)
+		}
+	}
+	if got := BandName("60g"); got != "" {
+		t.Errorf("BandName of a band unknown = %q, want none", got)
+	}
+}
+
+// On 6 GHz at 80 and 160 MHz, preferred scanning channels only and one
+// channel a block keep a radio to the same list (0366): every block's
+// primary is a preferred scanning channel, and no two blocks share air. The
+// page shows one tick box for the two there. At 40 MHz they differ.
+func TestSixGHzWideListsAreOne(t *testing.T) {
+	var all []int
+	for c := 1; c <= 233; c += 4 {
+		all = append(all, c)
+	}
+	some := []int{1, 5, 9, 13, 17, 21, 25, 29, 33, 37, 41, 45, 49, 53, 57, 61, 97, 101, 105, 109}
+	for _, set := range [][]int{all, some} {
+		for _, width := range []int{80, 160} {
+			want := Usable("6g", set, width, false, true, false)
+			if len(want) == 0 {
+				t.Fatalf("%d MHz of %d channels: none usable", width, len(set))
+			}
+			for _, c := range []struct{ psc, spread bool }{{false, true}, {true, true}, {false, false}} {
+				if got := Usable("6g", set, width, false, c.psc, c.spread); !slices.Equal(got, want) {
+					t.Errorf("%d MHz, psc %v, one a block %v: %v, want %v", width, c.psc, c.spread, got, want)
+				}
+			}
+		}
+	}
+	if a, b := Usable("6g", all, 40, false, true, false), Usable("6g", all, 40, false, false, true); slices.Equal(a, b) {
+		t.Errorf("at 40 MHz the two give one list, %v: the page may show one tick box there too", a)
 	}
 }

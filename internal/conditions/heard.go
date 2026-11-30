@@ -1,6 +1,9 @@
 package conditions
 
-import "time"
+import (
+	"database/sql"
+	"time"
+)
 
 // What the manager hears itself (0068), kept here beside what APs say: the
 // clients in a relay's copies of DHCP requests, and knocks on the option 224
@@ -72,36 +75,19 @@ func (s *Store) SaveRelayClients(clients []RelayClient) error {
 // RelayClients returns every client kept.
 func (s *Store) RelayClients() ([]RelayClient, error) {
 	rows, err := s.db.Query(`SELECT subnet, mac, relay, first_at, last_at, requests, type, host, vendor_class, params, address, circuit, remote FROM relay_clients`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []RelayClient
-	for rows.Next() {
+	return orNil(collect(rows, err, func(rows *sql.Rows) (RelayClient, error) {
 		var c RelayClient
-		var first, last string
-		if err := rows.Scan(&c.Subnet, &c.MAC, &c.Relay, &first, &last, &c.Requests, &c.Type, &c.Host, &c.VendorClass, &c.Params, &c.Address, &c.Circuit, &c.Remote); err != nil {
-			return nil, err
+		if err := rows.Scan(&c.Subnet, &c.MAC, &c.Relay, stampOf(&c.First), stampOf(&c.Last), &c.Requests, &c.Type, &c.Host, &c.VendorClass, &c.Params, &c.Address, &c.Circuit, &c.Remote); err != nil {
+			return c, err
 		}
-		if c.First, err = time.Parse(time.RFC3339Nano, first); err != nil {
-			return nil, err
-		}
-		if c.Last, err = time.Parse(time.RFC3339Nano, last); err != nil {
-			return nil, err
-		}
-		out = append(out, c)
-	}
-	return out, rows.Err()
+		return c, nil
+	}))
 }
 
 // TrimRelayClients deletes the clients last seen before t, and returns how
 // many.
 func (s *Store) TrimRelayClients(t time.Time) (int64, error) {
-	res, err := s.db.Exec(`DELETE FROM relay_clients WHERE last_at < ?`, stamp(t))
-	if err != nil {
-		return 0, err
-	}
-	return res.RowsAffected()
+	return s.forgetOne(t, agedRelayClients)
 }
 
 // SaveKnock writes a knock: a new one when its ID is 0, which it returns
@@ -123,26 +109,13 @@ func (s *Store) SaveKnock(k Knock) (Knock, error) {
 // Knocks returns the knocks kept, newest first.
 func (s *Store) Knocks() ([]Knock, error) {
 	rows, err := s.db.Query(`SELECT id, first_at, last_at, count, source, sni, versions, subject FROM knocks ORDER BY last_at DESC, id DESC`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Knock
-	for rows.Next() {
+	return orNil(collect(rows, err, func(rows *sql.Rows) (Knock, error) {
 		var k Knock
-		var first, last string
-		if err := rows.Scan(&k.ID, &first, &last, &k.Count, &k.Source, &k.SNI, &k.Versions, &k.Subject); err != nil {
-			return nil, err
+		if err := rows.Scan(&k.ID, stampOf(&k.First), stampOf(&k.Last), &k.Count, &k.Source, &k.SNI, &k.Versions, &k.Subject); err != nil {
+			return k, err
 		}
-		if k.First, err = time.Parse(time.RFC3339Nano, first); err != nil {
-			return nil, err
-		}
-		if k.Last, err = time.Parse(time.RFC3339Nano, last); err != nil {
-			return nil, err
-		}
-		out = append(out, k)
-	}
-	return out, rows.Err()
+		return k, nil
+	}))
 }
 
 // TrimKnocks deletes the knocks last made before t, and all but the newest

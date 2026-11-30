@@ -145,6 +145,8 @@ func IsSealed(v any) bool {
 	return ok
 }
 
+// sealedText is the text of a sealed value, which is a map of the one key
+// sealedKey; false of anything else.
 func sealedText(v any) (string, bool) {
 	m, ok := v.(map[string]any)
 	if !ok || len(m) != 1 {

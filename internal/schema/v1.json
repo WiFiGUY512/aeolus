@@ -26,9 +26,55 @@
         "ntp": { "type": "array", "items": { "$ref": "#/$defs/host" }, "maxItems": 4 },
         "captures": { "type": "boolean", "default": true, "description": "Keep a capture of each attempt to come online that fails (0135): the client's frames as the AP's radio heard and sent them, and those that crossed its wire side, as a file Wireshark opens. Each radio that serves has a monitor interface for it. On unless set off." },
         "ble_proxy": { "type": "boolean", "default": false, "description": "Lend the AP's Bluetooth radio to Home Assistant (0156): the AP listens for Bluetooth LE advertisements and hands each to a Home Assistant that connects to it, as an ESPHome Bluetooth proxy does. Home Assistant adds the AP under ESPHome, by its address, port 6053, which asks no password. It only listens, unless Home Assistant asks it to scan actively. Off unless set on." },
+        "iot_radio": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "An AP's Thread and Zigbee radio (0384), on an AP that has one: whether each runs, and whether it is lent to a home hub. An AP without such a radio makes nothing of it.",
+          "properties": {
+            "thread": { "type": "boolean", "default": true, "description": "The AP runs a Thread border router on its Thread and Zigbee radio (0384). On unless set off: with no Thread network given to it, it does nothing." },
+            "thread_rest": { "type": "boolean", "default": false, "description": "Lend the AP's Thread border router to a home hub (0384): its REST API, on port 8081, which asks no password, is open to the addresses let in, and to no other. Home Assistant adds it as an OpenThread Border Router, at http://the AP's address:8081, and gives it a Thread network or makes one. Off unless set on. Turned on or off, the border router starts again, and its Thread devices are a minute or two in coming back." },
+            "zigbee": { "type": "boolean", "default": true, "description": "The AP runs a Zigbee coordinator on its Thread and Zigbee radio (0384). On unless set off: with no home hub connected to it, it does nothing." },
+            "zigbee_tcp": { "type": "boolean", "default": false, "description": "Lend the AP's Zigbee coordinator to a home hub (0384): its serial line, on TCP port 6638, which asks no password, is open to the addresses let in, and to no other. Home Assistant's ZHA, or Zigbee2MQTT, takes it as a radio of the EZSP kind at socket://the AP's address:6638, one hub at a time. The Zigbee network and its devices are the hub's: the AP is its radio. Off unless set on." },
+            "backbone_vlan": { "$ref": "#/$defs/vlan", "description": "The VLAN the Thread border router's backbone is on (0387): the network it announces itself on and routes Thread to. What reaches its Thread devices, as a home hub, has to be on that network, as the announcements do not cross a router. The AP takes an interface there for it, on IPv6 alone, with no route out and no DNS from it; the VLAN is tagged on the uplink. Unset, or the VLAN the AP is managed on, the backbone is the AP's management network. Changed, the border router starts again." },
+            "allowed": { "type": "array", "maxItems": 16, "uniqueItems": true, "items": { "type": "string", "maxLength": 49, "pattern": "^(((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\\.){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(/([0-9]|[12][0-9]|3[0-2]))?|[0-9A-Fa-f]{0,4}(:[0-9A-Fa-f]{0,4}){2,7}(/([0-9]|[1-9][0-9]|1[01][0-9]|12[0-8]))?)$" }, "description": "The addresses the two doors are open to (0384): each an IPv4 or IPv6 address, or a block of them, as 192.0.2.10 or 2001:db8::/64. Normally the home hub's alone. With none, both doors stay shut, whatever is lent." }
+          }
+        },
         "poll": { "type": "integer", "minimum": 10, "maximum": 3600, "description": "Seconds between config polls (0007)." },
         "agent": { "type": "string", "pattern": "^(current|[A-Za-z0-9._-]{1,64})$", "default": "current", "description": "The agent release the APs run (0079): current, the manager's own, unless set, or a release the manager keeps, such as v0.49.0. Each AP updates itself, and rolls itself back if the new agent doesn't confirm itself." },
         "syslog": { "$ref": "#/$defs/host", "description": "Remote syslog host, optionally host:port." },
+        "mail": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "The mail server the manager sends alerts through (0369): the manager's own, never sent to APs. The site's own server, so an alert by mail depends on nothing beyond the site. Only an admin sets it.",
+          "properties": {
+            "host": { "type": "string", "maxLength": 253, "pattern": "^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$", "description": "The mail server's name or address, as mail.example.com." },
+            "port": { "type": "integer", "minimum": 1, "maximum": 65535, "default": 587, "description": "Its port: 587 unless set; 465 is usual with tls, 25 with none." },
+            "security": { "enum": ["starttls", "tls", "none"], "default": "starttls", "description": "How the line to it is kept. starttls, the default: it begins in the clear and is made secure before anything is said, or nothing is sent. tls: secure from the first byte. none: in the clear, for a relay on the site's own network; a user and password are then not sent." },
+            "user": { "type": "string", "maxLength": 254, "pattern": "^[^\\s]+$", "description": "The user the manager signs in as, where the server asks for one." },
+            "password": { "type": "string", "minLength": 1, "maxLength": 256, "writeOnly": true, "description": "That user's password. Sealed, and never sent to an AP." },
+            "from": { "type": "string", "maxLength": 254, "pattern": "^[^@\\s<>,;]+@[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$", "description": "The address the mail is from, as aeolus@example.com." }
+          }
+        },
+        "backup": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "The manager's backups of itself (0374), set at the Org: its change log, with the Org and everyone's rights in it, its sign-ins, and the keys it is known by, kept in a directory on its host. The manager's own: never sent to APs. Only an admin sets it.",
+          "properties": {
+            "every": { "type": "integer", "minimum": 0, "maximum": 720, "default": 24, "description": "Hours between backups: 24 unless set. 0, the manager makes none by itself." },
+            "keep": { "type": "integer", "minimum": 1, "maximum": 90, "default": 7, "description": "How many backups are kept: 7 unless set. The oldest is let go of as one more is made." },
+            "records": { "type": "boolean", "default": false, "description": "On, each backup holds what the manager has recorded of the APs and clients too: gigabytes, and minutes to make. Off unless set: a manager put back without them has every setting, and begins its records again." },
+            "passphrase": { "type": "string", "minLength": 12, "maxLength": 256, "pattern": "^[^\\x00-\\x1f]+$", "writeOnly": true, "description": "A passphrase the backups are sealed with: 12 characters or more. A backup holds the manager's secret key, so one that is not sealed stays on the manager's host; a sealed one can be taken away, and is put back with this passphrase and nothing else. Keep it where the manager's disk is not. Sealed, and never sent to an AP." }
+          }
+        },
+        "firmware": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "The firmware the APs here run (0367): the manager's own, never sent to APs. It flashes them itself, with the images it keeps (0361).",
+          "properties": {
+            "releases": { "type": "array", "maxItems": 8, "uniqueItems": true, "items": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$" }, "description": "The releases the APs here run, each one the manager keeps images of, as 25.12.6-r33120-9a1b2c3d4e. An AP runs the first of them, in the order they are named, that has an image for its board; one whose board none of them has an image for keeps what it runs. The manager flashes each AP that runs another, in the hours below, one AP at a time of those the releases are named for together, and the next only once the last is back, runs the release and is well. None named, as unless set, every AP keeps what it runs." },
+            "windows": { "type": "array", "maxItems": 8, "uniqueItems": true, "items": { "type": "string", "pattern": "^((mon|tue|wed|thu|fri|sat|sun)(-(mon|tue|wed|thu|fri|sat|sun))?(,(mon|tue|wed|thu|fri|sat|sun)(-(mon|tue|wed|thu|fri|sat|sun))?)* )?([01][0-9]|2[0-3]):[0-5][0-9]-([01][0-9]|2[0-3]):[0-5][0-9]$" }, "description": "The hours the manager may flash an AP here in, in the AP's local time (system.tz): each HH:MM-HH:MM, every day, or after the days it is for, such as \"sat,sun 01:00-05:00\" or \"fri 22:00-02:00\" (past midnight, into the next day). 02:00-05:00 every day unless set. A flash asked from an AP's own page waits for none." }
+          }
+        },
         "internet": { "type": "string", "maxLength": 253, "pattern": "^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$", "description": "What an AP asks, to say whether the internet answers and how long it takes (0142): a host name or an IPv4 address it pings every 30 seconds, shown on the AP's Path tab. Nothing of the internet is asked unless this is set." },
         "speed_server": { "type": "string", "pattern": "^http://[A-Za-z0-9.-]{1,253}(:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?/?$", "description": "The local speed server (0134): an OpenSpeedTest server on the site's own network, as http://host or http://host:port, the port 1 to 65535, that a client test measures against (0121): it moves bytes from its /downloading and to its /upload for a few seconds each way, which shows what the air and the wire carry. Plain HTTP, as the test's own interface sends it. Unset, a client test measures no local speed." },
         "speed_server_remote": { "type": "string", "pattern": "^([a-z][a-z0-9-]{0,39}|http://[A-Za-z0-9.-]{1,253}(:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?/?)$",
@@ -111,11 +157,11 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "vlan": { "type": "integer", "minimum": 0, "maximum": 4094, "description": "0 means untagged." },
-            "addressing": { "enum": ["dhcp", "static"] },
-            "address": { "type": "string", "pattern": "^[0-9A-Fa-f:.]+/[0-9]{1,3}$", "description": "CIDR, for static addressing." },
-            "gateway": { "$ref": "#/$defs/ip" },
-            "dns": { "type": "array", "items": { "$ref": "#/$defs/ip" }, "maxItems": 3 }
+            "vlan": { "type": "integer", "minimum": 0, "maximum": 4094, "x-aeolus-unbuilt": true, "description": "0 means untagged. Not applied yet: no AP acts on it (0360)." },
+            "addressing": { "enum": ["dhcp", "static"], "x-aeolus-unbuilt": true, "description": "Not applied yet: no AP acts on it (0360)." },
+            "address": { "type": "string", "pattern": "^[0-9A-Fa-f:.]+/[0-9]{1,3}$", "x-aeolus-unbuilt": true, "description": "CIDR, for static addressing. Not applied yet: no AP acts on it (0360)." },
+            "gateway": { "$ref": "#/$defs/ip", "x-aeolus-unbuilt": true, "description": "Not applied yet: no AP acts on it (0360)." },
+            "dns": { "type": "array", "items": { "$ref": "#/$defs/ip" }, "maxItems": 3, "x-aeolus-unbuilt": true, "description": "Not applied yet: no AP acts on it (0360)." }
           },
           "allOf": [
             { "if": { "properties": { "addressing": { "const": "static" } }, "required": ["addressing"] }, "then": { "required": ["address", "gateway"] } }
@@ -138,6 +184,7 @@
     "templates": { "x-aeolus-tree": "locations", "description": "AP templates, by board as OpenWrt names it (arista,c-360): the template the board's APs below take (0085). Not sent to APs: the manager applies the template.", "type": "object", "propertyNames": { "pattern": "^[a-z0-9][a-z0-9,_+-]{0,63}$" }, "additionalProperties": { "$ref": "#/$defs/templateId" } },
     "boards": { "x-aeolus-tree": "locations", "description": "Settings for one kind of AP, by board as OpenWrt names it (arista,c-360) (0092): its APs take them in place of the plain ones set on the same folder or above it, so one kind's ports don't reach another's of the same name. Not sent to APs as they are: the manager folds them into each AP's own. Ports and the uplink, for now.", "type": "object", "propertyNames": { "pattern": "^[a-z0-9][a-z0-9,_+-]{0,63}$" }, "additionalProperties": { "$ref": "#/$defs/boardSettings" } },
     "uplink": { "x-aeolus-tree": "locations", "$ref": "#/$defs/uplink" },
+    "wired": {"x-aeolus-tree": "locations", "type": "object", "additionalProperties": false, "description": "The APs' own Ethernet ports, together (0383).", "properties": {"radius": {"type": "object", "additionalProperties": false, "description": "The RADIUS server devices sign in against on a port with sign-in (ports.<name>.sign_in).", "properties": {"auth_server": {"$ref": "#/$defs/host", "description": "The server, by IP address or name."}, "auth_port": {"type": "integer", "minimum": 1, "maximum": 65535, "default": 1812}, "auth_secret": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[ -~]+$", "writeOnly": true, "description": "The secret the APs share with it."}, "nas_id": {"type": "string", "minLength": 1, "maxLength": 48, "pattern": "^[ -~]+$", "description": "The NAS-Identifier the APs give the server."}}}}},
     "notify": {
       "x-aeolus-tree": "locations",
       "description": "Where the manager sends alerts for the APs here (0101): the manager's own, never sent to APs. An alert is sent once it has lasted two minutes, and its end when its cause is gone.",
@@ -147,7 +194,87 @@
         "ntfy": { "type": "string", "pattern": "^https?://[^ ]+$", "maxLength": 512, "writeOnly": true, "x-aeolus-placeholder": "https://ntfy.sh/your-own-topic", "description": "An ntfy topic's URL, such as https://ntfy.sh/your-own-topic: each alert a push notification, its priority by severity. Sealed, as a topic is as good as a password." },
         "webhook": { "type": "string", "pattern": "^https?://[^ ]+$", "maxLength": 512, "writeOnly": true, "x-aeolus-placeholder": "https://…", "description": "A URL each alert is POSTed to as JSON: {event: alert or resolved, alert: {ap, name, severity, kind, key, message, since}, at}. Sealed, as such a URL often holds a token." },
         "severity": { "enum": ["critical", "warning", "info"], "default": "critical", "description": "The least severe alert sent: critical unless set." },
-        "resolved": { "type": "boolean", "default": true, "description": "Also send when an alert's cause is gone." }
+        "resolved": { "type": "boolean", "default": true, "description": "Also send when an alert's cause is gone." },
+        "email": { "type": "array", "maxItems": 16, "uniqueItems": true, "items": { "type": "string", "maxLength": 254, "pattern": "^[^@\\s<>,;]+@[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$" }, "description": "Addresses each alert is mailed to (0369), through the mail server set under system.mail: the site's own, so mail depends on nothing beyond it." },
+        "mute": { "type": "array", "maxItems": 64, "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,39}$" }, "description": "Kinds of alert that are not sent from here (0369), each by its name, as offline or rogue: they are still listed and kept. GET /v1/alerts/kinds lists the kinds there are." },
+        "ap": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Where the alerts of the AP itself: reached or not, its config, its agent, its firmware and its health go (0369), where they are to go somewhere of their own. With none of these set they go where the rest do.",
+          "properties": {
+            "off": { "type": "boolean", "default": false, "description": "On, none of these alerts is sent from here. They are still listed and kept." },
+            "email": { "type": "array", "maxItems": 16, "uniqueItems": true, "items": { "type": "string", "maxLength": 254, "pattern": "^[^@\\s<>,;]+@[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$" }, "description": "Addresses these alerts are mailed to, in place of where the rest go." },
+            "ntfy": { "type": "string", "pattern": "^https?://[^ ]+$", "maxLength": 512, "writeOnly": true, "x-aeolus-placeholder": "https://ntfy.sh/your-own-topic", "description": "An ntfy topic these alerts go to, in place of where the rest go. Sealed." },
+            "webhook": { "type": "string", "pattern": "^https?://[^ ]+$", "maxLength": 512, "writeOnly": true, "x-aeolus-placeholder": "https://…", "description": "A URL these alerts are POSTed to, in place of where the rest go. Sealed." }
+          }
+        },
+        "radio": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Where the alerts of its radios: on the air or not, their channels and their power go (0369), where they are to go somewhere of their own. With none of these set they go where the rest do.",
+          "properties": {
+            "off": { "type": "boolean", "default": false, "description": "On, none of these alerts is sent from here. They are still listed and kept." },
+            "email": { "type": "array", "maxItems": 16, "uniqueItems": true, "items": { "type": "string", "maxLength": 254, "pattern": "^[^@\\s<>,;]+@[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$" }, "description": "Addresses these alerts are mailed to, in place of where the rest go." },
+            "ntfy": { "type": "string", "pattern": "^https?://[^ ]+$", "maxLength": 512, "writeOnly": true, "x-aeolus-placeholder": "https://ntfy.sh/your-own-topic", "description": "An ntfy topic these alerts go to, in place of where the rest go. Sealed." },
+            "webhook": { "type": "string", "pattern": "^https?://[^ ]+$", "maxLength": 512, "writeOnly": true, "x-aeolus-placeholder": "https://…", "description": "A URL these alerts are POSTed to, in place of where the rest go. Sealed." }
+          }
+        },
+        "clients": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Where the alerts of its clients: getting on, staying on, struggling go (0369), where they are to go somewhere of their own. With none of these set they go where the rest do.",
+          "properties": {
+            "off": { "type": "boolean", "default": false, "description": "On, none of these alerts is sent from here. They are still listed and kept." },
+            "email": { "type": "array", "maxItems": 16, "uniqueItems": true, "items": { "type": "string", "maxLength": 254, "pattern": "^[^@\\s<>,;]+@[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$" }, "description": "Addresses these alerts are mailed to, in place of where the rest go." },
+            "ntfy": { "type": "string", "pattern": "^https?://[^ ]+$", "maxLength": 512, "writeOnly": true, "x-aeolus-placeholder": "https://ntfy.sh/your-own-topic", "description": "An ntfy topic these alerts go to, in place of where the rest go. Sealed." },
+            "webhook": { "type": "string", "pattern": "^https?://[^ ]+$", "maxLength": 512, "writeOnly": true, "x-aeolus-placeholder": "https://…", "description": "A URL these alerts are POSTed to, in place of where the rest go. Sealed." }
+          }
+        },
+        "network": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Where the alerts of the wire and what is beyond it: the uplink, tunnels, VLANs, DHCP, RADIUS and the switches go (0369), where they are to go somewhere of their own. With none of these set they go where the rest do.",
+          "properties": {
+            "off": { "type": "boolean", "default": false, "description": "On, none of these alerts is sent from here. They are still listed and kept." },
+            "email": { "type": "array", "maxItems": 16, "uniqueItems": true, "items": { "type": "string", "maxLength": 254, "pattern": "^[^@\\s<>,;]+@[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$" }, "description": "Addresses these alerts are mailed to, in place of where the rest go." },
+            "ntfy": { "type": "string", "pattern": "^https?://[^ ]+$", "maxLength": 512, "writeOnly": true, "x-aeolus-placeholder": "https://ntfy.sh/your-own-topic", "description": "An ntfy topic these alerts go to, in place of where the rest go. Sealed." },
+            "webhook": { "type": "string", "pattern": "^https?://[^ ]+$", "maxLength": 512, "writeOnly": true, "x-aeolus-placeholder": "https://…", "description": "A URL these alerts are POSTed to, in place of where the rest go. Sealed." }
+          }
+        },
+        "security": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Where the alerts of what does not belong: rogues, and clients on them go (0369), where they are to go somewhere of their own. With none of these set they go where the rest do.",
+          "properties": {
+            "off": { "type": "boolean", "default": false, "description": "On, none of these alerts is sent from here. They are still listed and kept." },
+            "email": { "type": "array", "maxItems": 16, "uniqueItems": true, "items": { "type": "string", "maxLength": 254, "pattern": "^[^@\\s<>,;]+@[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$" }, "description": "Addresses these alerts are mailed to, in place of where the rest go." },
+            "ntfy": { "type": "string", "pattern": "^https?://[^ ]+$", "maxLength": 512, "writeOnly": true, "x-aeolus-placeholder": "https://ntfy.sh/your-own-topic", "description": "An ntfy topic these alerts go to, in place of where the rest go. Sealed." },
+            "webhook": { "type": "string", "pattern": "^https?://[^ ]+$", "maxLength": 512, "writeOnly": true, "x-aeolus-placeholder": "https://…", "description": "A URL these alerts are POSTed to, in place of where the rest go. Sealed." }
+          }
+        },
+        "manager": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Where the alerts of the manager itself: its backups of itself and its certificate go (0374, 0375), of the Org alone, where they are to go somewhere of their own. With none of these set they go where the rest do.",
+          "properties": {
+            "off": { "type": "boolean", "default": false, "description": "On, none of these alerts is sent from here. They are still listed and kept." },
+            "email": { "type": "array", "maxItems": 16, "uniqueItems": true, "items": { "type": "string", "maxLength": 254, "pattern": "^[^@\\s<>,;]+@[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$" }, "description": "Addresses these alerts are mailed to, in place of where the rest go." },
+            "ntfy": { "type": "string", "pattern": "^https?://[^ ]+$", "maxLength": 512, "writeOnly": true, "x-aeolus-placeholder": "https://ntfy.sh/your-own-topic", "description": "An ntfy topic these alerts go to, in place of where the rest go. Sealed." },
+            "webhook": { "type": "string", "pattern": "^https?://[^ ]+$", "maxLength": 512, "writeOnly": true, "x-aeolus-placeholder": "https://…", "description": "A URL these alerts are POSTed to, in place of where the rest go. Sealed." }
+          }
+        }
+      }
+    },
+    "health": {
+      "x-aeolus-tree": "locations",
+      "description": "The lines the Wi-Fi of the clients here is judged by (0368): the manager's own, never sent to APs. What is weak, slow, sent again too much or back too often is not the same in a warehouse as in a flat; each is as its decision set it unless set here. A client is judged by the lines of the AP it is on.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "weak_signal": { "type": "integer", "minimum": -95, "maximum": -50, "default": -80, "description": "The signal, in dBm, at or under which a client is heard weakly (0293): -80 unless set. A client's page says so of a session whose mean is there, and the clients affected are counted by it." },
+        "slow_rate": { "type": "integer", "minimum": 1, "maximum": 1000, "default": 30, "description": "The rate, in Mbit/s, under which a client on 5 or 6 GHz runs slowly: 30 unless set." },
+        "resent": { "type": "integer", "minimum": 5, "maximum": 60, "default": 20, "description": "The share, in percent, of the frames sent to a client that were sent again, over the minutes it was busy, past which it is worth a look (0103): 20 unless set. Half as much again is trouble (0233), 30 where this is 20: what a named client's struggling alert goes by." },
+        "rejoins": { "type": "integer", "minimum": 3, "maximum": 240, "default": 20, "description": "How many times in an hour a client must come online at one AP to be said to come back again and again (0190), which is an alert on that AP: 20 unless set." }
       }
     },
     "maintenance": {
@@ -164,7 +291,7 @@
     },
     "homes": {
       "x-aeolus-tree": "locations",
-      "description": "Where a client belongs, by its MAC (0319): on a steered network, a client that is not on one of the APs named, or not on one of the bands named there, is moved there as sticky moves a client, where the network has a place for it there on a band it is known to use. A client only ever seen on 2.4 GHz is never sent to 5 or 6 GHz.",
+      "description": "Where a client belongs, by its MAC (0319): on a steered network, a client that is not on one of the APs named, or not on one of the bands named there, is moved there as sticky moves a client, where the network has a place for it there on a band it is known to use. A client only ever seen on 2.4 GHz is never sent to 5 or 6 GHz. With alone, no steering asks anything of it (0353).",
       "type": "object",
       "propertyNames": { "pattern": "^[0-9a-f]{2}(:[0-9a-f]{2}){5}$" },
       "maxProperties": 256,
@@ -173,9 +300,18 @@
         "additionalProperties": false,
         "properties": {
           "aps": { "type": "array", "items": { "type": "string", "pattern": "^ap-[0-9a-f]{12}$" }, "minItems": 1, "maxItems": 8, "uniqueItems": true, "description": "The APs it belongs on, by ID; with nearest, the APs it may be sent to." },
-          "nearest": { "type": "boolean", "description": "On whichever AP hears it best (0321): the APs compare how strongly each hears it, by its probes and their scan radios, and it is sent to one that hears it 5 dB or more better than the AP it is on. With aps, only among those." },
+          "nearest": { "type": "boolean", "description": "On whichever AP hears it best (0321): the APs compare how strongly each hears it, by its probes and their scan radios, and it is sent to one that hears it better than the AP it is on by its network's margin (sticky_margin; 5 dB unset) or more (0356). With aps, only among those." },
+          "alone": { "type": "boolean", "description": "Left alone (0353): on every network, no steering asks anything of it. Band steering neither asks it up nor holds it off 2.4 GHz, keep on 6 GHz bars it from no band, and neither sticky, community sharing, nor a rule of where it belongs moves it: it roams by its own lights. Set, aps, nearest, bands and hold are not used." },
           "bands": { "type": "array", "items": { "type": "string", "enum": ["2g", "5g", "6g"] }, "minItems": 1, "uniqueItems": true, "description": "The bands it belongs on there. Unset, any." },
-          "hold": { "type": "integer", "minimum": 1, "maximum": 300, "description": "How long, in seconds, it is kept off an AP it does not belong on once put off: on every band of the network there. Unset, 30." }
+          "hold": { "type": "integer", "minimum": 1, "maximum": 300, "description": "How long, in seconds, it is kept off an AP it does not belong on once put off: on every band of the network there. Unset, 30." },
+          "keep": {
+            "type": "object", "additionalProperties": false,
+            "description": "The channel it keeps to, by band (0411): for a device that remembers the channel it was set up on, looks nowhere else, and so joins only an AP that serves its network there. Each AP named in aps moves that band's radio to the channel by an announced switch and holds it there, as a channel set would but without restarting the radio; and no AP moves that radio off the channel while the client is on it. Radio resource management does the moving and holding, so it must be on there: where it is off, set the radio's channel instead. A radio's own channel, set, comes first, and so does a test window. Apart from where the client is steered: it holds with alone too. 2.4 GHz alone, for now.",
+            "properties": {
+              "2g": { "type": "integer", "minimum": 1, "maximum": 14, "description": "The 2.4 GHz channel it keeps to." },
+              "aps": { "type": "array", "items": { "type": "string", "pattern": "^ap-[0-9a-f]{12}$" }, "minItems": 1, "maxItems": 8, "uniqueItems": true, "description": "The APs that keep the channel for it, by ID: those near it. Of two clients that keep different channels on one AP, the first by MAC is kept there." }
+            }
+          }
         }
       }
     },
@@ -190,13 +326,14 @@
           "additionalProperties": false,
           "properties": {
             "every": { "type": "integer", "enum": [0, 15, 30, 60, 180, 360, 720, 1440], "description": "How often, in minutes, an AP is asked for a client test, of the tests over says (0131): through the air, one with a scan radio, each time another of its networks, on itself or on an AP it hears well, on one band (0121); over the wire, any AP, each time another of its networks (0128). Unset or 0, none is asked on a schedule; 0 says so below a folder that sets one." },
-            "speed": { "type": "boolean", "default": false, "description": "On, a test on a schedule measures speed too, against the local speed server, where one is set. Off, it measures no local speed: a speed measurement fills the air for ten seconds." },
+            "speed": { "type": "boolean", "default": false, "description": "On, the tests on a schedule measure speed too, against the local speed server, where one is set: once every speed_every for each AP (0406), not with every test. Off, they measure no local speed: a speed measurement fills the air for ten seconds." },
+            "speed_every": { "type": "integer", "enum": [0, 60, 120, 240, 480, 720, 1440], "default": 240, "description": "How often, in minutes, one AP's tests on a schedule measure speed, local and remote, where those are on (0406): once in that time, at a moment of the AP's own within three quarters to five quarters of it, so that the APs of a site do not measure together; and never while another AP measures against the same server. Each time it measures the radio it measured longest ago. Unset, every four hours. 0, with every test, as it was before." },
             "speed_remote": { "type": "boolean", "default": false, "description": "On, a test on a schedule measures speed against the remote speed server too (0134), where one is set. Off, only a test asked by hand does: each measurement moves as much as the internet link carries for some ten seconds, every test." },
             "over": { "enum": ["air", "wire", "both"], "default": "air", "description": "Which tests the APs here are asked for on a schedule (0131). Through the air (air): an AP with a scan radio joins its networks as a client would (0121). Over the wire (wire): any AP asks each of its networks, from its own uplink, on the network's VLAN or into its tunnel, for an address, the gateway and a name (0128); it joins nothing and uses no radio. Both: each AP all it can, the tests through the air first." },
-            "wire": { "type": "boolean", "default": false, "description": "The setting before over (0128): on, tests over the wire too, which is both where over is not set. Set over instead." },
+            "wire": { "type": "boolean", "default": false, "x-aeolus-replaced-by": "assurance.tests.over", "description": "The setting before over (0128), which took its place (0365): on, tests over the wire too, which is both where over is not set. Set over instead." },
             "roam": { "type": "boolean", "default": false, "description": "On, each test through the air, once on and measured, roams to the other APs its AP tests the same network on, on that band, one after another, and back, as a client walking about would (0225): each roam timed, from asking until let on, and said how the client came by its keys there: by 802.11r, with a key it held, by the WPA2 key handshake, or by signing in again. Each roam is a second or two more of the scan radio." },
             "bands": { "type": "array", "uniqueItems": true, "minItems": 1, "items": { "enum": ["2g", "5g", "6g"] }, "description": "The bands the tests on a schedule join on through the air (0181); unset, every band a network is on. Tests over the wire use no band." },
-            "window": { "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]-([01][0-9]|2[0-3]):[0-5][0-9]$", "description": "When the tests on a schedule are asked, in the AP's local time (system.tz), such as 01:00-05:00 (0181): out of it, none is asked, and the schedule takes up again when it comes round. It may run past midnight, as 18:00-08:00 keeps them out of working hours; one that starts where it ends is the whole day. Unset, at any time." },
+            "window": { "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]-([01][0-9]|2[0-3]):[0-5][0-9]$", "x-aeolus-replaced-by": "assurance.tests.windows", "description": "The setting before windows (0181), which took its place (0365): one block of time a day, in the AP's local time (system.tz), such as 01:00-05:00, which the tests on a schedule are asked in. It may run past midnight; one that starts where it ends is the whole day. Where windows is set, this one says nothing. Set windows instead: a block with no days is the same." },
             "windows": {"type": "array", "maxItems": 8, "uniqueItems": true, "items": {"type": "string", "pattern": "^((mon|tue|wed|thu|fri|sat|sun)(-(mon|tue|wed|thu|fri|sat|sun))?(,(mon|tue|wed|thu|fri|sat|sun)(-(mon|tue|wed|thu|fri|sat|sun))?)* )?([01][0-9]|2[0-3]):[0-5][0-9]-([01][0-9]|2[0-3]):[0-5][0-9]$"}, "description": "Blocks of time the tests on a schedule are asked in, in the AP's local time (system.tz) (0188): each HH:MM-HH:MM, every day, or after the days it is for, such as \"mon-fri 08:00-17:00\", \"sat,sun 10:00-12:00\" or \"fri 22:00-02:00\" (past midnight, into the next day). Set, they take the window's place; out of all of them, none is asked."},
             "until": {"type": "integer", "minimum": 0, "description": "When a run of tests on a schedule asked for a while ends, in Unix seconds (0188): from then on none is asked, as though paused. Unset, they run for as long as the schedule says."},
             "per_hour": { "type": "integer", "minimum": 1, "maximum": 60, "description": "The most tests through the air a tester makes in an hour (0182): each takes its scan radio from airscan and rogue detection (0126, 0160). Every test through the air in the hour counts, those asked by hand too; only those on a schedule wait. Unset, as many as its schedule asks." },
@@ -229,7 +366,21 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "known": { "type": "array", "items": { "type": "string", "pattern": "^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$" }, "uniqueItems": true, "maxItems": 256, "description": "BSSIDs known not to be rogues, such as a neighbour's AP of the same name: heard here broadcasting one of Aeolus's SSIDs, they raise no alert." }
+        "known": { "type": "array", "items": { "type": "string", "pattern": "^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){2,5}$" }, "uniqueItems": true, "maxItems": 256, "description": "BSSIDs known not to be rogues, such as a neighbour's AP of the same name: heard here broadcasting one of Aeolus's SSIDs, or one that reads as one, they raise no alert. Each a whole BSSID, or its first three, four or five bytes for all that begin so (0377): a maker's prefix, or a radio's, whose last byte changes with each network it sends." },
+        "named": {
+          "type": "object",
+          "propertyNames": { "pattern": "^[0-9a-f]{2}(:[0-9a-f]{2}){2,5}$" },
+          "maxProperties": 256,
+          "description": "Networks known not to be rogues, each by its BSSID in lower case, whole or its first three, four or five bytes (0377), with what it is and, if it is known only for a while, until when (0417): a test AP for a test, say. Known as rogues.known's are, each on its own, so marking one known or forgetting it leaves the others be. One with until stays known ten minutes past it, as the scan radios hold a network for a few minutes after it goes, and is then a rogue or a suspect again wherever it is still heard.",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string", "minLength": 1, "maxLength": 64, "description": "What it is, as people know it: a test AP brought in for a test, the neighbour's router." },
+              "until": { "type": "string", "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])(T([01][0-9]|2[0-3]):[0-5][0-9]Z)?$", "maxLength": 17, "x-aeolus-placeholder": "2026-11-01 or 2026-11-01T18:00Z", "description": "When it is known until, in UTC: a day, as it begins, or a day and a time. Unset, for good." }
+            }
+          }
+        }
       }
     },
     "concentrators": {
@@ -349,6 +500,7 @@
         "short_gi": { "$ref": "#/$defs/shortGI" },
         "he_gi": { "$ref": "#/$defs/heGI" },
         "min_signal": { "oneOf": [{ "const": "off" }, { "type": "integer", "minimum": -95, "maximum": -50 }], "description": "The weakest signal, in dBm, a client may be heard at and still join (0097): one further off is refused, so it keeps to a nearer AP rather than hold this radio at its slowest rates. -75 suits most offices; -80 a house. off takes it away. Unset, the AP keeps what it has." },
+        "min_rate": { "enum": [6, 12, 24], "description": "The slowest rate the radio speaks, in Mbit/s (0373): the rates under it are not offered to clients, and beacons go at the slowest left, so a far or slow client takes less of the air and joins a nearer AP. 6, OpenWrt's own, unless set; 12 and 24 are for rooms with many APs. It is OpenWrt's cell density (2 and 3). Not for a 2.4 GHz radio that still allows 802.11b, whose rates are all under 12." },
         "beacon_interval": { "type": "integer", "minimum": 40, "maximum": 1000, "description": "Time between beacons, in TU of 1.024 ms (0097). 100, OpenWrt's default, suits nearly everything: longer saves a little airtime with many SSIDs, and makes clients slower to find the AP. Unset, the AP keeps what it has." },
         "twt": { "type": "boolean", "description": "Target wake time (0191): whether the radio answers a client that asks to agree when it wakes (802.11ax; hostapd's he_twt_responder), so a phone or IoT device can sleep longer. It is the radio's, for every network on it: hostapd sets it a radio at a time. Off, the radio answers no such request. Unset, OpenWrt's default: on where the radio can, which a Qualcomm 802.11ax radio can and a MediaTek one cannot. A radio kept to 802.11n or older answers none either way." },
         "bss_color": { "oneOf": [ { "enum": ["auto", "off"] }, { "type": "integer", "minimum": 1, "maximum": 63 } ], "description": "BSS color (0192): the 802.11ax mark a radio puts on its frames, so a client and the radio can tell their own from another AP's on the same channel and talk over a far one (spatial reuse). It is the radio's, for every network on it, as hostapd has it. auto, a color picked at random each time the radio starts, as OpenWrt does; a color, 1 to 63, that one always, for APs on one channel kept apart; off, none, and no spatial reuse. Unset, OpenWrt's default: on, a color picked at random each time the radio starts (0196). A radio kept to 802.11n or older has none either way." },
@@ -372,6 +524,7 @@
         "short_gi": { "$ref": "#/$defs/shortGI" },
         "he_gi": { "$ref": "#/$defs/heGI" },
         "min_signal": { "oneOf": [{ "const": "off" }, { "type": "integer", "minimum": -95, "maximum": -50 }], "description": "The weakest signal, in dBm, a client may be heard at and still join (0097): one further off is refused, so it keeps to a nearer AP rather than hold this radio at its slowest rates. -75 suits most offices; -80 a house. off takes it away. Unset, the AP keeps what it has." },
+        "min_rate": { "enum": [6, 12, 24], "description": "The slowest rate the radio speaks, in Mbit/s (0373): the rates under it are not offered to clients, and beacons go at the slowest left, so a far or slow client takes less of the air and joins a nearer AP. 6, OpenWrt's own, unless set; 12 and 24 are for rooms with many APs. It is OpenWrt's cell density (2 and 3). Not for a 2.4 GHz radio that still allows 802.11b, whose rates are all under 12." },
         "beacon_interval": { "type": "integer", "minimum": 40, "maximum": 1000, "description": "Time between beacons, in TU of 1.024 ms (0097). 100, OpenWrt's default, suits nearly everything: longer saves a little airtime with many SSIDs, and makes clients slower to find the AP. Unset, the AP keeps what it has." },
         "twt": { "type": "boolean", "description": "Target wake time (0191): whether the radio answers a client that asks to agree when it wakes (802.11ax; hostapd's he_twt_responder), so a phone or IoT device can sleep longer. It is the radio's, for every network on it: hostapd sets it a radio at a time. Off, the radio answers no such request. Unset, OpenWrt's default: on where the radio can, which a Qualcomm 802.11ax radio can and a MediaTek one cannot. A radio kept to 802.11n or older answers none either way." },
         "bss_color": { "oneOf": [ { "enum": ["auto", "off"] }, { "type": "integer", "minimum": 1, "maximum": 63 } ], "description": "BSS color (0192): the 802.11ax mark a radio puts on its frames, so a client and the radio can tell their own from another AP's on the same channel and talk over a far one (spatial reuse). It is the radio's, for every network on it, as hostapd has it. auto, a color picked at random each time the radio starts, as OpenWrt does; a color, 1 to 63, that one always, for APs on one channel kept apart; off, none, and no spatial reuse. Unset, OpenWrt's default: on, a color picked at random each time the radio starts (0196). A radio kept to 802.11n or older has none either way." },
@@ -391,6 +544,7 @@
         "modes": { "type": "array", "items": { "enum": ["ax", "be"] }, "uniqueItems": true, "minItems": 1, "description": "The 802.11 generations clients may use, one unbroken run (0089): the oldest is the least a client must support (OpenWrt's require_mode), the newest caps the mode the radio runs. 6 GHz is 802.11ax and newer. Unset, every one the radio can do." },
         "he_gi": { "$ref": "#/$defs/heGI" },
         "min_signal": { "oneOf": [{ "const": "off" }, { "type": "integer", "minimum": -95, "maximum": -50 }], "description": "The weakest signal, in dBm, a client may be heard at and still join (0097): one further off is refused, so it keeps to a nearer AP rather than hold this radio at its slowest rates. -75 suits most offices; -80 a house. off takes it away. Unset, the AP keeps what it has." },
+        "min_rate": { "enum": [6, 12, 24], "description": "The slowest rate the radio speaks, in Mbit/s (0373): the rates under it are not offered to clients, and beacons go at the slowest left, so a far or slow client takes less of the air and joins a nearer AP. 6, OpenWrt's own, unless set; 12 and 24 are for rooms with many APs. It is OpenWrt's cell density (2 and 3). Not for a 2.4 GHz radio that still allows 802.11b, whose rates are all under 12." },
         "beacon_interval": { "type": "integer", "minimum": 40, "maximum": 1000, "description": "Time between beacons, in TU of 1.024 ms (0097). 100, OpenWrt's default, suits nearly everything: longer saves a little airtime with many SSIDs, and makes clients slower to find the AP. Unset, the AP keeps what it has." },
         "twt": { "type": "boolean", "description": "Target wake time (0191): whether the radio answers a client that asks to agree when it wakes (802.11ax; hostapd's he_twt_responder), so a phone or IoT device can sleep longer. It is the radio's, for every network on it: hostapd sets it a radio at a time. Off, the radio answers no such request. Unset, OpenWrt's default: on where the radio can, which a Qualcomm 802.11ax radio can and a MediaTek one cannot. A radio kept to 802.11n or older answers none either way." },
         "bss_color": { "oneOf": [ { "enum": ["auto", "off"] }, { "type": "integer", "minimum": 1, "maximum": 63 } ], "description": "BSS color (0192): the 802.11ax mark a radio puts on its frames, so a client and the radio can tell their own from another AP's on the same channel and talk over a far one (spatial reuse). It is the radio's, for every network on it, as hostapd has it. auto, a color picked at random each time the radio starts, as OpenWrt does; a color, 1 to 63, that one always, for APs on one channel kept apart; off, none, and no spatial reuse. Unset, OpenWrt's default: on, a color picked at random each time the radio starts (0196). A radio kept to 802.11n or older has none either way." },
@@ -410,6 +564,7 @@
         "untagged": { "type": "integer", "minimum": 0, "maximum": 4094, "description": "0 means no untagged VLAN." },
         "tagged": { "type": "array", "items": { "$ref": "#/$defs/vlan" }, "uniqueItems": true, "description": "Only a trunk carries tagged VLANs." },
         "bond": { "$ref": "#/$defs/id", "description": "The LACP bond this port belongs to." },
+        "sign_in": { "enum": ["802.1x"], "description": "Whoever plugs into the port signs in before it carries anything (0383): 802.1x, by the RADIUS server set for the ports (wired.radius). The AP holds the port shut until a device has signed in, and shuts it again when its cable is pulled. It opens the port, not the device: what is behind it is let through with the one that signed in, so one device a port. Only a port in the AP's network (mode native, access or trunk), on an AP of OpenWrt 25.12 or later. Unset, the port is open." },
         "vxlan": {
           "description": "In tunnel mode, the VNIs the port carries, by the VLAN each is tagged with on the wire, or untagged (0058).",
           "type": "object",
@@ -443,6 +598,13 @@
         "security": { "enum": ["open", "owe", "wpa2-psk", "wpa3-sae", "wpa2-wpa3", "wpa2-enterprise", "wpa3-enterprise", "wpa2-wpa3-enterprise"], "description": "The PSK modes sign every client in with the passphrase; the enterprise ones sign each in as itself, by 802.1X against the RADIUS server under radius (0098). 6 GHz takes WPA3 and OWE only." },
         "passphrase": { "type": "string", "minLength": 8, "maxLength": 63, "writeOnly": true },
         "isolation": { "type": "boolean", "description": "Client isolation." },
+        "reach": { "enum": ["all", "internet"], "default": "all", "description": "What the network's clients may reach (0370), held by each AP's own firewall. all, unless set: whatever the network they are on reaches. internet: the internet and nothing local, as for guests. Such a client reaches no other client of the network on its AP, whichever radio each is on, nor the AP; it finds its gateway, and asks for an address (DHCP), a name (DNS) and the time (NTP) wherever those are served; and nothing else at an address that is private, shared, link-local or multicast, on IPv4 or IPv6. Setting it restarts the network's Wi-Fi on each AP, once, as its interfaces take a name the firewall knows them by. It takes kmod-nft-bridge on the AP, which Aeolus installs." },
+        "reach_also": { "type": "array", "maxItems": 32, "uniqueItems": true, "items": { "type": "string", "pattern": "^((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\\.){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(/([1-9]|[12][0-9]|3[0-2]))?(:(tcp|udp)/([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?$" }, "description": "What a network whose clients reach the internet alone reaches besides (0370): local addresses, each an IPv4 address or a subnet, as 192.168.20.50 or 10.9.0.0/16, and with a port where one is enough, as 192.168.20.60:tcp/631 for a printer." },
+        "portal": { "enum": ["none", "click", "voucher"], "default": "none", "description": "The network's guest portal (0371), served by each AP itself. none, unless set. click: a client that joins reaches nothing but the portal's page until it agrees to what the site says there, and is then let on for portal_session minutes, on every AP of the network. voucher (0372): it types a code there instead, one of the vouchers a person made for the network, and is let on for that voucher's minutes, which run from its first use. Until then it finds its gateway, asks for an address, a name and the time, and reaches what portal_garden names; what it asks of any web server by plain HTTP is answered by the portal, which is how a phone finds the portal and shows it. A client is known by its MAC. Setting it restarts the network's Wi-Fi on each AP, once. It takes kmod-nft-bridge, kmod-veth and ucode-mod-socket on the AP, and is for a network whose clients are all on its own segment: not one that puts some in VLANs of their own." },
+        "portal_title": { "type": "string", "maxLength": 64, "description": "The heading of the network's portal page (0371), as a place's name. Welcome, unless set." },
+        "portal_text": { "type": "string", "maxLength": 2000, "description": "What the network's portal says to a guest before it is let on (0371): the site's terms, in plain text, a paragraph a line." },
+        "portal_session": { "type": "integer", "minimum": 5, "maximum": 43200, "default": 1440, "description": "The minutes a client the portal let on stays on (0371), before it is shown the portal again: 1440, a day, unless set; at most 43200, thirty days." },
+        "portal_garden": { "type": "array", "maxItems": 32, "uniqueItems": true, "items": { "type": "string", "pattern": "^((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\\.){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(/([1-9]|[12][0-9]|3[0-2]))?(:(tcp|udp)/([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?$" }, "description": "What a client reaches before the portal lets it on (0371), its walled garden: addresses, each an IPv4 address or a subnet, and with a port where one is enough, written as reach_also is. Names are not followed: an address." },
         "replace_own": { "type": "boolean", "description": "Takes the place of an AP's own network that is this one over again (0137): a Wi-Fi network set on the AP itself and not by Aeolus, with this SSID, this security and, where there is one, this passphrase, on the radios this network is on. One that does what this network would not is left: another AP's uplink through it, a list of the only clients let on, passphrases or VLANs of its devices' own, an open network beside it for clients without OWE. The AP keeps what is taken out, as it was, in /etc/aeolus/removed. Set by importing such a network, and may be set by hand; unset, an AP's own networks are left as they are (0040)." },
         "radius": {
           "type": "object",
@@ -460,6 +622,20 @@
             "passphrases": { "type": "boolean", "default": false, "description": "With MAC authentication on a WPA2 network: each device joins with a passphrase of its own, the one the server gives for its MAC address as Tunnel-Password (0115). The network's own passphrase is not used, and a device the server gives none is refused." },
             "vlans": { "type": "array", "items": { "$ref": "#/$defs/vlan" }, "uniqueItems": true, "maxItems": 64, "description": "The VLANs the server may put a client in, by its Tunnel-Private-Group-ID (0111). Each is carried tagged on the uplink. A VLAN the server names that is not here is refused." },
             "vlan_required": { "type": "boolean", "default": false, "description": "Refuse a client the server puts in no VLAN. Unset, such a client is on the network's own transport." },
+            "backup": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "A second RADIUS server (0376): each AP turns to it when the first does not answer, after some 45 seconds of sign-ins that fail, and stays on it until that one fails in its turn, unless retry_primary is set. Each AP asks both every half minute, so one that is down is known before it is needed.",
+              "properties": {
+                "auth_server": { "$ref": "#/$defs/ip", "description": "The second server clients sign in against, by its IP address." },
+                "auth_port": { "type": "integer", "minimum": 1, "maximum": 65535, "description": "Its port: the first server's unless set." },
+                "auth_secret": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[!-~]+$", "writeOnly": true, "description": "The secret the APs share with it: the first server's unless set. Without spaces." },
+                "acct_server": { "$ref": "#/$defs/ip", "description": "The second server accounting goes to, where the network has accounting, by its IP address." },
+                "acct_port": { "type": "integer", "minimum": 1, "maximum": 65535, "description": "Its port: the first accounting server's unless set." },
+                "acct_secret": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[!-~]+$", "writeOnly": true, "description": "Its secret: the second server's sign-in secret where that is set, else the first accounting server's. Without spaces." }
+              }
+            },
+            "retry_primary": { "type": "integer", "minimum": 0, "maximum": 86400, "default": 0, "description": "With a second server: every so many seconds an AP on the second goes back to the first, by the clock, whether the first answers or not. Where the first is still down, that is some 45 seconds of sign-ins that fail each time, before the AP turns to the second again: so for a second server that is to be used as little as may be, and then an hour or more. 0, as unless set: it stays on the second until that one fails." },
             "das": {
               "type": "object",
               "additionalProperties": false,
@@ -499,14 +675,19 @@
           "properties": {
             "suggest": { "type": "boolean", "description": "A client that can use a higher band the AP has this network on, and is near enough for it, is asked to move there, by an 802.11v BSS transition request. It may say no, and is asked three times at most while it stays joined. Turns on 802.11k and 802.11v for this network." },
             "community": { "type": "boolean", "description": "Community sharing (0299): the APs tell one another the bands each client of this network said it can use as it joined there, so an AP knows a client can use 6 GHz before the client first joins it; and suggest reaches other APs: a client its AP cannot take up a band it can use, here or near enough, is asked by 802.11k what it hears of this network's places on that band at other APs, and sent by 802.11v to the one it hears best, where it hears it at -60 dBm or better (6 GHz; -62 on 5 GHz). The APs tell one another by radio resource management, which must be on." },
-            "keep_6g": { "type": "boolean", "description": "Keep on 6 GHz (0300): a client on this network's 6 GHz on an AP, heard there at -72 dBm or better, is kept off the network's lower bands on that AP while it is so, as a phone's own roaming would take it back to a 5 GHz it hears more strongly. Every other AP stays open to it. It is let go as soon as it leaves that 6 GHz, or once heard under -72 two looks running. Only a client on 6 GHz at that moment is ever kept, so a device that cannot use 6 GHz never is. Unset, off." },
+            "keep_6g": { "type": "boolean", "description": "Keep on 6 GHz (0300): a client on this network's 6 GHz on an AP, heard there at keep_6g_from or better, is kept off the network's lower bands on that AP while it is so, as a phone's own roaming would take it back to a 5 GHz it hears more strongly. Every other AP stays open to it. It is let go as soon as it leaves that 6 GHz, or once heard under keep_6g_under two looks running. Only a client on 6 GHz at that moment is ever kept, so a device that cannot use 6 GHz never is. Unset, off." },
+            "keep_6g_from": { "type": "integer", "minimum": -85, "maximum": -50, "description": "The signal, in dBm, at or above which a client on 6 GHz begins to be kept there, for keep_6g (0421). Stronger than keep_6g_under, a client heard about the line is not kept again at each strong reading. As at 80 MHz: an AP raises it 3 dB for each doubling of its 6 GHz radio's width (160 MHz by 3, 320 MHz by 6) and lowers it 3 dB for each halving (40 MHz by 3, 20 MHz by 6), as twice the width takes in twice the noise while the client sends no louder. Unset, or weaker than keep_6g_under, keep_6g_under." },
+            "keep_6g_under": { "type": "integer", "minimum": -85, "maximum": -55, "description": "The signal, in dBm, under which a client kept on 6 GHz is let go, two looks running, for keep_6g (0300, 0421): from then on its own roaming may take it to the network's lower bands on that AP. As at 80 MHz, and moved by the radio's width as keep_6g_from is. Unset, -72." },
             "hold_back": { "type": "boolean", "description": "A client known to use a higher band is kept off 2.4 GHz for two and a half seconds as it comes to join, so that it finds the higher band first; then 2.4 GHz is open to it again. Once in thirty seconds a client at most." },
             "sticky": { "type": "boolean", "description": "Sticky clients are moved (0138, 0289). A client heard here under sticky_floor that another AP of the network hears, by its probes and on the same band, sticky_margin dB more strongly is told to go there; so is one that says, asked by 802.11k where it is under sticky_signal, gives beacon reports and no other AP hears it (every five minutes at first, less often each time it stays, up to two hours), that it hears the network elsewhere on its band sticky_margin dB more strongly than it says it hears this AP; and put off five seconds on if it is still there. A client whose signal stays under sticky_signal, while the network has a better place for it (a lower band on this AP, or the network on another AP), is told to go, and put off ten seconds on if it is still there and still weak. One put off is kept off for sticky_hold_down seconds: on every band of this AP where its place is on another AP. A client that takes no 802.11v request is put off at once. One that comes straight back is left alone for half an hour, and twice as long each time it does so again, up to a day. The APs tell one another how they hear clients by radio resource management, which must be on. Turns on 802.11k and 802.11v for this network." },
             "sticky_signal": { "type": "integer", "minimum": -90, "maximum": -60, "description": "The signal, in dBm, under which a client is weak, for sticky. Unset, -80 (0292)." },
-            "sticky_margin": { "type": "integer", "minimum": 1, "maximum": 20, "description": "How much more strongly, in dB, another AP of the network must hear a client, on the client's band, for sticky to move it there (0289). Unset, 5." },
+            "sticky_margin": { "type": "integer", "minimum": 1, "maximum": 20, "description": "How much more strongly, in dB, another AP of the network must hear a client, on the client's band, for it to be moved there: by sticky (0289), and by a client's own rule of the nearest (0321, 0356). Unset, 5." },
             "sticky_floor": { "type": "integer", "minimum": -90, "maximum": -40, "description": "The signal here, in dBm, under which sticky moves a client another AP hears more strongly (0289): one heard well here is not moved for a few dB. Unset, -65." },
             "sticky_hold_down": { "type": "integer", "minimum": 1, "maximum": 60, "description": "How long, in seconds, sticky keeps a client it put off away from this AP's network (0289): on every band, where its place is on another AP. Unset, 10." },
-            "sticky_scan": { "type": "boolean", "description": "Sticky also weighs what the APs' scan radios hear of a client (0324), each scan radio set against its own AP's radios: a client that sends no probes, as a TV that holds on, is heard by the other APs too. With sticky on." }
+            "sticky_scan": { "type": "boolean", "description": "Sticky also weighs what the APs' scan radios hear of a client (0324), each scan radio set against its own AP's radios: a client that sends no probes, as a TV that holds on, is heard by the other APs too. With sticky on." },
+            "balance": { "type": "boolean", "description": "A full radio shares its clients (0381). Where a radio with this network on it has balance_clients clients or more, on all its networks, and another AP's radio of the same band with this network has fewer by balance_by or more, a client of this network that takes 802.11v requests, and that the other AP hears well (at -65 dBm or better, or no weaker than here), is asked to go there. It is only asked: one that says no, or stays, is not put off, and is not asked again for half an hour. A client keeps its band. Not for a client with a rule of its own (0319, 0321) or one left alone (0353). At most four clients a radio in three minutes. Turns on 802.11k and 802.11v for this network. Not advised for a network of voice or video calls." },
+            "balance_clients": { "type": "integer", "minimum": 2, "maximum": 500, "description": "How many clients a radio must have, on all its networks, before balance asks any of this network's to go to a less full AP (0381). Unset, 30." },
+            "balance_by": { "type": "integer", "minimum": 2, "maximum": 100, "description": "How many more clients the radio must have than the other AP's radio of its band, for balance to ask a client there (0381). Two at the least: each client that goes closes the gap by two. Unset, 5." }
           }
         },
         "roaming": {
@@ -530,10 +711,13 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "down_kbps": { "type": "integer", "minimum": 0, "description": "0 means no limit." },
-            "up_kbps": { "type": "integer", "minimum": 0, "description": "0 means no limit." }
+            "down_kbps": { "type": "integer", "minimum": 0, "maximum": 10000000, "description": "The most each client of the network is sent, in kbit/s (0373): 0, or unset, is no limit. Each AP holds it with its own firewall, a client by its MAC: what is over is dropped, with a second's worth let through in a burst. Setting a limit or a class restarts the network's Wi-Fi on each AP, once. It takes kmod-nft-bridge on the AP, which Aeolus installs." },
+            "up_kbps": { "type": "integer", "minimum": 0, "maximum": 10000000, "description": "The most each client of the network sends, in kbit/s (0373): 0, or unset, is no limit." },
+            "total_down_kbps": { "type": "integer", "minimum": 0, "maximum": 10000000, "description": "The most all the network's clients on one AP are sent together, in kbit/s (0373): 0, or unset, is no limit. It is each AP's own: a site of four APs passes four times it." },
+            "total_up_kbps": { "type": "integer", "minimum": 0, "maximum": 10000000, "description": "The most all the network's clients on one AP send together, in kbit/s (0373): 0, or unset, is no limit." }
           }
         },
+        "traffic_class": { "enum": ["as-marked", "background", "best-effort", "voice"], "default": "as-marked", "description": "The class the network's traffic rides (0373), on the air to its clients and as the wire is told of what they send. as-marked, unless set: each packet as its sender marked it. background: all of it under everything else, as for guests and devices that only move bulk. best-effort: every mark cleared, so no client of the network claims a class above the ordinary. voice: all of it first, for a network of handsets and nothing else. Each AP writes the class on every packet of the network, both ways (DSCP CS1, CS0 or EF)." },
         "transport": {
           "type": "object",
           "additionalProperties": false,

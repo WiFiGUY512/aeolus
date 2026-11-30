@@ -132,6 +132,14 @@ printf('network %J %J %J %J %J\n', ct.prefix_net('192.168.20.108', 24), ct.prefi
 
 // A DNS question, and answers to it: an address behind an alias, the name
 // not found, an answer to another question, and one cut short.
+// The AP's own DNS servers, as a resolv.conf names them (0403): IPv4 ones,
+// in order, each once, four at most; not the AP itself, an IPv6 one, a
+// line of something else, or what is no address. Lines that end as DOS's
+// do are read as any.
+printf('nameservers %J, none %J %J %J\n', ct.nameservers("# Interface lan\nnameserver 192.168.1.254\r\nsearch lan\nnameserver fd00::1\n nameserver\t10.1.0.2 \nnameserver 192.168.1.254\n" +
+	"nameserver 127.0.0.1\nnameserver 999.1.1.1\nnameserver 0.0.0.0\nnameserver 1.1.1.1 extra\nxnameserver 9.9.9.9\nnameserver 8.8.8.8\nnameserver 8.8.4.4\nnameserver 9.9.9.9\n"),
+	ct.nameservers(''), ct.nameservers(null), ct.nameservers('nameserver\n192.168.1.1\n'));
+
 let q = ct.dns_query(0x4165, 'example.com');
 printf('dns query %s\n', ct.hexstr(q));
 let answer = substr(q, 0, 2) + chr(0x81, 0x80, 0, 1, 0, 2, 0, 0, 0, 0) + substr(q, 12) +

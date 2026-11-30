@@ -12,6 +12,7 @@ import (
 // system's choice of network.
 var errNotHere = errors.New("mdns: one network only on this system")
 
+// joinGroup and sendFrom are not to be had off Linux, and say so.
 func joinGroup(conn *net.UDPConn, group, ifaddr net.IP) error { return errNotHere }
 
 func sendFrom(conn *net.UDPConn, ifaddr net.IP) error { return errNotHere }

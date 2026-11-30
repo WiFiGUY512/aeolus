@@ -35,9 +35,11 @@ var (
 // keyError is a refused key definition, with its own message.
 type keyError struct{ msg string }
 
+// Error is its message; Unwrap makes it an ErrBadKey.
 func (e *keyError) Error() string { return e.msg }
 func (e *keyError) Unwrap() error { return ErrBadKey }
 
+// badKey is a refused key definition, written as fmt.Sprintf does.
 func badKey(format string, args ...any) error {
 	return &keyError{fmt.Sprintf(format, args...)}
 }
@@ -46,6 +48,8 @@ func badKey(format string, args ...any) error {
 // clients in (0070).
 const KeyVLANsField = "keys.vlans"
 
+// validateKey says whether a change of a per-user key (0070) is well formed:
+// it names its folder, its network and the key.
 func validateKey(op Op) error {
 	if op.Node == "" {
 		return ErrNoNode
@@ -62,6 +66,9 @@ func validateKey(op Op) error {
 	return nil
 }
 
+// applyKey makes a change of a per-user key (0070), on a network its folder
+// has. A key belongs to the folder and network it was made on: a change
+// that names it on another is refused.
 func applyKey(s *State, op Op) (Effect, error) {
 	if s.Keys == nil {
 		s.Keys = keys.New()
@@ -133,6 +140,7 @@ var ErrPlainSecret = errors.New("secret values must be sealed before they are co
 // ErrPlainSecret and ErrBadKey.
 type plainKeyError struct{}
 
+// Error says a key's passphrase was given in the plain; Is makes it both errors.
 func (*plainKeyError) Error() string { return ErrPlainSecret.Error() + ": a key's passphrase" }
 func (*plainKeyError) Is(target error) bool {
 	return target == ErrPlainSecret || target == ErrBadKey
@@ -242,6 +250,8 @@ func offers(s *State, folder hierarchy.NodeID, network string, vlan int) bool {
 	return false
 }
 
+// number is a value as a whole number, however it was read: false where it
+// is not one.
 func number(v any) (int, bool) {
 	switch n := v.(type) {
 	case float64:

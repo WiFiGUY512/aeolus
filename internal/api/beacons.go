@@ -162,12 +162,7 @@ func (s *Server) beaconsView(w http.ResponseWriter, r *http.Request, c call) err
 		half[key{string(b.AP), b.Radio, b.Band}] = b.RadioBeacons
 	}
 	t := c.state.Org.Locations
-	name := func(ap hierarchy.NodeID) string {
-		if n, ok := t.Node(ap); ok {
-			return n.Name
-		}
-		return string(ap)
-	}
+	name := namer(t)
 	at := func(i int) time.Time { return since.Add(time.Duration(i) * step).UTC() }
 	radios := []beaconsRadio{}
 	for i := 0; i < len(rows); {

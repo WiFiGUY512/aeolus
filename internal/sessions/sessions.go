@@ -156,6 +156,13 @@ func Open(path string, now func() time.Time) (*Store, error) {
 // Close closes the store.
 func (s *Store) Close() error { return s.db.Close() }
 
+// CopyTo writes a whole copy of the store, as it stands at one moment, to
+// a path there is nothing at, while the store goes on being used (0374).
+func (s *Store) CopyTo(path string) error {
+	_, err := s.db.Exec(`VACUUM INTO ?`, path)
+	return err
+}
+
 // idOf is a secret's ID: the hex of its SHA-256.
 func idOf(secret string) string {
 	sum := sha256.Sum256([]byte(secret))

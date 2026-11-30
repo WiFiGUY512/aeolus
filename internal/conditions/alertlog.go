@@ -3,6 +3,7 @@ package conditions
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/WiFiGUY512/aeolus/internal/hierarchy"
@@ -29,6 +30,12 @@ CREATE INDEX alert_log_ended ON alert_log (ended);`
 // alertLogShort keeps each alert's few words (0330), as lists say it.
 const alertLogShort = `ALTER TABLE alert_log ADD COLUMN short TEXT NOT NULL DEFAULT ''`
 
+// alertLogAck keeps who acknowledged an alert, when, and their note (0369).
+const alertLogAck = `
+ALTER TABLE alert_log ADD COLUMN acked_by TEXT NOT NULL DEFAULT '';
+ALTER TABLE alert_log ADD COLUMN acked_at TEXT;
+ALTER TABLE alert_log ADD COLUMN ack_note TEXT NOT NULL DEFAULT '';`
+
 // LoggedAlert is one alert in the log: Ended is nil while it lasts.
 type LoggedAlert struct {
 	ID       int64            `json:"id"`
@@ -40,6 +47,46 @@ type LoggedAlert struct {
 	Message  string           `json:"message"`
 	Began    time.Time        `json:"began"`
 	Ended    *time.Time       `json:"ended,omitempty"`
+	// Who acknowledged it, when, and their note (0369): AckedAt is nil
+	// where no one did.
+	AckedBy string     `json:"acked_by,omitempty"`
+	AckedAt *time.Time `json:"acked_at,omitempty"`
+	AckNote string     `json:"ack_note,omitempty"`
+}
+
+// alertLogCols are a logged alert's columns, in the order loggedAlerts
+// reads them.
+const alertLogCols = `id, ap, key, kind, severity, short, message, began, ended, acked_by, acked_at, ack_note`
+
+// ErrNoAlert is an alert that is not in the log, or has ended.
+var ErrNoAlert = errors.New("no such alert lasts")
+
+// AckAlert records that by acknowledged the alert on ap of key that lasts,
+// at at, with a note: its row in the log keeps it, so the trail stays once
+// the alert has ended. One acknowledged already is acknowledged anew.
+func (s *Store) AckAlert(ap hierarchy.NodeID, key, by, note string, at time.Time) error {
+	res, err := s.db.Exec(`UPDATE alert_log SET acked_by = ?, acked_at = ?, ack_note = ? WHERE ap = ? AND key = ? AND ended IS NULL`,
+		by, stamp(at), note, string(ap), key)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNoAlert
+	}
+	return nil
+}
+
+// UnackAlert takes an acknowledgement back from the alert on ap of key
+// that lasts.
+func (s *Store) UnackAlert(ap hierarchy.NodeID, key string) error {
+	res, err := s.db.Exec(`UPDATE alert_log SET acked_by = '', acked_at = NULL, ack_note = '' WHERE ap = ? AND key = ? AND ended IS NULL AND acked_at IS NOT NULL`, string(ap), key)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNoAlert
+	}
+	return nil
 }
 
 // BeginAlert logs an alert that began, and returns its ID.
@@ -80,7 +127,7 @@ func (s *Store) ReopenAlert(ap hierarchy.NodeID, key string, began time.Time) (i
 
 // OpenAlerts is every alert in the log that has not ended.
 func (s *Store) OpenAlerts() ([]LoggedAlert, error) {
-	return s.loggedAlerts(`SELECT id, ap, key, kind, severity, short, message, began, ended FROM alert_log WHERE ended IS NULL ORDER BY id`)
+	return s.loggedAlerts(`SELECT ` + alertLogCols + ` FROM alert_log WHERE ended IS NULL ORDER BY id`)
 }
 
 // AlertLog is every alert on one of aps that lasted at some time since
@@ -91,36 +138,19 @@ func (s *Store) AlertLog(since time.Time, aps []hierarchy.NodeID, limit int) ([]
 	if err != nil {
 		return nil, err
 	}
-	return s.loggedAlerts(`SELECT id, ap, key, kind, severity, short, message, began, ended FROM alert_log
+	return s.loggedAlerts(`SELECT `+alertLogCols+` FROM alert_log
 		WHERE (ended IS NULL OR ended >= ?) AND ap IN (SELECT value FROM json_each(?)) ORDER BY began DESC, id DESC LIMIT ?`, stamp(since), string(ids), limit)
 }
 
+// loggedAlerts reads logged alerts by a query that selects alertLogCols.
 func (s *Store) loggedAlerts(q string, args ...any) ([]LoggedAlert, error) {
 	rows, err := s.db.Query(q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []LoggedAlert{}
-	for rows.Next() {
+	return collect(rows, err, func(rows *sql.Rows) (LoggedAlert, error) {
 		var a LoggedAlert
-		var ap, began string
-		var ended sql.NullString
-		if err := rows.Scan(&a.ID, &ap, &a.Key, &a.Kind, &a.Severity, &a.Short, &a.Message, &began, &ended); err != nil {
-			return nil, err
+		if err := rows.Scan(&a.ID, &a.AP, &a.Key, &a.Kind, &a.Severity, &a.Short, &a.Message, stampOf(&a.Began), stampOrNil(&a.Ended),
+			&a.AckedBy, stampOrNil(&a.AckedAt), &a.AckNote); err != nil {
+			return a, err
 		}
-		a.AP = hierarchy.NodeID(ap)
-		if a.Began, err = time.Parse(time.RFC3339Nano, began); err != nil {
-			return nil, err
-		}
-		if ended.Valid {
-			t, err := time.Parse(time.RFC3339Nano, ended.String)
-			if err != nil {
-				return nil, err
-			}
-			a.Ended = &t
-		}
-		out = append(out, a)
-	}
-	return out, rows.Err()
+		return a, nil
+	})
 }

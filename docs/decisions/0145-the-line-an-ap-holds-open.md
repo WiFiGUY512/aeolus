@@ -1,6 +1,6 @@
 # 0145. The line an AP holds open, and one clock for what APs see
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-13
 - Proposed by: Griff, of Live Trace (0144) as it first went out, where an AP learned at its next poll that a client was to be traced: "we have to create some form of high speed streaming to do this much faster than a minute and at every poll. I want ms sync". Written up by Claude
 - Refines: 0007, 0144, 0118, 0033

@@ -50,11 +50,13 @@ function say(out) {
 	exit(out.ok === false ? 1 : 0);
 }
 
+// read is a file's text, trimmed, or null where it cannot be read.
 function read(path) {
 	let v = fs.readfile(path);
 	return v == null ? null : trim(v);
 }
 
+// store writes a file whole, through a temporary one beside it, with the mode given.
 function store(path, data, mode) {
 	let tmp = path + '.new';
 	if (fs.writefile(tmp, data) == null)
@@ -98,6 +100,7 @@ function have() {
 	return { wifi: wifi, network: c.get_all('network') ?? {}, members: members, uplink: c.get('aeolus', 'agent', 'uplink') };
 }
 
+// tcpdump says tcpdump is installed.
 function tcpdump() {
 	return fs.access('/usr/bin/tcpdump') || fs.access('/usr/sbin/tcpdump');
 }

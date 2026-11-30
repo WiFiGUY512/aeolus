@@ -1,6 +1,6 @@
 # 0143. Tables a viewer fits to their own eye
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-12
 - Proposed by: Griff, looking at a table whose rows ran tall: "making all the rows slideable and being able to hide or show columns might help", and, asked what slideable was, "expand or contract them at will, some are unnecessarily long or tall and can be fixed with expanding the column". Written up by Claude
 - Refines: 0042

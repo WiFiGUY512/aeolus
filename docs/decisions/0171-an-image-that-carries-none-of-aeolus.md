@@ -1,6 +1,6 @@
 # 0171. An image that carries none of Aeolus, and daemons that run for weeks
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-16
 - Proposed by: Griff, of the Arista ports: "there should not be any aeolus code in the pure openwrt image for the APs" and "aeolus is an entirely separate thing we will also publish, but it will be initiated with a wget to pull all the relevant pieces into anyone's base openwrt". With four findings from that day's review of the ports, all on the Aeolus side. Written up by Claude
 - Refines: 0040, 0069, 0080, 0083, 0145, 0151, 0156

@@ -309,6 +309,9 @@ func TestATestMeasuresBothSpeeds(t *testing.T) {
 		return said(p)
 	}
 	must("assurance.tests.every", 15)
+	// With every test, so that which speeds is what is tried here: how
+	// often is its own test's (0406).
+	must("assurance.tests.speed_every", 0)
 	if got := asked(); got != "no speed" {
 		t.Errorf("on a schedule, with no speed asked for: %s", got)
 	}

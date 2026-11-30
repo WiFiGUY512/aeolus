@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -22,8 +23,14 @@ func TestSteerReport(t *testing.T) {
 	steer := map[string]any{
 		"running": true, "since": 1791770000, "known": 12,
 		"networks": []any{
-			map[string]any{"network": "sweet", "suggest": true, "hold": true, "sticky": true, "weak": -75, "bands": []string{"2g", "5g", "6g"},
+			map[string]any{"network": "sweet", "suggest": true, "hold": true, "sticky": true, "weak": -75, "bands": []string{"2g", "5g", "6g"}, "keep": true, "community": true,
 				"counts": map[string]any{"suggest": map[string]any{"asked": 3, "moved": 2, "refused": 1}, "hold": map[string]any{"asked": 1, "joined": 1}}},
+			// A full radio shares its clients (0381): the way, its settings and
+			// its counts.
+			map[string]any{"network": "hall", "suggest": false, "hold": false, "sticky": false, "bands": []string{"5g"}, "balance": true, "balance_clients": 30, "balance_by": 5,
+				"counts": map[string]any{"balance": map[string]any{"asked": 2, "left": 1, "refused": 1}}},
+			// Not well said: a margin under two.
+			map[string]any{"network": "hall-two", "suggest": false, "hold": false, "sticky": false, "balance": true, "balance_by": 1},
 			// Not well said: no network of that kind of name, a band there is
 			// none of, a way there is none of, an end there is none of.
 			map[string]any{"network": "Not An ID", "suggest": true, "hold": false, "sticky": false},
@@ -36,6 +43,9 @@ func TestSteerReport(t *testing.T) {
 			asking("02:00:00:00:00:0b", "hold", "joined", map[string]any{"asked": "held", "to": []string{"5g"}, "signal": -52}),
 			asking("02:00:00:00:00:0c", "sticky", "back", map[string]any{"asked": "kick", "from": "5g", "answer": "refused", "code": 1, "signal": -80}),
 			asking("02:00:00:00:00:0d", "suggest", "back", map[string]any{"asked": "none"}),
+			// Asked to a less full AP (0381), which is named.
+			asking("02:00:00:00:00:1a", "balance", "left", map[string]any{"network": "hall", "from": "5g", "answer": "accepted", "code": 0, "signal": -58,
+				"elsewhere": map[string]any{"ap": "ap-020000000002", "signal": -60}}),
 			// Not well said.
 			asking("not a mac", "suggest", "moved", nil),
 			asking("02:00:00:00:00:0e", "nudge", "moved", nil),
@@ -44,6 +54,18 @@ func TestSteerReport(t *testing.T) {
 			asking("02:00:00:00:00:0e", "suggest", "moved", map[string]any{"asked": "begged"}),
 			asking("02:00:00:00:00:0e", "suggest", "moved", map[string]any{"signal": 12}),
 			asking("02:00:00:00:00:0e", "suggest", "moved", map[string]any{"took": -1}),
+		},
+		// What it does to each client now (0355); the last four not well
+		// said: no MAC, a time below none, a way there is none of, a band
+		// there is none of.
+		"clients": []any{
+			map[string]any{"mac": "02:00:00:00:00:0a", "kept": 30},
+			map[string]any{"mac": "02:00:00:00:00:0b", "rest": 600, "stopped": 120},
+			map[string]any{"mac": "02:00:00:00:00:0c", "asking": map[string]any{"method": "sticky", "to": []string{"5g"}, "why": "better", "ago": 3}},
+			map[string]any{"mac": "nope", "kept": 1},
+			map[string]any{"mac": "02:00:00:00:00:0d", "rest": -1},
+			map[string]any{"mac": "02:00:00:00:00:0d", "asking": map[string]any{"method": "nudge", "to": []string{}, "ago": 1}},
+			map[string]any{"mac": "02:00:00:00:00:0d", "asking": map[string]any{"method": "suggest", "to": []string{"60g"}, "ago": 1}},
 		},
 	}
 	if code, _, b := f.apDo("POST", "/v1/ap/state", token, map[string]any{"version": version, "uptime": 60, "steer": steer}, nil); code != 200 {
@@ -63,20 +85,33 @@ func TestSteerReport(t *testing.T) {
 		t.Errorf("its steering, as kept: %v", s)
 	}
 	nets, _ := s["networks"].([]any)
-	if len(nets) != 1 {
+	if len(nets) != 2 {
 		t.Fatalf("networks kept: %v", nets)
+	}
+	if h := nets[1].(map[string]any); h["network"] != "hall" || h["balance"] != true || h["balance_clients"] != float64(30) || h["balance_by"] != float64(5) ||
+		h["counts"].(map[string]any)["balance"].(map[string]any)["left"] != float64(1) {
+		t.Errorf("the network that shares its clients, as kept: %v", h)
 	}
 	n := nets[0].(map[string]any)
 	counts, _ := n["counts"].(map[string]any)
-	if n["network"] != "sweet" || n["weak"] != float64(-75) || len(n["bands"].([]any)) != 3 || counts["suggest"].(map[string]any)["moved"] != float64(2) || counts["hold"].(map[string]any)["joined"] != float64(1) {
+	if n["network"] != "sweet" || n["weak"] != float64(-75) || len(n["bands"].([]any)) != 3 || counts["suggest"].(map[string]any)["moved"] != float64(2) || counts["hold"].(map[string]any)["joined"] != float64(1) ||
+		n["keep"] != true || n["community"] != true || n["scan"] != nil {
 		t.Errorf("the network, as kept: %v", n)
+	}
+	var held []string
+	for _, c := range s["clients"].([]any) {
+		c := c.(map[string]any)
+		held = append(held, fmt.Sprintf("%s kept=%v rest=%v stopped=%v asking=%v", c["mac"], c["kept"], c["rest"], c["stopped"], c["asking"] != nil))
+	}
+	if got, want := strings.Join(held, "; "), "02:00:00:00:00:0a kept=30 rest=<nil> stopped=<nil> asking=false; 02:00:00:00:00:0b kept=<nil> rest=600 stopped=120 asking=false; 02:00:00:00:00:0c kept=<nil> rest=<nil> stopped=<nil> asking=true"; got != want {
+		t.Errorf("clients kept: %s\nwant %s", got, want)
 	}
 	var ends []string
 	for _, e := range s["events"].([]any) {
 		e := e.(map[string]any)
 		ends = append(ends, e["method"].(string)+" "+e["asked"].(string)+" "+e["outcome"].(string))
 	}
-	if got, want := strings.Join(ends, "; "), "suggest btm moved; hold held joined; sticky kick back; suggest none back"; got != want {
+	if got, want := strings.Join(ends, "; "), "suggest btm moved; hold held joined; sticky kick back; suggest none back; balance btm left"; got != want {
 		t.Errorf("askings kept: %s, want %s", got, want)
 	}
 	if first := s["events"].([]any)[0].(map[string]any); first["answer"] != "accepted" || first["code"] != float64(0) || first["signal"] != float64(-50) || first["took"] != 2.5 {

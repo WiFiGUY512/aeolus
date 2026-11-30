@@ -1,6 +1,6 @@
 # 0090. Template files: ready-made templates in the repo, downloaded and imported
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-09
 - Proposed by: Griff. Aeolus shouldn't create ready-made templates by itself; they should be available, and downloadable, from the git repo. The C-360's should hold its radio plan, the country, the protocols and the power. Written up by Claude
 - Refines: 0085

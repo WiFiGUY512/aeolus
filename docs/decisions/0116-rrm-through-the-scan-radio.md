@@ -1,6 +1,6 @@
 # 0116. Radio resource management listens through the scan radio
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-11
 - Proposed by: Griff, "the APs don't seem to be neighbouring with the 360 any more". Written up by Claude
 - Refines: 0073, 0077, 0105

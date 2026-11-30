@@ -1,6 +1,6 @@
 # 0165. An AP that goes is seen to at once
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-15
 - Proposed by: Griff: "if an ap is down the bubble next to it, (green or orange, should go red", and "make it close to real time". Written up by Claude
 - Refines: 0042, 0145

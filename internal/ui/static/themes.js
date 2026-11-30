@@ -6,14 +6,14 @@
 import { h } from './dom.js';
 
 const KEY = 'aeolus.theme';
-export const THEMES = [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']];
+const THEMES = [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']];
 
 // kept is the choice where the browser keeps nothing (private windows, or
 // storage turned off): for as long as the page is open.
 let kept = null;
 
 // chosen is the theme chosen: auto, light or dark.
-export function chosen() {
+function chosen() {
 	try {
 		return localStorage.getItem(KEY) || kept || 'auto';
 	} catch {

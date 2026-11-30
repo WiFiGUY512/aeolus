@@ -52,6 +52,8 @@ function roleLine(ctx, grants) {
 	return [...said].map(([k, trees], i) => [i > 0 && ', ', h('span', { title: trees.join(' and ') }, trees.length > 1 ? `${k} (both trees)` : k)]);
 }
 
+// peoplePanel is the accounts, a line each with a link to its page; those
+// removed are shown on asking, and one may be added where the caller may.
 async function peoplePanel(ctx) {
 	const { accounts, may_add: mayAdd } = await get('/v1/accounts');
 	const box = h('div', { class: 'edit' });
@@ -123,6 +125,7 @@ async function invitesList() {
 			body));
 }
 
+// revokeInvite asks before an invite is revoked, and revokes it on a yes.
 function revokeInvite(box, iv) {
 	box.replaceChildren(h('div', { class: 'preview', 'data-editing': true },
 		h('div', null, `Revoke the invite giving ${invitesSaid(iv)}? Its link stops working. This can't be undone.`),
@@ -391,6 +394,7 @@ function tokensPanel(a, tokens, may) {
 			: h('div', { class: 'edit' }, h('div', { class: 'sub' }, 'None.')));
 }
 
+// revoke asks before a token is revoked, and revokes it on a yes.
 function revoke(box, t) {
 	box.replaceChildren(h('div', { class: 'preview', 'data-editing': true },
 		h('div', null, `Revoke aeolus1.${t.id}? Whatever uses it is refused from then on. This can't be undone.`),

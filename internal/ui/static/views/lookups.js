@@ -7,13 +7,12 @@
 // noted each time it came online (0118).
 
 import { h } from '../dom.js';
+import { spanPicker, spanName } from '../chart.js';
 import { get } from '../api.js';
-import { ago } from '../format.js';
+import { ago, dateTime } from '../format.js';
 import { floatWindow } from '../float.js';
 
 const SPANS = [[24, 'A day'], [168, 'A week'], [720, '30 days']];
-
-const hhmm = (t) => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
 // lookupsWindow opens a client's lookups: name is what it is called.
 export function lookupsWindow(mac, name) {
@@ -37,7 +36,7 @@ export function lookupsWindow(mac, name) {
 					l.failed > 0 && h('span', { class: 'chip idle', title: `${l.failed} had no answer: no such name, or the server could not say` }, 'no answer')].filter(Boolean)),
 				h('td', { class: 'nowrap' }, (l.types || []).join(', ')),
 				h('td', null, String(l.times)),
-				h('td', { class: 'nowrap', title: `first ${hhmm(l.first)}` }, ago(l.last)))),
+				h('td', { class: 'nowrap', title: `first ${dateTime(l.first)}` }, ago(l.last)))),
 			!shown.length && h('tr', null, h('td', { colspan: 4, class: 'sub' }, find ? 'No name matches.' : 'None.')));
 	};
 
@@ -52,9 +51,7 @@ export function lookupsWindow(mac, name) {
 		panel.replaceChildren(...[
 			h('h2', { class: 'withcontrols' }, h('span', { class: 'title' }, `Lookups: ${name || mac}`, name && ' ', name && h('span', { class: 'note mono' }, mac)),
 				h('span', { class: 'controls' },
-					h('span', { class: 'segmented', role: 'group', 'aria-label': 'Over how long' }, SPANS.map(([t, label]) => h('button', {
-						type: 'button', class: hours === t ? 'on' : '', 'aria-pressed': hours === t, disabled: busy, onclick: () => { hours = t; load(); },
-					}, label))),
+					spanPicker(hours, (t) => { if (!busy) { hours = t; load(); } }, SPANS),
 					h('button', { type: 'button', class: 'button small', disabled: busy, onclick: () => load() }, 'Again'),
 					h('button', { type: 'button', class: 'button small', onclick: () => box.replaceChildren() }, 'Close'))),
 			error && h('div', { class: 'error' }, error),
@@ -62,10 +59,10 @@ export function lookupsWindow(mac, name) {
 			s?.error && h('div', { class: 'error' }, s.error),
 			said && h('p', { class: 'sub pad' }, fromServer
 				? [`From the log of ${s.url.replace(/^https?:\/\//, '')}`,
-					s.asked?.length ? `, for ${[...new Set(s.asked.map((a) => a.address))].join(' and ')} since ${hhmm(s.asked[0].from)}` : ': no AP reported this client in that time, so there is no address to ask about',
+					s.asked?.length ? `, for ${[...new Set(s.asked.map((a) => a.address))].join(' and ')} since ${dateTime(s.asked[0].from)}` : ': no AP reported this client in that time, so there is no address to ask about',
 					s.asked?.length ? `: ${s.queries} lookup${s.queries === 1 ? '' : 's'}${s.read < s.queries ? `, the latest ${s.read} read` : ''}.` : '.'].join('')
 				: [s ? '' : 'No DNS server’s log is set for where this client is (Settings, What clients look up). ',
-					`These are the first names its APs noted each time it came online, over the last ${SPANS.find(([t]) => t === hours)?.[1].toLowerCase() || `${hours} hours`}.`,
+					`These are the first names its APs noted each time it came online, over the last ${spanName(hours, SPANS).replace(/^an? /, '')}.`,
 					!list.length && said.joins_last ? ` It asked for none in that time; the last its APs noted were ${ago(said.joins_last)}.` : ''].join('')),
 			said && top.length > 0 && h('h3', { class: 'subhead' }, 'Asks for most', h('span', { class: 'note' }, 'by domain: what a device asks for says what it is')),
 			said && top.length > 0 && places(top, total),

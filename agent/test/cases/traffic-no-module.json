@@ -1,0 +1,73 @@
+{
+	"about": "An AP without kmod-nft-bridge, with a network whose clients are held to a rate (0373): nothing would hold them, so the network is refused, and its interfaces keep OpenWrt's names.",
+	"current": "shed-current.json",
+	"facts": {
+		"uplink": "wan",
+		"radios": {
+			"radio0": {
+				"htmodes": [
+					"HT20",
+					"HT40",
+					"VHT20",
+					"VHT40",
+					"VHT80",
+					"VHT80+80",
+					"VHT160"
+				]
+			},
+			"radio1": {
+				"htmodes": [
+					"HT20",
+					"HT40"
+				]
+			}
+		},
+		"nft_bridge": false
+	},
+	"intent": {
+		"system": {
+			"country": "US",
+			"poll": 60
+		},
+		"network": {
+			"guest": {
+				"ssid": "Guests",
+				"security": "wpa2-psk",
+				"passphrase": "fixture-passphrase-2",
+				"transport": {
+					"primary": {
+						"type": "vlan",
+						"vlan": 30
+					}
+				},
+				"rate_limit": {
+					"down_kbps": 5000,
+					"up_kbps": 1000,
+					"total_down_kbps": 20000,
+					"total_up_kbps": 0
+				},
+				"traffic_class": "background"
+			},
+			"lab": {
+				"ssid": "Aeolus Lab",
+				"security": "wpa2-psk",
+				"passphrase": "fixture-passphrase-1",
+				"transport": {
+					"primary": {
+						"type": "vlan",
+						"vlan": 20
+					}
+				}
+			}
+		},
+		"radio": {
+			"5g": {
+				"min_rate": 12
+			}
+		}
+	},
+	"errors": [
+		"network.guest: its rate limits and traffic class take kmod-nft-bridge, not installed on this AP"
+	],
+	"refused": true
+}

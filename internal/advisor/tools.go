@@ -79,9 +79,7 @@ func (r *reads) params() []anthropic.BetaToolUnionParam {
 			case "properties":
 				in.Properties = v
 			case "required":
-				for _, s := range asStrings(v) {
-					in.Required = append(in.Required, s)
-				}
+				in.Required = append(in.Required, asStrings(v)...)
 			default:
 				in.ExtraFields[k] = v
 			}
@@ -95,6 +93,7 @@ func (r *reads) params() []anthropic.BetaToolUnionParam {
 	return out
 }
 
+// asStrings is the strings of a JSON list, anything else in it left out.
 func asStrings(v any) []string {
 	list, _ := v.([]any)
 	out := make([]string, 0, len(list))
@@ -149,6 +148,7 @@ func cut(text string) string {
 	return text[:end] + fmt.Sprintf("\n… cut at %d of its %d characters: ask for less, with under, hours, a narrower search or one client", end, len(text))
 }
 
+// utf8Start says whether a byte begins a character in UTF-8.
 func utf8Start(b byte) bool { return b&0xC0 != 0x80 }
 
 // recordFinding is the review's one tool that writes: a finding, in the

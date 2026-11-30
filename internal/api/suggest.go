@@ -153,16 +153,7 @@ type sentSuggestion struct {
 // ctx lasts (0323). One that does not get there is tried again, a minute
 // on and twice as long each time, up to six hours apart.
 func (s *Server) Suggest(ctx context.Context, every time.Duration) {
-	t := time.NewTicker(every)
-	defer t.Stop()
-	for {
-		s.sendSuggestions(ctx, &http.Client{Timeout: 20 * time.Second})
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-		}
-	}
+	nowAndEvery(ctx, every, func() { s.sendSuggestions(ctx, &http.Client{Timeout: 20 * time.Second}) })
 }
 
 // sendSuggestions sends on what is due, with c.

@@ -30,6 +30,8 @@ import (
 	"github.com/WiFiGUY512/aeolus/internal/conditions"
 	"github.com/WiFiGUY512/aeolus/internal/dhcpwatch"
 	"github.com/WiFiGUY512/aeolus/internal/feeds"
+	"github.com/WiFiGUY512/aeolus/internal/firmware"
+	"github.com/WiFiGUY512/aeolus/internal/managercert"
 	"github.com/WiFiGUY512/aeolus/internal/mcpadapter"
 	"github.com/WiFiGUY512/aeolus/internal/mdns"
 	"github.com/WiFiGUY512/aeolus/internal/quickack"
@@ -37,6 +39,7 @@ import (
 	"github.com/WiFiGUY512/aeolus/internal/secret"
 	"github.com/WiFiGUY512/aeolus/internal/sessions"
 	"github.com/WiFiGUY512/aeolus/internal/ui"
+	"github.com/WiFiGUY512/aeolus/internal/wholefile"
 )
 
 // runServe serves the API over HTTPS until SIGINT or SIGTERM.
@@ -101,6 +104,8 @@ func newServer(args []string, stderr io.Writer) (*http.Server, func(), func() er
 	feedMB := fs.Int("feed-cache-mb", envInt("AEOLUS_FEED_CACHE_MB", 2048), "the feed cache's size in MB (0069)")
 	kmodDir := fs.String("kmod-feeds", envOr("AEOLUS_KMOD_FEEDS", ""), "directory of module feeds for images built with a kernel of their own, or off (0171; default: kmods beside the change log)")
 	agentDir := fs.String("agent-bundles", envOr("AEOLUS_AGENT_BUNDLES", ""), "directory for the agent bundles APs update from, or off (0079; default: agent beside the change log)")
+	backupDir := fs.String("backups", envOr("AEOLUS_BACKUPS", ""), "directory the manager keeps backups of itself in, or off (0374; default: backups beside the change log)")
+	firmwareDir := fs.String("firmware", envOr("AEOLUS_FIRMWARE", ""), "directory for the sysupgrade images the manager keeps for its APs, or off (0361; default: firmware beside the change log)")
 	suggestTo := fs.String("suggest-to", envOr("AEOLUS_SUGGEST_TO", ""), "an http or https URL that suggestions made on the pages are sent on to, as JSON; empty or off keeps them on this manager (0323)")
 	if err := fs.Parse(args); err != nil {
 		return nil, nil, nil, err
@@ -151,13 +156,21 @@ func newServer(args []string, stderr io.Writer) (*http.Server, func(), func() er
 	if local != "" {
 		certHosts = append(certHosts, local)
 	}
+	// A switch to the next certificate that was cut short is finished
+	// before anything reads the files (0375).
+	if err := managercert.Finish(*certPath, *tlsKeyPath); err != nil {
+		return nil, nil, nil, err
+	}
 	if err := ensureCert(*certPath, *tlsKeyPath, certHosts, time.Now()); err != nil {
 		return nil, nil, nil, err
 	}
-	cert, err := tls.LoadX509KeyPair(*certPath, *tlsKeyPath)
+	// The certificate, and the one after it where it is being renewed
+	// (0375); a switch cut short is finished here.
+	certs, err := managercert.Open(*certPath, *tlsKeyPath)
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	cert := certs.Current().TLS
 	// What a person checks when joining an AP by hand (0083).
 	slog.Info("TLS certificate", "path", *certPath, "sha256", fingerprint(cert.Certificate[0]))
 	log, err := changelog.Open(*db, changelog.Options{Check: api.Check(sch)})
@@ -194,14 +207,12 @@ func newServer(args []string, stderr io.Writer) (*http.Server, func(), func() er
 		log.Close()
 		return nil, nil, nil, fmt.Errorf("sessions: %w", err)
 	}
-	stopTrim := trimStates(conds, time.Duration(*keepDays)*24*time.Hour, time.Duration(*keepConns)*24*time.Hour, time.Duration(*keepTrends)*24*time.Hour)
 	ctx, cancel := context.WithCancel(context.Background())
 	var wg sync.WaitGroup
 	start := func() { listenDHCP(ctx, &wg, watch, *relayListen, *knockListen, cert) }
 	closeAll := func() error {
 		cancel()
 		wg.Wait()
-		stopTrim()
 		return errors.Join(watch.Flush(), conds.Close(), signins.Close(), log.Close())
 	}
 	slog.Info("aeolus loaded", "seq", log.Seq(), "keep_state_days", *keepDays)
@@ -219,6 +230,31 @@ func newServer(args []string, stderr io.Writer) (*http.Server, func(), func() er
 		slog.Error("the manager's SSH key was not written", "err", err)
 	} else {
 		slog.Info("manager SSH key", "file", filepath.Join(dir, sshKeyFile))
+	}
+	// The manager's backups of itself (0374), beside the databases unless
+	// told where: made as the Org says, looked at every ten minutes.
+	if *backupDir != "off" {
+		dir := *backupDir
+		if dir == "" {
+			dir = filepath.Join(filepath.Dir(*db), "backups")
+		}
+		slog.Info("backups", "dir", dir)
+		apiServer = apiServer.WithBackups(api.Backups{Dir: dir, Key: *keyPath, Cert: *certPath, TLSKey: *tlsKeyPath})
+	}
+	apiServer = apiServer.WithCerts(certs)
+	// The sysupgrade images the manager keeps for its APs (0361), beside
+	// the databases.
+	if *firmwareDir != "off" {
+		dir := *firmwareDir
+		if dir == "" {
+			dir = filepath.Join(filepath.Dir(*db), "firmware")
+		}
+		if store, err := firmware.Open(dir); err != nil {
+			slog.Error("firmware images: the manager keeps none", "err", err)
+		} else {
+			slog.Info("firmware images", "dir", dir)
+			apiServer = apiServer.WithFirmware(store)
+		}
 	}
 	// The agent this build carries, kept with the releases before it, for
 	// the APs to update themselves from (0079).
@@ -250,6 +286,32 @@ func newServer(args []string, stderr io.Writer) (*http.Server, func(), func() er
 			defer wg.Done()
 			apiServer.Notify(ctx, time.Minute)
 		}()
+		// The APs whose folders name firmware releases are flashed in
+		// turn, looked at every minute (0367).
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			apiServer.Rollouts(ctx, time.Minute)
+		}()
+		// Its certificate is renewed before it ends, looked at every hour
+		// (0375).
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			apiServer.Certificates(ctx, time.Hour)
+		}()
+		// Its backups of itself are made as they fall due (0374).
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			apiServer.Backups(ctx, 10*time.Minute)
+		}()
+		// The switches' ports are read every minute (0357).
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			apiServer.WatchSwitches(ctx, time.Minute)
+		}()
 		// APs with no DNS to ask find the manager as aeolus.local (0151).
 		if local != "" {
 			wg.Add(1)
@@ -258,6 +320,15 @@ func newServer(args []string, stderr io.Writer) (*http.Server, func(), func() er
 				serveMDNS(ctx, local, 10*time.Second)
 			}()
 		}
+		// What is older than it is kept for is forgotten, every hour.
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			day := 24 * time.Hour
+			apiServer.Forget(ctx, time.Hour, api.Kept{
+				States: time.Duration(*keepDays) * day, Connections: time.Duration(*keepConns) * day, Trends: time.Duration(*keepTrends) * day,
+			})
+		}()
 		// The client tests the folders want on a schedule (0123).
 		wg.Add(1)
 		go func() {
@@ -337,7 +408,7 @@ func newServer(args []string, stderr io.Writer) (*http.Server, func(), func() er
 	return &http.Server{
 		Addr:              *listen,
 		Handler:           mux,
-		TLSConfig:         &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12},
+		TLSConfig:         &tls.Config{GetCertificate: certs.Get, MinVersion: tls.VersionTLS12},
 		ConnContext:       api.WithConn,
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
@@ -403,50 +474,7 @@ func defaultKeepDays() int {
 	return 30
 }
 
-// trimStates deletes state reports older than keep, clients' attempts to
-// come online older than keepConns (0118), and the trends older than
-// keepTrends (0140), now and every hour, until the returned function is
-// called.
-func trimStates(conds *conditions.Store, keep, keepConns, keepTrends time.Duration) (stop func()) {
-	done := make(chan struct{})
-	finished := make(chan struct{})
-	trim := func() {
-		if n, err := conds.TrimStates(keep); err != nil {
-			slog.Error("trimming state reports", "err", err)
-		} else if n > 0 {
-			slog.Info("trimmed state reports", "deleted", n)
-		}
-		if n, err := conds.TrimConnections(keepConns); err != nil {
-			slog.Error("trimming clients' connections", "err", err)
-		} else if n > 0 {
-			slog.Info("trimmed clients' connections", "deleted", n)
-		}
-		if n, err := conds.TrimTrends(keepTrends); err != nil {
-			slog.Error("trimming the trends", "err", err)
-		} else if n > 0 {
-			slog.Info("trimmed the trends", "deleted", n)
-		}
-	}
-	go func() {
-		defer close(finished)
-		trim()
-		tick := time.NewTicker(time.Hour)
-		defer tick.Stop()
-		for {
-			select {
-			case <-tick.C:
-				trim()
-			case <-done:
-				return
-			}
-		}
-	}()
-	return func() {
-		close(done)
-		<-finished
-	}
-}
-
+// splitList is a comma-separated list's parts, trimmed, the empty ones left out.
 func splitList(s string) []string {
 	var out []string
 	for _, p := range strings.Split(s, ",") {
@@ -513,10 +541,7 @@ func writeSSHKey(a *api.Server, dir string) (string, error) {
 		if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, f.data) {
 			continue
 		}
-		if err := os.WriteFile(path+".new", f.data, f.mode); err != nil {
-			return dir, err
-		}
-		if err := os.Rename(path+".new", path); err != nil {
+		if err := wholefile.Write(path, f.data, f.mode); err != nil {
 			return dir, err
 		}
 	}

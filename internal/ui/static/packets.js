@@ -18,6 +18,8 @@ export function readCapture(b) {
 	return readPcapng(b, dv);
 }
 
+// readPcap reads a pcap file: either byte order, its times in microseconds
+// or in nanoseconds, as its first four bytes say.
 function readPcap(b, dv) {
 	const m = dv.getUint32(0, true);
 	const le = m === 0xa1b2c3d4 || m === 0xa1b23c4d;
@@ -33,6 +35,9 @@ function readPcap(b, dv) {
 	return out;
 }
 
+// readPcapng reads a pcapng file a block at a time: each section's byte
+// order, its interfaces, each with its link type and how finely its times
+// count, and its packets.
 function readPcapng(b, dv) {
 	const out = [];
 	let le = true;
@@ -88,6 +93,7 @@ function* options(b, dv, at, end, le) {
 const hex = (v, n = 2) => `0x${v.toString(16).padStart(n, '0')}`;
 const macAt = (d, o) => [...d.subarray(o, o + 6)].map((x) => x.toString(16).padStart(2, '0')).join(':');
 const ip4At = (d, o) => [...d.subarray(o, o + 4)].join('.');
+// ip6At is the IPv6 address at an offset, written short.
 function ip6At(d, o) {
 	const w = [];
 	for (let i = 0; i < 16; i += 2) w.push(((d[o + i] << 8) | d[o + i + 1]).toString(16));
@@ -114,6 +120,7 @@ class Taken {
 		return l;
 	}
 }
+// field adds a field to a layer: its name, its value, and where its bytes are.
 function field(l, name, value, off, len, sub) {
 	const f = { name, value: String(value), off, len };
 	if (sub) f.sub = sub;
@@ -149,6 +156,8 @@ const RT = {
 	22: ['Timestamp', 8, 12], 23: ['HE', 2, 12], 24: ['HE-MU', 2, 12], 26: ['0-length PSDU', 1, 1], 27: ['L-SIG', 2, 4],
 };
 
+// radiotap takes apart the radiotap header a Wi-Fi capture begins each
+// frame with: what the radio said of it, such as its channel and signal.
 function radiotap(t, o) {
 	const d = t.d;
 	const len = u16le(d, o + 2);
@@ -192,6 +201,7 @@ function radiotap(t, o) {
 	wifi(t, o + len, d.length - (fcs ? 4 : 0), fcs);
 }
 
+// chan is the channel of a frequency in MHz, or 0 for none.
 function chan(mhz) {
 	if (mhz === 2484) return 14;
 	if (mhz >= 2412 && mhz <= 2472) return (mhz - 2407) / 5;
@@ -230,6 +240,8 @@ const ACTION = { 0: 'Spectrum Management', 1: 'QoS', 3: 'Block Ack', 4: 'Public'
 const WNM = { 7: 'BSS Transition Management Query', 8: 'BSS Transition Management Request', 9: 'BSS Transition Management Response' };
 const RM = { 0: 'Radio Measurement Request', 1: 'Radio Measurement Report', 4: 'Neighbor Report Request', 5: 'Neighbor Report Response' };
 
+// wifi takes apart an 802.11 frame's header, by its type and subtype, and
+// hands on what it carries.
 function wifi(t, o, end, fcs) {
 	const d = t.d;
 	const fc = d[o], flags = d[o + 1];
@@ -299,6 +311,8 @@ function wifi(t, o, end, fcs) {
 // as it does its own: shorter than that, it is read as it is.
 const CIPHERED = 17;
 
+// management takes apart an 802.11 management frame's body, by its
+// subtype.
 function management(t, l, sub, at, end, prot) {
 	const d = t.d;
 	if (prot && end - at < CIPHERED) prot = false;
@@ -362,6 +376,8 @@ function management(t, l, sub, at, end, prot) {
 	elements(t, at, end);
 }
 
+// elements takes apart the tagged parameters of a management frame, one
+// after another.
 function elements(t, at, end) {
 	const d = t.d;
 	if (at + 2 > end) return;
@@ -389,6 +405,8 @@ function elements(t, at, end) {
 	if (t.ssid && /Probe|Beacon|ssociation/.test(t.info)) t.info += `, SSID ${t.ssid}`;
 }
 
+// rsn takes apart an RSN element: its group cipher, and the lists of
+// suites after it, each by name.
 function rsn(d, v, len, sub) {
 	let at = v;
 	const end = v + len;
@@ -426,6 +444,8 @@ function rsn(d, v, len, sub) {
 
 // ---- What rides in a frame: LLC, Ethernet, and on up ----
 
+// llc takes apart the LLC and SNAP header that carries an EtherType in a
+// Wi-Fi data frame, and hands on by it.
 function llc(t, at, end) {
 	const d = t.d;
 	if (d[at] === 0xaa && d[at + 1] === 0xaa && d[at + 2] === 0x03) {
@@ -437,6 +457,8 @@ function llc(t, at, end) {
 	t.layer('Data', at, end - at);
 }
 
+// ethernet takes apart an Ethernet II header, and hands on by its
+// EtherType.
 function ethernet(t, o) {
 	const d = t.d;
 	const l = t.layer('Ethernet II', o, 14);
@@ -457,6 +479,8 @@ function ethernet(t, o) {
 	ether(t, et, at, d.length);
 }
 
+// cooked takes apart the header of a Linux cooked capture, and hands on by
+// its EtherType.
 function cooked(t, o) {
 	const d = t.d;
 	const l = t.layer('Linux cooked capture', o, 16);
@@ -468,6 +492,8 @@ function cooked(t, o) {
 	ether(t, u16(d, o + 14), o + 16, d.length);
 }
 
+// ether reads what an Ethertype carries: IPv4, IPv6, ARP or EAPOL; of any
+// other it names the type.
 function ether(t, et, at, end) {
 	if (et === 0x0800) return ipv4(t, at, end);
 	if (et === 0x86dd) return ipv6(t, at, end);
@@ -477,6 +503,7 @@ function ether(t, et, at, end) {
 	t.layer(`Ethertype ${hex(et, 4)}`, at, end - at);
 }
 
+// arp takes apart an ARP packet: who asks, or answers, for which address.
 function arp(t, o) {
 	const d = t.d;
 	const op = u16(d, o + 6);
@@ -492,6 +519,8 @@ function arp(t, o) {
 }
 
 const KEY_MSG = ['', 'Message 1 of 4', 'Message 2 of 4', 'Message 3 of 4', 'Message 4 of 4'];
+// eapol takes apart an 802.1X frame: for a key frame, which message of the
+// four-way handshake it is.
 function eapol(t, o, end) {
 	const d = t.d;
 	const type = d[o + 1], len = u16(d, o + 2);
@@ -535,6 +564,7 @@ function eapol(t, o, end) {
 }
 
 const PROTO = { 1: 'ICMP', 2: 'IGMP', 6: 'TCP', 17: 'UDP', 58: 'ICMPv6', 112: 'VRRP' };
+// ipv4 takes apart an IPv4 header, and hands on by its protocol.
 function ipv4(t, o, end) {
 	const d = t.d;
 	const ihl = (d[o] & 15) * 4, total = u16(d, o + 2), proto = d[o + 9];
@@ -558,9 +588,10 @@ function ipv4(t, o, end) {
 		t.info = `Fragment of ${PROTO[proto] || proto}`;
 		return;
 	}
-	transport(t, proto, o + ihl, stop, src, dst);
+	transport(t, proto, o + ihl, stop);
 }
 
+// ipv6 takes apart an IPv6 header, and hands on by its next header.
 function ipv6(t, o, end) {
 	const d = t.d;
 	const l = t.layer('Internet Protocol Version 6', o, 40);
@@ -579,10 +610,13 @@ function ipv6(t, o, end) {
 	t.src = src;
 	t.dst = dst;
 	t.proto = 'IPv6';
-	transport(t, next, at, end, src, dst);
+	transport(t, next, at, end);
 }
 
-function transport(t, proto, o, end, src, dst) {
+// transport takes apart what IP carries, by its protocol number: UDP, TCP,
+// and ICMP of either version. What rides in UDP on DHCP's ports, DNS's or
+// multicast DNS's is taken apart in turn.
+function transport(t, proto, o, end) {
 	const d = t.d;
 	if (proto === 17) {
 		const sp = u16(d, o), dp = u16(d, o + 2), len = u16(d, o + 4);
@@ -636,6 +670,8 @@ const DHCP_MSG = { 1: 'Discover', 2: 'Offer', 3: 'Request', 4: 'Decline', 5: 'AC
 const DHCP_OPT = { 1: 'Subnet mask', 3: 'Router', 6: 'Domain name servers', 12: 'Host name', 15: 'Domain name', 28: 'Broadcast address', 42: 'NTP servers', 43: 'Vendor-specific',
 	50: 'Requested IP', 51: 'Lease time', 53: 'Message type', 54: 'Server identifier', 55: 'Parameter request list', 57: 'Maximum message size', 58: 'Renewal time', 59: 'Rebinding time',
 	60: 'Vendor class', 61: 'Client identifier', 81: 'Client FQDN', 82: 'Relay agent information', 119: 'Domain search', 121: 'Classless static routes', 145: 'Forcerenew nonce' };
+// dhcp takes apart a DHCP message: its fixed fields, then its options by
+// name.
 function dhcp(t, o, end) {
 	const d = t.d;
 	const l = t.layer('Dynamic Host Configuration Protocol', o, end - o);
@@ -682,6 +718,9 @@ function dhcp(t, o, end) {
 
 const DNS_TYPE = { 1: 'A', 2: 'NS', 5: 'CNAME', 6: 'SOA', 12: 'PTR', 15: 'MX', 16: 'TXT', 28: 'AAAA', 33: 'SRV', 47: 'NSEC', 64: 'SVCB', 65: 'HTTPS', 255: 'ANY' };
 const RCODE = { 0: 'No error', 1: 'Format error', 2: 'Server failure', 3: 'No such name', 4: 'Not implemented', 5: 'Refused' };
+// dnsName reads a DNS name at at, following its compression pointers. It
+// reads 64 labels at the most, so a name whose pointers run round in a ring
+// ends.
 function dnsName(d, at, base) {
 	const parts = [];
 	let jumped = false, end = at, guard = 0;
@@ -702,6 +741,8 @@ function dnsName(d, at, base) {
 	}
 	return [parts.join('.') || '<root>', end];
 }
+// dns takes apart a DNS message, or a multicast DNS one: its questions and
+// its answers.
 function dns(t, o, end, mdns) {
 	const d = t.d;
 	const flags = u16(d, o + 2), qd = u16(d, o + 4), an = u16(d, o + 6);

@@ -1,28 +1,18 @@
 // Problems (0284): a folder's alerts, and its threats (0160), what the APs
 // here find that should not be here. Rogues is the rogue APs, the suspects
-// and the known ones the APs hear now, with what the scan radios' wire
-// check found, and the clients heard on them; Rogue DHCP is the networks on
-// which more than one DHCP server answers.
+// and the known ones the APs hear now, as Networks heard lists them (0362:
+// one list, and one meaning of each word), and the clients heard on them;
+// Rogue DHCP is the networks on which more than one DHCP server answers.
 
 import { h, link } from '../dom.js';
 import { get } from '../api.js';
-import { bandName, ago, when } from '../format.js';
+import { ago, when } from '../format.js';
 import { tabBar, pick } from '../layout.js';
-import { knownButton } from './airspace.js';
+import { HOURS, KIND, kindChips, networksTable } from './airspace.js';
 import { alertsTab } from './alerts.js';
 
 // The parts' keys are those of the old Threats tab's, so its links land.
 const PARTS = [['alerts', 'Alerts'], ['wireless', 'Rogues'], ['network', 'Rogue DHCP']];
-
-// The clients heard on rogues are listed over a week.
-const HOURS = 168;
-
-// What each kind is, with its chip.
-const KIND = {
-	rogue: ['bad', 'rogue', 'on your wire: frames sent on your network came out of its radio'],
-	suspect: ['warn', 'suspect', 'one of your SSIDs, not seen on your wire: an evil twin, a neighbour\'s AP of that name, or one of yours the scan radios cannot reach'],
-	known: ['idle', 'known', 'marked known: it raises no alert'],
-};
 
 // problemsTab draws the Problems tab of the Locations folder at base (0284):
 // what needs attention, its Alerts (0099), and what should not be here, its
@@ -41,50 +31,23 @@ export async function problemsTab(ctx, base, id, page, sub) {
 	if (sub === 'alerts') return [bar, await alertsTab(ctx, id, alerts)];
 	if (sub === 'network') return [bar, dhcpSection(ctx, res.dhcp || [])];
 	const at = { node: id, nodeName: page.node.name, page };
-	return [bar, roguesSection(ctx, at, res.rogues || [], c), clientsSection(ctx, res.clients || [])];
+	return [bar, roguesSection(ctx, at, base, res.rogues || [], c), clientsSection(ctx, res.clients || [])];
 }
 
-function roguesSection(ctx, at, rogues, c) {
+// roguesSection is the rogue APs heard: how many of each kind, and each
+// one, as Networks heard draws it, with the way to the whole of that list.
+function roguesSection(ctx, at, base, rogues, c) {
 	const out = h('div', { class: 'edit flush' });
 	return h('section', { class: 'panel' },
-		h('h2', null, 'Rogue APs', h('span', { class: 'note' }, 'only APs with a scan radio check the wire')),
-		rogues.length > 0 && h('div', { class: 'sub' },
-			['rogue', 'suspect', 'known'].filter((k) => c[k]).map((k) => [h('span', { class: `chip ${KIND[k][0]}` }, `${c[k]} ${KIND[k][1]}`), ' '])),
+		h('h2', null, 'Rogue APs', h('span', { class: 'note' }, 'only APs with a scan radio check the wire · ', link(`${base}/radios/airspace`, 'every network heard'))),
+		rogues.length > 0 && h('div', { class: 'sub' }, kindChips(c, ['rogue', 'suspect', 'known'])),
 		out,
 		!rogues.length
-			? h('div', { class: 'sub' }, 'None heard: no AP here hears one of your SSIDs from an AP that is not yours, or a stranger\'s AP on your wire.')
-			: h('table', { class: 'list' },
-				h('tr', null, ['Network', 'Band', 'Your wire', 'Heard by', 'Last heard', ''].map((x) => h('th', null, x))),
-				rogues.map((n) => {
-					const [chip, label, means] = KIND[n.kind] || ['idle', n.kind, ''];
-					const top = n.heard_by.slice(0, 3);
-					return h('tr', null,
-						h('td', null, h('div', null, n.ssid || h('em', null, 'hidden')), h('div', { class: 'sub mono' }, n.bssid),
-							// Who made it, by its address (Griff, 2026-10-23).
-							n.maker && h('div', { class: 'sub', title: n.maker_derived ? `By its address with the locally administered bit cleared: an AP often makes its other networks' addresses so` : 'By its address' }, n.maker_derived ? `${n.maker}, by its base address` : n.maker)),
-						h('td', null, `${bandName(n.band)} · ${n.channel}`),
-						h('td', null, wire(n.wire)),
-						h('td', null, top.map((x) => h('div', null, link(`/aps/${encodeURIComponent(x.ap)}/radios/airspace`, x.name), h('span', { class: 'sub mono' }, ` ${Math.round(x.signal)} dBm`))),
-							n.heard_by.length > 3 && h('div', { class: 'sub' }, `and ${n.heard_by.length - 3} more`)),
-						h('td', null, ago(n.heard_by[0].seen)),
-						h('td', null, h('span', { class: `chip ${chip}`, title: means }, label),
-							n.clients > 0 && h('div', { class: 'sub' }, `${n.clients} client${n.clients === 1 ? '' : 's'}`),
-							// Mark known, or Forget, as Networks heard has it (0106).
-							knownButton(ctx, at, { ...n, kind: n.kind === 'known' ? 'known' : 'rogue' }, out)));
-				})));
+			? h('div', { class: 'sub' }, 'None heard: no AP here hears one of your SSIDs from an AP that is not yours, or a stranger’s AP on your wire.')
+			: networksTable(ctx, at, rogues, out));
 }
 
-// wire says what the scan radios' wire check found of a rogue.
-function wire(w) {
-	const by = (w.by || []).map((x) => x.name).join(', ');
-	if (w.state === 'on') {
-		const v = w.vlans || [];
-		return [h('strong', null, 'On your wire'), h('div', { class: 'sub' }, v.length ? `VLAN${v.length > 1 ? 's' : ''} ${v.join(', ')}` : '', by && ` · ${by}`)];
-	}
-	if (w.state === 'off') return [h('span', null, 'Not on your wire'), h('div', { class: 'sub' }, `${(w.looks || 0).toLocaleString()} looks`, by && ` · ${by}`)];
-	return h('span', { class: 'sub' }, 'Not checked: no scan radio hears it');
-}
-
+// clientsSection is the clients heard on a rogue or a suspect in the last week.
 function clientsSection(ctx, clients) {
 	return h('section', { class: 'panel' },
 		h('h2', null, 'Rogue clients', h('span', { class: 'note' }, 'heard on a rogue or a suspect in the last week, the last first')),
@@ -106,6 +69,8 @@ function clientsSection(ctx, clients) {
 				})));
 }
 
+// dhcpSection is the networks on which a DHCP server answered that is not
+// one of their own.
 function dhcpSection(ctx, nets) {
 	return h('section', { class: 'panel' },
 		h('h2', null, 'Rogue DHCP servers', h('span', { class: 'note' }, 'networks on which a DHCP server answered in the last hour that is not one of their own, or more than one where a network does not say its own, as the APs say')),

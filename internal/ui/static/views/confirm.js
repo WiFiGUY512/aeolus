@@ -66,6 +66,7 @@ export function confirm(ctx, box, op, p, lines, notes, done) {
 	apply.focus();
 }
 
+// cancelButton is a Cancel that empties the box it is in.
 export function cancelButton(box) {
 	return h('button', { type: 'button', class: 'button', onclick: () => box.replaceChildren() }, 'Cancel');
 }

@@ -1,6 +1,6 @@
 # 0138. Steering, a network at a time
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-11
 - Proposed by: Griff. A mix of ways to steer clients, each to be had on its own; no lowering of power to do it; Aeolus to say whether steering is working or failing; and the putting off of a client used for sticky clients too. A feature of an SSID, not of a whole AP: "the surgical way I want most features implemented." Aeolus is not to become a controller, and an AP is not to depend on it: steering done by a daemon on the AP was accepted "if it can fail open". Written up by Claude
 - Refines: 0040, 0050, 0051, 0039

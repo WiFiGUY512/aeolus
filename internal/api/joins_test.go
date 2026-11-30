@@ -115,6 +115,10 @@ func TestClientJoins(t *testing.T) {
 		_, body := f.do("GET", "/v1/alerts", "griff", nil)
 		for _, a := range body["alerts"].([]any) {
 			if m := a.(map[string]any); m["kind"] == "joins-failing" {
+				// When the latest of them last got no further (0401).
+				if m["last"] == nil {
+					t.Errorf("no last: %v", m)
+				}
 				return m["severity"].(string) + " " + m["ap"].(string) + " " + m["key"].(string) + ": " + m["message"].(string)
 			}
 		}

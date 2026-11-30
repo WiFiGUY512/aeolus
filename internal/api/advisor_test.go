@@ -37,7 +37,7 @@ func TestAdvisor(t *testing.T) {
 		}
 		req := httptest.NewRequest(method, path, rd)
 		rec := httptest.NewRecorder()
-		As(h, advisor.Account).ServeHTTP(rec, req)
+		asHeld(h, advisor.Account, nil).ServeHTTP(rec, req)
 		return rec.Code
 	}
 	// No such account yet: it is nobody.
@@ -276,9 +276,6 @@ func TestAdvisorHold(t *testing.T) {
 	state := f.api.log.Snapshot()
 	if got := advisorScopes(state); len(got) != 2 || got[0] != "example" || got[1] != "office" {
 		t.Fatalf("advisors = %v", got)
-	}
-	if scopeOf(state, "office-ap") != "office" || scopeOf(state, "annex") != "example" || scopeOf(state, "house") != "example" {
-		t.Fatalf("scopeOf: %s %s %s", scopeOf(state, "office-ap"), scopeOf(state, "annex"), scopeOf(state, "house"))
 	}
 	L, S := state.Org.Locations, state.Org.Services
 	org, office := holdOf(state, "example"), holdOf(state, "office")

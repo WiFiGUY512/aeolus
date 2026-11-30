@@ -18,7 +18,7 @@ an entry cut short: nothing
 a key message that names no client: nothing
 nothing at all: nothing
 a probe for any network: 30:86:2d:ef:2f:f0, find: probe request, for any network
-a probe for one by name: 30:86:2d:ef:2f:f0, find: probe request, for "Sweet ?Spot?"
+a probe for one by name: 30:86:2d:ef:2f:f0, find: probe request, for "Home ?Wi-Fi?"
 the AP's answer to a probe: not said
 an authentication request: 30:86:2d:ef:2f:f0, auth: request from it
 one by a fast transition: 30:86:2d:ef:2f:f0, auth: request from it, by a fast transition (802.11r)

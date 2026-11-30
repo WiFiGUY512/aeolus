@@ -71,6 +71,8 @@ func rolesSaid(st *change.State, iv access.Invite) []roleSaid {
 	return out
 }
 
+// inviteView is an invite as the API says it: its state at now, and the
+// roles it gives, in words.
 func inviteView(st *change.State, iv access.Invite, now time.Time) inviteSaid {
 	return inviteSaid{ID: iv.ID, State: iv.State(now), Roles: rolesSaid(st, iv), Owner: iv.Owner, By: iv.By, Expires: iv.Expires, Note: iv.Note, UsedBy: iv.UsedBy}
 }

@@ -12,23 +12,15 @@
 // keeps the page from redrawing under it (data-editing), as a form does,
 // and stops when its Stop is pressed or the page is left.
 
-import { h, link } from '../dom.js';
+import { h, link, svg } from '../dom.js';
 import { lines } from '../api.js';
 import { bandName } from '../format.js';
 import { called } from '../names.js';
 
-const SVG = 'http://www.w3.org/2000/svg';
 const KEEP = 60;        // points kept a radio: five minutes
 const CLIENTS = 100;    // clients listed, those moving the most data first
 const TOPS = [3, 5, 8];  // how many of them come first, each with its line
 const GONE_AFTER = 15e3; // ms a client said nothing of is taken to have gone
-
-function svg(tag, attrs, ...kids) {
-	const el = document.createElementNS(SVG, tag);
-	for (const [k, v] of Object.entries(attrs || {})) if (v != null) el.setAttribute(k, String(v));
-	for (const k of kids.flat()) if (k != null && k !== false) el.append(k instanceof Node ? k : document.createTextNode(String(k)));
-	return el;
-}
 
 const pct = (v) => (v == null ? '—' : `${Math.round(v)}%`);
 
@@ -91,6 +83,7 @@ export function startWatching(node, redraw) {
 	redraw();
 }
 
+// stopWatching ends the live watch, where one is on.
 export function stopWatching() {
 	watch?.stop.abort();
 	watch = null;
@@ -156,7 +149,6 @@ function again(points) {
 	return sent >= 20 ? Math.min(100, (100 * tried) / sent) : null;
 }
 
-
 // draw draws the live view where it now is, if it is. One off the page for
 // ten seconds, as when another page is opened, stops: the APs need not go
 // on sending for no one.
@@ -170,6 +162,8 @@ function draw(w) {
 	if (Date.now() - w.lost > 10e3 && watch === w) stopWatching();
 }
 
+// body is the live watch drawn: each radio's line, and the clients by what
+// they moved over the last 30 seconds.
 function body(w) {
 	const band = w.band;
 	const now = Date.now();

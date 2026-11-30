@@ -1,5 +1,5 @@
 {
-	"about": "The vxlan case with radio resource management on (0073), and power control (0077) with its own target: the agent's package gets the daemon's section, naming the AP its beacons advertise, with power control's count, unset, written out.",
+	"about": "The vxlan case with radio resource management on (0073), and power control (0077) with its own target: the agent's package gets the daemon's section, naming the AP its beacons advertise, with power control's count, unset, written out. Three clients keep to a channel (0411), two of them by keeps naming this AP: the first by MAC is the channel kept here; every such client is listed, one whose keep names another AP too.",
 	"current": "shed-current.json",
 	"facts": {
 		"prober": true,
@@ -16,6 +16,11 @@
 	},
 	"intent": {
 		"rrm": { "enabled": true },
+		"homes": {
+			"02:00:00:00:00:0d": { "alone": true, "keep": { "2g": 1, "aps": ["ap-a0046082275e"], "here": true } },
+			"02:00:00:00:00:0e": { "keep": { "2g": 6, "aps": ["ap-2005b6df64e0"] } },
+			"02:00:00:00:00:0f": { "aps": ["ap-a0046082275e"], "here": true, "keep": { "2g": 11, "aps": ["ap-a0046082275e"], "here": true } }
+		},
 		"apc": { "enabled": true, "target": -67 },
 		"system": { "country": "US", "poll": 60 },
 		"network": {

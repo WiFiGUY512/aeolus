@@ -54,6 +54,7 @@ func (l *Library) Clone() *Library {
 	return c
 }
 
+// copyOf is a copy of a concentrator that shares nothing with it.
 func copyOf(k *Concentrator) *Concentrator {
 	cp := *k
 	cp.Scope = append([]hierarchy.NodeID(nil), k.Scope...)

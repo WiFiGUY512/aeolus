@@ -5,36 +5,25 @@
 // moved the most (0110), and on a folder its busiest APs by traffic. Both
 // charts are drawn with Plotly (0294).
 
-import { h, link } from '../dom.js';
-import { get } from '../api.js';
-import { size } from '../format.js';
+import { failedIn } from './connections.js';
+import { h, link, svg } from '../dom.js';
+import { shared } from '../api.js';
+import { size, clockTime, dateTime, plural } from '../format.js';
 import { called } from '../names.js';
-import { chart, at, token, series, bandColour, counts, SPANS, spanName, spanPicker, HOW } from '../chart.js';
+import { chart, at, token, series, bandColour, counts, SPANS, spanName, spanPicker, spanOf, keepSpan, HOW } from '../chart.js';
 
-const SVG = 'http://www.w3.org/2000/svg';
-
-function svg(tag, attrs, ...kids) {
-	const el = document.createElementNS(SVG, tag);
-	for (const [k, v] of Object.entries(attrs || {})) if (v != null) el.setAttribute(k, String(v));
-	for (const k of kids.flat()) if (k != null && k !== false) el.append(k instanceof Node ? k : document.createTextNode(String(k)));
-	return el;
-}
-
-const clock = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-const dated = (t) => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 const day = (t) => new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric' });
 // when says a time of a chart: by the clock over a day or two, with its
 // date over longer, and by its date alone over more than a week or so.
 const when = (u, t) => {
 	const hours = (new Date(u.to) - new Date(u.from)) / 3600e3;
-	return hours > 200 ? day(t) : hours > 49 ? dated(t) : clock(t);
+	return hours > 200 ? day(t) : hours > 49 ? dateTime(t) : clockTime(t);
 };
 
 // The times usage is drawn over (chart.js's spans): over more than two days
-// the manager reads it from what it keeps by the hour (0140).
-// What each node's usage was last drawn over, kept over a redraw.
-const over = new Map();
-const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
+// the manager reads it from what it keeps by the hour (0140). The span
+// last picked is chart.js's to keep, as "usage"; the Clients panel's, apart
+// from it, as "clients".
 
 // The folders whose tables were left open, over a redraw: each its own.
 const more = new Set();
@@ -48,7 +37,7 @@ export async function usagePanel(id, folder) {
 	// late does not replace it.
 	let box = null, asked = 0;
 	const pick = async (hours) => {
-		over.set(id, hours);
+		keepSpan('usage', hours);
 		const mine = ++asked;
 		const next = await drawn(id, folder, pick);
 		if (mine !== asked || !next || !box) return;
@@ -59,34 +48,31 @@ export async function usagePanel(id, folder) {
 	return box;
 }
 
+// drawn is the usage chart of a folder or an AP over the hours picked: null
+// where the manager has none.
 async function drawn(id, folder, pick) {
-	const hours = over.get(id) || SPANS[0][0];
+	const hours = spanOf('usage', SPANS[0][0]);
 	let u;
 	try {
-		u = await get(`/v1/usage?under=${encodeURIComponent(id)}&hours=${hours}`);
+		u = await shared(`/v1/usage?under=${encodeURIComponent(id)}&hours=${hours}`);
 	} catch {
 		return null; // an older manager has none
 	}
 	const x = u.buckets.map((b) => at(b.at));
 	const period = { xperiod: u.bucket * 1000, xperiodalignment: 'middle' };
-	// A bucket no AP reported in says nothing of the clients.
-	const heard = u.buckets.map((_, i) => u.aps.some((a) => a.heard[i]));
 	const accent = token('accent');
-	// The traffic in bars, down and up stacked; the clients in a strip of
-	// their own under them, on a scale of their own.
+	// The traffic in bars, down and up stacked. The clients over the same
+	// time are the Clients chart's, above it (0363).
 	const plot = chart({
-		key: `usage:${id}`, span: hours, name: 'usage', height: 250,
-		label: `Over ${spanName(hours)}, ${size(u.down)} down and ${size(u.up)} up; at most ${plural(u.peak, 'client')} at once`,
+		key: `usage:${id}`, span: hours, name: 'usage', height: 220,
+		label: `Over ${spanName(hours)}, ${size(u.down)} down and ${size(u.up)} up`,
 		traces: [
 			{ type: 'bar', name: '↓ down', x, y: u.buckets.map((b) => b.down), customdata: u.buckets.map((b) => size(b.down)), hovertemplate: '%{customdata}', marker: { color: accent }, ...period },
 			{ type: 'bar', name: '↑ up', x, y: u.buckets.map((b) => b.up), customdata: u.buckets.map((b) => size(b.up)), hovertemplate: '%{customdata}', marker: { color: token('accent-faint') }, ...period },
-			{ type: 'scatter', mode: 'lines', name: 'clients at most', x, y: u.buckets.map((b, i) => (heard[i] ? b.clients : null)), yaxis: 'y2', line: { color: series(4), width: 1.5 }, ...period },
 		],
 		layout: {
 			barmode: 'stack', bargap: 0.15,
-			xaxis: { anchor: 'y2' },
-			yaxis: { domain: [0.3, 1], tickformat: '~s', ticksuffix: 'B' },
-			yaxis2: { domain: [0, 0.2], ...counts(u.peak, 2) },
+			yaxis: { tickformat: '~s', ticksuffix: 'B' },
 		},
 	});
 	const aps = folder ? u.aps.slice(0, 10) : [];
@@ -103,7 +89,7 @@ async function drawn(id, folder, pick) {
 	return h('section', { class: 'panel' },
 		h('h2', { title: `From the APs' reports. Down is what the APs sent their clients, up what they received from them. ${HOW}` },
 			h('span', { class: 'title' }, 'Usage', spanPicker(hours, pick))),
-		h('div', { class: 'sub usagekey' }, `↓ ${size(u.down)} down · ↑ ${size(u.up)} up · at most ${plural(u.peak, 'client')} at once`),
+		h('div', { class: 'sub usagekey' }, `↓ ${size(u.down)} down · ↑ ${size(u.up)} up`),
 		plot,
 		under([top.length > 0 && h('table', { class: 'list' },
 			h('tr', null, ['Top clients', '↓ Down', '↑ Up', folder ? 'AP' : null].filter(Boolean).map((t) => h('th', null, t))),
@@ -149,32 +135,30 @@ function strip(u, a) {
 // to come online that failed over the span, and a line a band of the most
 // clients the APs had at once, with those failures in a strip under it.
 const BANDS = [['2g', '2.4 GHz'], ['5g', '5 GHz'], ['6g', '6 GHz']];
-// The span chosen for the Clients panel, apart from Usage's.
-const overClients = new Map();
 
-// clientsPanel draws it for the APs below node id: now is the clients on
-// each band in the APs' latest reports; base the page whose Assurance tab
-// says more of the failures. bare leaves out the tiles of the clients on now
-// and the failures, where the page says them already (0284).
-export async function clientsPanel(id, now, base, bare) {
+// clientsPanel draws it for the APs below node id. The clients on now and
+// the failures are not said here in tiles: the page's strip says them
+// already (0284).
+export async function clientsPanel(id, ctx) {
 	let box = null, asked = 0;
 	const pick = async (hours) => {
-		overClients.set(id, hours);
+		keepSpan('clients', hours);
 		const mine = ++asked;
-		const next = await clientsDrawn(id, now, base, pick, bare);
+		const next = await clientsDrawn(id, pick, ctx);
 		if (mine !== asked || !next || !box) return;
 		box.replaceWith(next);
 		box = next;
 	};
-	box = await clientsDrawn(id, now, base, pick, bare);
+	box = await clientsDrawn(id, pick, ctx);
 	return box;
 }
 
-async function clientsDrawn(id, now, base, pick, bare) {
-	const hours = overClients.get(id) || SPANS[0][0];
+// clientsDrawn is the chart of clients over the hours picked, from the same usage.
+async function clientsDrawn(id, pick, ctx) {
+	const hours = spanOf('clients', SPANS[0][0]);
 	let u;
 	try {
-		u = await get(`/v1/usage?under=${encodeURIComponent(id)}&hours=${hours}`);
+		u = await shared(`/v1/usage?under=${encodeURIComponent(id)}&hours=${hours}`);
 	} catch {
 		return null; // an older manager has none
 	}
@@ -190,9 +174,20 @@ async function clientsDrawn(id, now, base, pick, bare) {
 	const most = Math.max(1, ...lines.flatMap((l) => l.y.filter((v) => v != null)));
 	const worst = Math.max(1, ...u.buckets.map((b) => b.failed || 0));
 	const span = spanName(hours);
+	// The bucket under a click or the pointer, where attempts failed in it
+	// (0409): a click there lists them, each to be opened to its steps.
+	const failedAt = (points) => {
+		const b = u.buckets[points[0]?.pointIndex];
+		return ctx && b?.failed ? b : null;
+	};
 	// The failures in a strip of their own under the lines: a count, on no
 	// scale of the clients'.
 	const plot = chart({
+		clickable: (points) => !!failedAt(points),
+		onClick: (points) => {
+			const b = failedAt(points);
+			if (b) failedIn(ctx, { under: id, from: b.at, to: new Date(Date.parse(b.at) + u.bucket * 1000).toISOString(), count: b.failed });
+		},
 		key: `clients:${id}`, span: hours, name: 'clients', height: 270,
 		label: `Over ${span}, at most ${plural(u.peak, 'client')} at once; ${plural(u.failed || 0, 'attempt')} to get on failed`,
 		traces: [
@@ -206,16 +201,10 @@ async function clientsDrawn(id, now, base, pick, bare) {
 			yaxis2: { domain: [0, 0.2], ...counts(worst, 2) },
 		},
 	});
-	const total = BANDS.reduce((s, [k]) => s + (now[k] || 0), 0);
 	const failed = u.failed || 0;
 	return h('section', { class: 'panel clientsoverview' },
-		h('h2', { title: `From the APs' reports: the most clients at once on each band, and under it the attempts to come online that failed. ${HOW}` },
+		h('h2', { title: `From the APs' reports: the most clients at once on each band, and under it the attempts to come online that failed. A click on a time with failures lists them, each to be opened to how it failed. ${HOW}` },
 			h('span', { class: 'title' }, 'Clients', spanPicker(hours, pick))),
-		!bare && h('div', { class: 'clientsnow' },
-			h('div', { class: 'tile' }, h('div', { class: 'tlabel' }, 'On now'), h('div', { class: 'tbig' }, String(total)),
-				h('div', { class: 'tsub' }, BANDS.map(([k, name]) => `${name} ${now[k] || 0}`).join(' · '))),
-			h('a', { class: `tile ${failed ? 'bad' : 'ok'}`, href: `#${base}/assurance` }, h('div', { class: 'tlabel' }, 'Problems'), h('div', { class: 'tbig' }, String(failed)),
-				h('div', { class: 'tsub' }, failed ? `failed to get on, by ${plural(u.failed_clients || 0, 'client')}, over ${span}` : `none failed to get on, over ${span}`))),
 		h('div', { class: 'sub usagekey' }, `at most ${plural(u.peak, 'client')} at once · ${plural(failed, 'attempt')} to get on failed`),
 		plot);
 }

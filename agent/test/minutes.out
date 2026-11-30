@@ -18,9 +18,37 @@ load of nothing { "at": null, "radios": { } }
 port sample { "rx_bytes": 80524384720, "tx_bytes": 16165091524, "rx_errors": 0, "tx_errors": 2, "changes": 3, "up": true, "speed": 2500, "full": true }
 port sample, no link { "rx_bytes": 10, "tx_bytes": null, "rx_errors": null, "tx_errors": null, "changes": 4, "up": false, "speed": null, "full": null }
 port sample, nothing { "rx_bytes": null, "tx_bytes": null, "rx_errors": null, "tx_errors": null, "changes": null, "up": false, "speed": null, "full": null }
+port sample, a count below nothing { "rx_bytes": 10, "tx_bytes": 20, "rx_errors": 0, "tx_errors": null, "changes": 1, "up": true, "speed": 1000, "full": true }
 uplink { "up": true, "speed": 2500, "full": true, "secs": 15, "rx": 70.0, "tx": 833.3, "rx_max": 100.0, "tx_max": 2300.0, "rx_bytes": 131250000, "tx_bytes": 1562500000, "errors": 3, "changes": 2 }
 uplink, no base { "up": true, "speed": 2500, "full": true, "secs": 0, "rx": null, "tx": null, "rx_max": null, "tx_max": null, "rx_bytes": 0, "tx_bytes": 0, "errors": 0, "changes": 0 }
 uplink, nothing null
 wire grew 6250000000 16 null null
 minute with its uplink { "at": 1792627200, "radios": [ ], "clients": [ ], "uplink": [ { "port": "lan1", "up": true, "speed": 2500, "full": true, "secs": 15, "rx": 70.0, "tx": 833.3, "rx_max": 100.0, "tx_max": 2300.0, "rx_bytes": 131250000, "tx_bytes": 1562500000, "errors": 3, "changes": 2 } ] }
 minute without null
+kept { "minute": 0, "unsent": [ ], "radio1": [ 0, 5, 10, 15, 20, 25, 30, 35 ], "aa:bb:cc:00:00:02": [ 0, 5, 10, 15, 20, 25, 30, 35 ], "lan1": [ 0, 5, 10, 15, 20, 25, 30, 35 ] }
+kept, of 70 unsent the last 60, from the 11th
+restore, the same minute { "minute": 0, "unsent": [ ], "radio1": [ 0, 5, 10, 15, 20, 25, 30, 35 ], "aa:bb:cc:00:00:02": [ 0, 5, 10, 15, 20, 25, 30, 35 ], "lan1": [ 0, 5, 10, 15, 20, 25, 30, 35 ] }
+  it comes to the minute whole: true
+restore, a sample missed: counts as whole true, secs 55, busy 20.0 and 20.0
+restore, at the time of the last sample kept { "minute": 0, "unsent": [ ], "radio1": [ 0, 5, 10, 15, 20, 25, 30 ], "aa:bb:cc:00:00:02": [ 0, 5, 10, 15, 20, 25, 30 ], "lan1": [ 0, 5, 10, 15, 20, 25, 30 ] }
+restore, at the time of the only sample kept { "minute": 0, "unsent": [ ], "radio1": [ 0 ], "aa:bb:cc:00:00:02": [ 0 ], "lan1": [ 0 ] }
+restore, the minute ended at the stop { "minute": 0, "unsent": [ ], "radio1": [ 0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60 ], "aa:bb:cc:00:00:02": [ 0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60 ], "lan1": [ 0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60 ] }
+  it comes to the minute whole: true
+restore, stopped across the end { "minute": 0, "unsent": [ ], "radio1": [ 0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55 ], "aa:bb:cc:00:00:02": [ 0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55 ], "lan1": [ 0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55 ] }
+restore, its last sample 15 s before the end { "minute": 0, "unsent": [ ], "radio1": [ 0, 5, 10, 15, 20, 25, 30, 35, 40, 45 ], "aa:bb:cc:00:00:02": [ 0, 5, 10, 15, 20, 25, 30, 35, 40, 45 ], "lan1": [ 0, 5, 10, 15, 20, 25, 30, 35, 40, 45 ] }
+restore, its last sample 20 s before the end { "minute": null, "unsent": [ 0 ] }, 40 s of its client
+restore, stopped for ten minutes { "minute": null, "unsent": [ 0 ] }
+restore, an hour back, and beyond { "minute": null, "unsent": [ 0 ] } { "minute": null, "unsent": [ ] }
+restore, from a clock since set back { "minute": null, "unsent": [ ] }
+restore, its unsent { "minute": 0, "unsent": [ -3600, -180, -120, -60 ], "radio1": [ 0, 5, 10, 15, 20, 25, 30, 35 ], "aa:bb:cc:00:00:02": [ 0, 5, 10, 15, 20, 25, 30, 35 ], "lan1": [ 0, 5, 10, 15, 20, 25, 30, 35 ] }
+restore, its unsent with no minute to go on { "minute": null, "unsent": [ -3600, -180, -120, -60 ] }
+restore, of 70 unsent 60
+restore, nothing: { "minute": null, "unsent": [ ] }
+restore, a word: { "minute": null, "unsent": [ ] }
+restore, a list: { "minute": null, "unsent": [ ] }
+restore, an empty one: { "minute": null, "unsent": [ ] }
+restore, a minute that is no number: { "minute": null, "unsent": [ ] }
+restore, radios and ports that are none: { "minute": null, "unsent": [ ] }
+restore, a minute and a half: { "minute": null, "unsent": [ ] }
+restore, no time { "minute": null, "unsent": [ ] }
+restore, odd things in it { "minute": 0, "unsent": [ ], "radio1": [ 0, 5, 10, 15, 20, 25, 30, 35 ], "aa:bb:cc:00:00:02": [ 0, 5, 10, 15, 20, 25, 30, 35 ], "radio2": [ null, 15, 20, 25 ], "aa:bb:cc:00:00:05": [ null, 10, 15 ], "lan1": [ 0, 5, 10, 15, 20, 25, 30, 35 ], "lan2": [ null, 10 ] }, ssid ""

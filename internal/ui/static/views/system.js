@@ -8,6 +8,7 @@ import { describe, fieldsForm, changedValues, put } from './edit.js';
 import { ask, confirm } from './confirm.js';
 import { UNSET } from './pagesave.js';
 import { becomes } from './follow.js';
+import { OTHER_RADIO_PATHS } from './otherradios.js';
 
 const MORE = 'Management and more';
 
@@ -28,21 +29,37 @@ const SECTIONS = [
 	['Agent', ['system.poll', 'system.ssh_keys']],
 	// A capture of each attempt to come online that fails (0135).
 	['Troubleshooting', ['system.captures']],
-	// The AP's Bluetooth radio, lent to Home Assistant (0156).
-	['Bluetooth', ['system.ble_proxy']],
 	// The DNS server whose own log says what a client looks up (0154).
 	['What clients look up', ['system.dns_log.url', 'system.dns_log.token']],
 	// The switches the manager reads for a client's way out (0168).
 	['Switches the manager reads', ['system.switches.addresses', 'system.switches.user', 'system.switches.password']],
 	// Where the manager sends alerts for the APs here (0101).
-	['Alerts', ['notify.ntfy', 'notify.webhook', 'notify.severity', 'notify.resolved'],
-		'Where the manager tells you of an alert for the APs here, once it has lasted two minutes: an ntfy topic, a webhook, or both.'],
+	['Alerts', ['notify.ntfy', 'notify.webhook', 'notify.email', 'notify.severity', 'notify.resolved', 'notify.mute'],
+		'Where the manager tells you of an alert for the APs here, once it has lasted two minutes: an ntfy topic, a webhook, mail, or any of them.'],
+	// A group of alerts sent somewhere of its own, or nowhere (0369).
+	['Alerts by group', ['ap', 'radio', 'clients', 'network', 'security', 'manager'].flatMap((g) => [`notify.${g}.off`, `notify.${g}.email`, `notify.${g}.ntfy`, `notify.${g}.webhook`]),
+		'A group of alerts may go somewhere of its own in place of where the rest go, as security alerts to those who deal with them; or nowhere. With nothing set for a group, its alerts go where the rest do.'],
+	// The mail server alerts are mailed through (0369).
+	['Mail server', ['system.mail.host', 'system.mail.port', 'system.mail.security', 'system.mail.user', 'system.mail.password', 'system.mail.from'],
+		'The site’s own mail server, which alerts are mailed through. Only an admin sets it.'],
+	// The lines the clients' Wi-Fi here is judged by (0368).
+	['Client health', ['health.weak_signal', 'health.slow_rate', 'health.resent', 'health.rejoins'],
+		'What counts as a fault for a client here: each line is as its default unless set. The clients a fault touches are counted under Clients, Health.'],
+	// The server a device signs in against on a port with sign-in (0383).
+	['Sign-in on ports', ['wired.radius.auth_server', 'wired.radius.auth_port', 'wired.radius.auth_secret', 'wired.radius.nas_id'],
+		'The RADIUS server whoever plugs into an AP’s own Ethernet port signs in against (802.1X), where that port has Sign-in set, on the Wired tab. The AP holds such a port shut until a device has signed in.'],
 	// The APs here off or being worked on, on purpose (0218).
 	['Maintenance', ['maintenance.on', 'maintenance.until', 'maintenance.why'],
 		'The APs here are off or being worked on, on purpose: their alerts are still listed and kept, said to be in maintenance, but none is sent or counted. One that outlasts the maintenance is sent once it ends.'],
+	// The firmware the manager flashes the APs here with (0367).
+	['Firmware', ['system.firmware.releases', 'system.firmware.windows'],
+		'Of the images the manager keeps, which are added on the Org’s Settings, under Firmware.'],
 	// The manager's own releases, set at the Org (0183).
 	['Updates', ['system.updates.channel', 'system.updates.automatic', 'system.updates.window'],
 		'The manager’s own releases. It looks for a newer one once a day; the APs then update their agents from it by themselves.'],
+	// The manager's backups of itself, set at the Org (0374).
+	['Backups', ['system.backup.every', 'system.backup.keep', 'system.backup.records', 'system.backup.passphrase'],
+		'The manager’s backups of itself, kept on its host: every setting, its sign-ins and its keys. With a passphrase they are sealed, and one can be taken away from the Org’s Settings.'],
 	// The advisor, set at the Org: Claude's reviews of what the manager knows (0205).
 	['Advisor', ['system.advisor.enabled', 'system.advisor.key', 'system.advisor.model', 'system.advisor.every',
 		'system.advisor.web', 'system.advisor.budget'],
@@ -67,8 +84,6 @@ export function systemLines(d, nodeName, fields, values, what = 'System settings
 
 // systemNote says what applying system settings at paths means for the APs.
 export function systemNote(paths) {
-	if (paths.some((path) => path.startsWith('system.management.')))
-		return h('div', { class: 'sub warn' }, "Applying reloads each AP's network. An AP that can no longer reach Aeolus puts its old settings back within 90 seconds.");
 	if (paths.includes('system.country'))
 		return h('div', { class: 'sub warn' }, 'Applying restarts the Wi-Fi on each AP listed, as the radios use the country; clients drop for a few seconds and reconnect.');
 	return h('div', { class: 'sub' }, 'Applying does not interrupt Wi-Fi.');
@@ -83,7 +98,8 @@ export function systemNote(paths) {
 export function systemEditor(ctx, d, here, nodeName, fields, box, some) {
 	const sections = some?.sections || SECTIONS;
 	const placed = new Set(sections.flatMap(([, paths]) => paths));
-	const rest = some?.sections ? [] : Object.keys(d.fields).filter((p) => p.startsWith('system.') && !placed.has(p)).sort();
+	// What is set of the radios beside the Wi-Fi's is under Radios (0386).
+	const rest = some?.sections ? [] : Object.keys(d.fields).filter((p) => p.startsWith('system.') && !placed.has(p) && !OTHER_RADIO_PATHS.has(p)).sort();
 	const { body, inputs, rows } = fieldsForm(d, [...sections, [MORE, rest]], fields, here, MORE);
 	const snmpOn = rows.get('system.snmp.enabled')?.it.el;
 	const sync = () => {

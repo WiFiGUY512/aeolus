@@ -1,0 +1,98 @@
+{
+	"about": "An AP whose Thread border router has its backbone on a VLAN of its own (0387): the iot-radio case, with backbone_vlan 30, which the AP is not managed on. The AP has an interface there, aeolus_thread, on IPv6 alone, with no route out and no DNS from it; VLAN 30 is tagged on the uplink and watched there; and the radio's own config names that device, br-lan.30, as its backbone. The interface is in no firewall zone: the radio's firmware makes one for its backbone.",
+	"current": "c360-current.json",
+	"facts": {
+		"uplink": "eth0",
+		"radios": {
+			"radio0": {
+				"htmodes": [
+					"HE20",
+					"HE40",
+					"HE80",
+					"HE160"
+				]
+			},
+			"radio1": {
+				"htmodes": [
+					"HE20",
+					"HE40"
+				]
+			},
+			"radio3": {
+				"htmodes": [
+					"HE20",
+					"HE40",
+					"HE80",
+					"HE160"
+				]
+			}
+		},
+		"management": "lan"
+	},
+	"intent": {
+		"system": {
+			"country": "US",
+			"poll": 60,
+			"iot_radio": {
+				"thread_rest": true,
+				"zigbee_tcp": true,
+				"allowed": [
+					"192.0.2.75",
+					"2001:db8::75"
+				],
+				"backbone_vlan": 30
+			}
+		},
+		"rrm": {
+			"enabled": true
+		},
+		"radio": {
+			"2g": {
+				"enabled": true,
+				"channel": 6,
+				"width": 20
+			},
+			"5g": {
+				"enabled": true,
+				"channel": 36,
+				"width": 80
+			},
+			"6g": {
+				"enabled": true,
+				"channel": 37,
+				"width": 80
+			}
+		},
+		"network": {
+			"lab": {
+				"ssid": "Aeolus Lab",
+				"security": "wpa3-sae",
+				"passphrase": "fixture-passphrase-1",
+				"transport": {
+					"primary": {
+						"type": "vlan",
+						"vlan": 20
+					}
+				}
+			}
+		}
+	},
+	"extra": {
+		"iot-radio": {
+			"main": {
+				".anonymous": false,
+				".type": "iot-radio",
+				".name": "main",
+				".index": 0,
+				"enabled": "1",
+				"bluetooth": "1",
+				"thread": "1",
+				"thread_rest": "0",
+				"thread_rest_port": "8081",
+				"zigbee": "1",
+				"zigbee_tcp": "0",
+				"zigbee_tcp_port": "6638"
+			}
+		}
+	}
+}

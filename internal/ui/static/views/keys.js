@@ -45,10 +45,13 @@ export function keysBlock(ctx, n) {
 		box);
 }
 
+// fetchKeys reads a network's per-user keys in a folder: null where it cannot.
 function fetchKeys(folder, network) {
 	return get(`/v1/keys?folder=${encodeURIComponent(folder)}&network=${encodeURIComponent(network)}`).catch(() => null);
 }
 
+// keysPanel is a network's per-user keys (0070): the list, read and drawn
+// again after each change.
 function keysPanel(folder, network, ssid, vlans) {
 	const body = h('div', null, h('div', { class: 'sub' }, '…'));
 	// What a paste of many keys made, and the lines it could not add: kept
@@ -74,6 +77,8 @@ function generate() {
 	return [...r].map((b, i) => (i && i % 4 === 0 ? '-' : '') + alphabet[b % alphabet.length]).join('');
 }
 
+// list is the keys there are, each with what can be done to it, and the
+// form that adds one.
 function list(folder, network, r, vlans, reload, bulk) {
 	const msg = h('div', { class: 'sub' });
 	const change = (op) => post('/v1/changes', { op: { network, node: folder, ...op }, reason: '' });
@@ -112,6 +117,7 @@ function list(folder, network, r, vlans, reload, bulk) {
 		msg);
 }
 
+// addForm is the form for a new key: its name, passphrase, VLAN and expiry.
 function addForm(vlans, run) {
 	const name = h('input', { type: 'text', placeholder: 'Unit 101', maxlength: 64 });
 	const pass = h('input', { type: 'text', placeholder: 'passphrase, 8 to 63 characters', maxlength: 63, autocomplete: 'off' });

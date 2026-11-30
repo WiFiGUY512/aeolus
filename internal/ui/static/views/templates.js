@@ -210,6 +210,7 @@ function aboutEditor(ctx, t, box) {
 			out)));
 }
 
+// removeTemplate previews removing a template, and asks before it is done.
 async function removeTemplate(ctx, t, box) {
 	const op = { kind: 'remove-template', template: t.id };
 	const p = await ask(box, op);

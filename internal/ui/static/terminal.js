@@ -39,6 +39,7 @@ async function post(path, body, type) {
 // What is typed goes up in order, gathered while one is on its way.
 let typed = '';
 let sending = false;
+// send posts what was typed to the session, one post at a time.
 async function send() {
 	if (sending || !typed || ended) return;
 	sending = true;
@@ -56,6 +57,8 @@ term.onData((d) => { typed += d; send(); });
 term.onBinary((d) => { typed += d; send(); });
 
 let sized = null;
+// resize fits the terminal to its window and, a moment after the last
+// change of size, tells the AP.
 function resize() {
 	fit.fit();
 	if (!id || ended) return;
@@ -64,6 +67,7 @@ function resize() {
 }
 addEventListener('resize', resize);
 
+// close ends the session on the manager, where one is open.
 async function close() {
 	if (id && !ended) {
 		await fetch(`/v1/terminal/${id}`, { method: 'DELETE', headers: requestHeaders(), keepalive: true }).catch(() => {});
@@ -72,6 +76,7 @@ async function close() {
 document.getElementById('close').addEventListener('click', async () => { await close(); window.close(); });
 addEventListener('pagehide', () => { close(); });
 
+// open starts a session on the AP the address names.
 async function open() {
 	if (!ap) {
 		say('No AP named in the address.', true);

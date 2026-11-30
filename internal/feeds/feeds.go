@@ -126,6 +126,8 @@ func NewSnapshots(dir, upstream string, max int64) (*Cache, error) {
 	return openCache(dir, upstream, "/feeds/snapshots/", true, max)
 }
 
+// openCache makes a cache of an upstream's files in dir, and clears what a
+// fetch cut short left behind.
 func openCache(dir, upstream, prefix string, all bool, max int64) (*Cache, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
@@ -151,6 +153,8 @@ func openCache(dir, upstream, prefix string, all bool, max int64) (*Cache, error
 	return c, err
 }
 
+// client is the HTTP client a cache fetches with: so long to connect, so
+// long for the answer to begin, and FetchLimit for the whole of it.
 func client(connect, answer time.Duration) *http.Client {
 	return &http.Client{
 		Timeout: FetchLimit,
@@ -195,6 +199,9 @@ func index(p string) bool {
 		strings.HasSuffix(b, ".json") || strings.HasSuffix(b, ".sig") || strings.HasSuffix(b, ".asc")
 }
 
+// ServeHTTP answers a GET or HEAD of a file of the feeds: from the cache
+// where it is fresh, fetched from upstream where it is not, and from the
+// copy kept where upstream does not answer.
 func (c *Cache) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
@@ -245,6 +252,7 @@ func (c *Cache) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 type notFound struct{ status int }
 
+// Error says the status upstream answered with.
 func (e notFound) Error() string { return fmt.Sprintf("upstream answered %d", e.status) }
 
 // fetch brings p from the upstream into the cache, once however many ask at
@@ -273,6 +281,9 @@ func (c *Cache) fetch(ctx context.Context, p string) error {
 	return f.err
 }
 
+// get fetches one file from the upstream into the cache: into a temporary
+// file first, so that a fetch cut short leaves nothing half written. A
+// file the upstream does not have is notFound; one over maxFile is refused.
 func (c *Cache) get(p string) error {
 	// The transport's limits don't cover a proxy's CONNECT, so a deadline
 	// covers everything up to the answer's first line; FetchLimit, the body.

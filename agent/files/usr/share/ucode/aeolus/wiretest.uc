@@ -9,60 +9,10 @@
 
 'use strict';
 
+import { bytes, u16, get16, u32, get32, pad, mac, mac_text, ip4, ip4_text, checksum } from 'aeolus.frames';
+
 const BROADCAST = 'ff:ff:ff:ff:ff:ff';
 const HOST = 'aeolus-test';
-
-function bytes(list) {
-	return join('', map(list, b => chr(b)));
-}
-
-function u16(n) {
-	return chr((n >> 8) & 255) + chr(n & 255);
-}
-
-function get16(s, at) {
-	return ord(s, at) << 8 | ord(s, at + 1);
-}
-
-function u32(n) {
-	return u16((n >> 16) & 0xffff) + u16(n & 0xffff);
-}
-
-function get32(s, at) {
-	return get16(s, at) << 16 | get16(s, at + 2);
-}
-
-function pad(f) {
-	while (length(f) < 60)
-		f += chr(0);
-	return f;
-}
-
-function mac(text) {
-	return bytes(map(split(text, ':'), x => hex(x)));
-}
-
-function mac_text(s, at) {
-	return join(':', map([0, 1, 2, 3, 4, 5], i => sprintf('%02x', ord(s, at + i))));
-}
-
-function ip4(text) {
-	return bytes(map(split(text, '.'), x => +x));
-}
-
-function ip4_text(s, at) {
-	return join('.', map([0, 1, 2, 3], i => ord(s, at + i)));
-}
-
-// checksum is the Internet checksum (RFC 1071).
-function checksum(data) {
-	let sum = 0;
-	for (let i = 0; i < length(data); i += 2)
-		sum += ord(data, i) << 8 | (i + 1 < length(data) ? ord(data, i + 1) : 0);
-	while (sum >> 16)
-		sum = (sum & 0xffff) + (sum >> 16);
-	return ~sum & 0xffff;
-}
 
 // test_mac is the MAC an AP tests a segment from: 0e, the last three bytes
 // of the AP's own MAC, read from its ID ("ap-a0046082275e"), and the
@@ -448,6 +398,6 @@ function tcp_of(f, held, port) {
 // Exported in one statement: this ucode version cannot parse a comment
 // that follows an exported function declaration.
 export {
-	BROADCAST, HOST, test_mac, bpf, with_tag, dhcp, dhcp_reply, bits, arp_request, arp_probe, arp_of, arp_answer, arp_conflict, udp, udp_of, on_link, where, mac_text,
+	BROADCAST, HOST, test_mac, bpf, with_tag, dhcp, dhcp_reply, bits, arp_request, arp_probe, arp_of, arp_answer, arp_conflict, udp, udp_of, on_link, where,
 	icmp_echo, echo_of, ping, ip_of, SYN, RST, ACK, syn, rst, tcp_of
 };

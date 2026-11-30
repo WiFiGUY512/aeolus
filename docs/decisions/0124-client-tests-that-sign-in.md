@@ -1,6 +1,6 @@
 # 0124. Client tests that sign in
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-11
 - Proposed by: Griff, among what should follow the client test (0121): "802.1X client tests". Written up by Claude
 - Refines: 0027, 0098, 0121, 0123

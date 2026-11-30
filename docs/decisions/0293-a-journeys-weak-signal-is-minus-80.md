@@ -1,6 +1,6 @@
 # 0293. A journey's weak signal is −80
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-11-03
 - Proposed by: Griff: "yes move the journey note to -80 too" (2026-11-03, about 14:10 CST), after 0292 left it at −75. Written up by Claude
 - Refines: 0103, 0292

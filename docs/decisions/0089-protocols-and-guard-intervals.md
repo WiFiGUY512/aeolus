@@ -1,6 +1,6 @@
 # 0089. Protocols and guard intervals for each band, and Bands and channels in one panel
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-09
 - Proposed by: Griff. He asked for each band's panel to say which 802.11 protocols clients may use, as tick boxes, with a guard interval to suit each kind. He also asked for Bands and channels in one panel: radio on top left, the width top right, the channel and power as pulldowns under the map, one channel in manual, and DFS as a tick that allows it. Written up by Claude
 - Refines: 0044, 0045, 0071, 0075, 0087

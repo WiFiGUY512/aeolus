@@ -1,6 +1,6 @@
 # 0117. 2.4 GHz at 40 MHz, and channels that do not overlap
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-11
 - Proposed by: Griff: with 2.4 GHz set to 40 MHz the channel map "does not properly reidentify the channels", and it should have a non-overlapping option, "one channel per block I guess". Written up by Claude
 - Refines: 0045, 0075, 0087

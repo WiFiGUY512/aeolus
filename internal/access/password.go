@@ -66,6 +66,10 @@ type parsedHash struct {
 	key  []byte
 }
 
+// parseHash reads a password's hash as it is kept: the scheme, the
+// iterations, the salt and the key, between dollar signs. One of another
+// scheme, with too few or too many iterations, a salt under 16 bytes or a
+// key of the wrong length is refused.
 func parseHash(encoded string) (parsedHash, error) {
 	parts := strings.Split(encoded, "$")
 	if len(parts) != 4 || parts[0] != passwordScheme {

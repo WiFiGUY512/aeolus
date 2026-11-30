@@ -21,6 +21,7 @@ import (
 	"github.com/WiFiGUY512/aeolus/internal/change"
 	"github.com/WiFiGUY512/aeolus/internal/conditions"
 	"github.com/WiFiGUY512/aeolus/internal/hierarchy"
+	"github.com/WiFiGUY512/aeolus/internal/wholefile"
 )
 
 // Captures a person starts (0148): what crosses an AP, taken in the AP's
@@ -94,6 +95,8 @@ func (s *Server) WithPcaps(dir string) *Server {
 	return s
 }
 
+// pcapPath is where a capture's file of a name is kept: in the capture's own
+// directory, named by its ID.
 func (s *Server) pcapPath(id int64, name string) string {
 	return filepath.Join(s.pcapDir, strconv.FormatInt(id, 10), name)
 }
@@ -108,16 +111,14 @@ func (s *Server) pcapMetaOf(id int64) pcapMeta {
 	return m
 }
 
+// pcapMetaPut keeps a capture's record beside its files, written whole or
+// not at all.
 func (s *Server) pcapMetaPut(id int64, m pcapMeta) error {
 	if err := os.MkdirAll(filepath.Dir(s.pcapPath(id, "meta.json")), 0o700); err != nil {
 		return err
 	}
 	b, _ := json.Marshal(m)
-	tmp := s.pcapPath(id, "meta.json.new")
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, s.pcapPath(id, "meta.json"))
+	return wholefile.Write(s.pcapPath(id, "meta.json"), b, 0o600)
 }
 
 // pcapStart asks an AP for a capture (0148): POST /v1/aps/{ap}/pcaps
@@ -127,8 +128,8 @@ func (s *Server) pcapMetaPut(id int64, m pcapMeta) error {
 func (s *Server) pcapStart(w http.ResponseWriter, r *http.Request, c call) error {
 	id := hierarchy.NodeID(r.PathValue("ap"))
 	t := c.state.Org.Locations
-	if n, ok := t.Node(id); !ok || n.Kind != hierarchy.KindAP || !may(c, change.Locations, t, id, access.View) {
-		return errNotFound
+	if err := apNode(c, id); err != nil {
+		return err
 	}
 	if !may(c, change.Locations, t, id, access.Capture) {
 		return &apiError{http.StatusForbidden, "a capture takes packets, which needs the capture right on the AP: an admin's (0177)"}
@@ -241,6 +242,8 @@ type pcapSaid struct {
 	TookMS *int `json:"took_ms,omitempty"`
 }
 
+// pcapView is a capture as the API gives it: what was asked, its AP by name
+// and place, and its files.
 func (s *Server) pcapView(c call, a conditions.Action) pcapSaid {
 	out := pcapSaid{Action: a, Files: []pcapFile{}}
 	_ = json.Unmarshal(a.Params, &out.Ask)
@@ -503,10 +506,7 @@ func (s *Server) pcapRead(w http.ResponseWriter, r *http.Request, c call) error 
 	if len(m.Files) == 0 {
 		return &apiError{http.StatusNotFound, "nothing has come of this capture"}
 	}
-	name := a.AP
-	if n, ok := c.state.Org.Locations.Node(hierarchy.NodeID(a.AP)); ok && fileName(n.Name) != "" {
-		name = fileName(n.Name)
-	}
+	name := apFileName(c.state.Org.Locations, hierarchy.NodeID(a.AP))
 	var ask pcapAsk
 	_ = json.Unmarshal(a.Params, &ask)
 	of := fileName(ask.Network)
@@ -531,10 +531,7 @@ func (s *Server) pcapRead(w http.ResponseWriter, r *http.Request, c call) error 
 		srcs = append(srcs, pcapSource{r: bufio.NewReaderSize(file, 256<<10), name: f.Name, what: what})
 	}
 	slog.Info("capture read", "ap", a.AP, "id", a.ID, "by", c.actor)
-	w.Header().Set("Content-Type", "application/x-pcapng")
-	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
+	pcapngFile(w, name)
 	out := bufio.NewWriterSize(w, 256<<10)
 	if err := mergePcaps(out, srcs); err != nil {
 		slog.Warn("capture read: writing it", "err", err)

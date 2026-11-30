@@ -1,6 +1,6 @@
 # 0122. An AP says again what it is
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-11
 - Proposed by: Claude, on the lab's C-360 having no Client tests on its page (0121): the manager did not know it had a scan radio
 - Refines: 0033, 0040, 0081

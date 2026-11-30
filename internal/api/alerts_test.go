@@ -153,6 +153,53 @@ func TestAlertsInMaintenance(t *testing.T) {
 	}
 }
 
+// A radio whose minutes say it sent at no power, three running, is an
+// alert on its AP (0408), from the minutes the manager keeps; gone once a
+// minute says its power again.
+func TestRadioNoPowerAlert(t *testing.T) {
+	f := newFixture(t)
+	ap, token, version := f.adopted()
+	if code, _, body := f.apDo("POST", "/v1/ap/state", token, map[string]any{"version": version, "uptime": 3600,
+		"radios": []any{map[string]any{"radio": "radio0", "band": "5g", "channel": 36, "width": 80, "clients": 0, "bss": 1, "bss_want": 1, "txpower": 0}}}, nil); code != 200 {
+		t.Fatalf("state: %d %v", code, body)
+	}
+	minute := time.Now().Truncate(time.Minute)
+	said := func(ago, power int) conditions.RadioMinute {
+		return conditions.RadioMinute{AP: hierarchy.NodeID(ap), At: minute.Add(-time.Duration(ago) * time.Minute), Radio: "radio0", Band: "5g", Power: &power}
+	}
+	found := func() map[string]any {
+		t.Helper()
+		_, body := f.do("GET", "/v1/alerts", "griff", nil)
+		for _, a := range body["alerts"].([]any) {
+			if m := a.(map[string]any); m["kind"] == "radio-no-power" {
+				return m
+			}
+		}
+		return nil
+	}
+	// Two minutes at none, as a radio that starts: nothing yet.
+	if err := f.api.conds.RecordMinutes([]conditions.RadioMinute{said(5, 17), said(4, 0), said(3, 0)}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if a := found(); a != nil {
+		t.Fatalf("two minutes: %v", a)
+	}
+	if err := f.api.conds.RecordMinutes([]conditions.RadioMinute{said(2, 0)}, nil); err != nil {
+		t.Fatal(err)
+	}
+	a := found()
+	if a == nil || a["key"] != "radio-no-power:5g" || a["severity"] != "warning" || a["ap"] != ap ||
+		!strings.Contains(a["message"].(string), "its 5 GHz radio (radio0) has its networks on the air and says it sends at 0 dBm") {
+		t.Fatalf("three minutes: %v", a)
+	}
+	if err := f.api.conds.RecordMinutes([]conditions.RadioMinute{said(1, 17)}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if a := found(); a != nil {
+		t.Fatalf("at its power again: %v", a)
+	}
+}
+
 // A client of the APs' heard on a rogue in the last quarter hour is an
 // alert on the AP that heard it (0160): not one no AP served, nor one on a
 // BSSID its folders know, nor on one of the APs' own, nor one heard long
@@ -191,6 +238,10 @@ func TestClientOnRogue(t *testing.T) {
 			keys = append(keys, m["key"].(string))
 			if !strings.Contains(m["message"].(string), `kettle (a8:b5:8e:8c:93:89), a client of the APs', was heard sending to 30:86:2d:c3:0d:50 ("C230-test")`) {
 				t.Errorf("message = %s", m["message"])
+			}
+			// When it was last heard there (0401).
+			if m["last"] == nil {
+				t.Errorf("no last: %v", m)
 			}
 		}
 	}
@@ -252,5 +303,158 @@ func TestClockZoneAlert(t *testing.T) {
 	version = set(map[string]any{"system.tz": "America/Chicago"})
 	if got := said("UTC0"); got != "" {
 		t.Fatalf("a zone set: %s", got)
+	}
+}
+
+// What happened while an AP was in maintenance is no alert after it
+// (0398). A radio's firmware that crashed and came back is said for six
+// hours: where the crash was in a spell that has ended, the alert says so,
+// with when that ended, and is counted with those in maintenance; where it
+// was before the spell, or after it, or the spell has not ended as the
+// manager has it, it is an alert as any. One that says what is so now, as a
+// radio not back, is never of a spell. Nor is one the alert log has from
+// before the spell (0400): it was there without it.
+func TestAlertsOfMaintenanceOver(t *testing.T) {
+	f := newFixture(t)
+	ap, token, version := f.adopted()
+	id := hierarchy.NodeID(ap)
+	report := func(ago int, recovered bool) {
+		t.Helper()
+		if code, _, b := f.apDo("POST", "/v1/ap/state", token, map[string]any{"version": version, "uptime": 90000, "fw_crashes": []any{
+			map[string]any{"ago": ago, "driver": "ath11k", "device": "c000000.wifi", "recovered": recovered, "radios": []string{"radio0"}, "bands": []string{"5g"}},
+		}}, nil); code != 200 {
+			t.Fatalf("state: %d %v", code, b)
+		}
+	}
+	look := func() (map[string]any, map[string]any) {
+		t.Helper()
+		_, body := f.do("GET", "/v1/alerts", "griff", nil)
+		for _, a := range body["alerts"].([]any) {
+			if m := a.(map[string]any); m["ap"] == ap && m["kind"] == "fw-crash" {
+				return m, body["counts"].(map[string]any)
+			}
+		}
+		t.Fatalf("no fw-crash alert: %v", body)
+		return nil, nil
+	}
+	// It crashed 40 minutes ago and came back; no maintenance is known.
+	report(40*60, true)
+	a, c := look()
+	warnings := c["warning"].(float64) // this one, and what else the fixture's AP has
+	if a["maintenance"] != nil || a["maintenance_ended"] != nil || a["last"] == nil || warnings < 1 || c["maintenance"] != 0.0 {
+		t.Fatalf("no maintenance known: %v, counts %v", a, c)
+	}
+	// A test window from 50 to 30 minutes ago: the crash was in it.
+	began, ended := time.Now().Add(-50*time.Minute), time.Now().Add(-30*time.Minute)
+	must(t, f.conds.BeginSpell(conditions.Spell{AP: id, Began: began, Held: true, Why: "a module tried"}))
+	if a, c := look(); a["maintenance"] != nil || c["warning"] != warnings {
+		t.Fatalf("a spell not ended as the manager has it, the AP not in maintenance: %v, counts %v", a, c)
+	}
+	must(t, f.conds.EndSpell(id, began, ended))
+	a, c = look()
+	want := "happened in a test window that ended " + ended.UTC().Format("2006-01-02 15:04") + " UTC, and not since: a module tried"
+	if a["maintenance"] != want || a["maintenance_ended"] == nil || c["warning"] != warnings-1 || c["maintenance"] != 1.0 {
+		t.Fatalf("of the test window: %v, counts %v, want %q", a, c, want)
+	}
+	// It crashed again ten minutes ago, after the window: an alert as any.
+	report(10*60, true)
+	if a, c := look(); a["maintenance"] != nil || a["maintenance_ended"] != nil || c["warning"] != warnings || c["maintenance"] != 0.0 {
+		t.Fatalf("again after the window: %v, counts %v", a, c)
+	}
+	// One an hour ago, before the window: not the window's.
+	report(60*60, true)
+	if a, _ := look(); a["maintenance"] != nil {
+		t.Fatalf("before the window: %v", a)
+	}
+	// One in the window that the radio is not back from says what is so
+	// now: critical, and no one's but the radio's.
+	report(40*60, false)
+	if a, c := look(); a["maintenance"] != nil || a["last"] != nil || a["severity"] != "critical" || c["critical"] != 1.0 || c["maintenance"] != 0.0 {
+		t.Fatalf("not back: %v, counts %v", a, c)
+	}
+	// Maintenance that was no test window says so.
+	began2, ended2 := time.Now().Add(-25*time.Minute), time.Now().Add(-15*time.Minute)
+	must(t, f.conds.BeginSpell(conditions.Spell{AP: id, Began: began2}))
+	must(t, f.conds.EndSpell(id, began2, ended2))
+	report(20*60, true)
+	a, _ = look()
+	if a["maintenance"] != "happened in maintenance that ended "+ended2.UTC().Format("2006-01-02 15:04")+" UTC, and not since" {
+		t.Fatalf("of maintenance: %v", a)
+	}
+	// The alert log has it from 40 minutes ago, before that maintenance: it
+	// was there without it, and is an alert as any (0400), since when the
+	// log says. One the log has begun in the maintenance is its doing.
+	key := a["key"].(string)
+	before := time.Now().Add(-40 * time.Minute)
+	lid, err := f.conds.BeginAlert(conditions.LoggedAlert{AP: id, Key: key, Kind: "fw-crash", Severity: "warning", Message: "its firmware crashed", Began: before})
+	must(t, err)
+	if a, c := look(); a["maintenance"] != nil || a["maintenance_ended"] != nil || c["maintenance"] != 0.0 || a["since"] != before.UTC().Format(time.RFC3339Nano) {
+		t.Fatalf("there before the maintenance: %v, counts %v", a, c)
+	}
+	must(t, f.conds.EndAlert(lid, time.Now().Add(-30*time.Minute)))
+	_, err = f.conds.BeginAlert(conditions.LoggedAlert{AP: id, Key: key, Kind: "fw-crash", Severity: "warning", Message: "its firmware crashed", Began: time.Now().Add(-22 * time.Minute)})
+	must(t, err)
+	if a, c := look(); a["maintenance"] == nil || a["maintenance_ended"] == nil || c["maintenance"] != 1.0 {
+		t.Fatalf("begun in the maintenance: %v, counts %v", a, c)
+	}
+}
+
+// The manager keeps when each AP was in maintenance (0398), from whether
+// it is at each look: a spell begins when it first sees the AP in
+// maintenance, with whether it holds still and why, and ends when it first
+// sees it out, at the maintenance's own end where that has come; a manager
+// that starts again goes on from the spells the store has open.
+func TestSpellsKept(t *testing.T) {
+	f := newFixture(t)
+	ap, _, _ := f.adopted()
+	id := hierarchy.NodeID(ap)
+	set := func(values map[string]any) {
+		t.Helper()
+		if code, b := f.change("griff", map[string]any{"kind": "set", "tree": "locations", "node": ap, "values": values}); code != 200 {
+			t.Fatalf("set: %d %v", code, b)
+		}
+	}
+	open := func() []conditions.Spell {
+		t.Helper()
+		got, err := f.conds.OpenSpells()
+		must(t, err)
+		return got
+	}
+	k := newSpellKeeper()
+	t0 := time.Date(2026, 11, 21, 13, 56, 0, 0, time.UTC)
+	f.api.keepSpells(k, f.log.Snapshot(), t0)
+	if got := open(); len(got) != 0 {
+		t.Fatalf("none in maintenance: %+v", got)
+	}
+	set(map[string]any{"maintenance.on": true, "maintenance.hold": true, "maintenance.until": "2026-11-21T14:28Z", "maintenance.why": "a module tried"})
+	f.api.keepSpells(k, f.log.Snapshot(), t0.Add(time.Minute))
+	f.api.keepSpells(k, f.log.Snapshot(), t0.Add(2*time.Minute))
+	if got := open(); len(got) != 1 || got[0].AP != id || !got[0].Began.Equal(t0.Add(time.Minute)) || !got[0].Held || got[0].Why != "a module tried" {
+		t.Fatalf("in a test window: %+v", got)
+	}
+	// Its end came between two looks: it ended then, not at the look.
+	f.api.keepSpells(k, f.log.Snapshot(), t0.Add(32*time.Minute+40*time.Second))
+	if got := open(); len(got) != 0 {
+		t.Fatalf("past its end: %+v", got)
+	}
+	if sp, ok, err := f.conds.SpellAt(id, t0.Add(10*time.Minute), 0); err != nil || !ok || sp.Ended == nil || !sp.Ended.Equal(time.Date(2026, 11, 21, 14, 28, 0, 0, time.UTC)) {
+		t.Fatalf("the spell kept: %+v %v %v", sp, ok, err)
+	}
+	// Maintenance whose end has not come, taken away: it ends at the look
+	// that sees it gone. A keeper made anew meanwhile goes on from what is open.
+	set(map[string]any{"maintenance.on": true, "maintenance.hold": false, "maintenance.until": "2099-01-01T12:00Z", "maintenance.why": "moving it"})
+	f.api.keepSpells(k, f.log.Snapshot(), t0.Add(60*time.Minute))
+	if got := open(); len(got) != 1 || got[0].Held || got[0].Why != "moving it" {
+		t.Fatalf("in maintenance: %+v", got)
+	}
+	k = newSpellKeeper()
+	f.api.keepSpells(k, f.log.Snapshot(), t0.Add(61*time.Minute))
+	if got := open(); len(got) != 1 || !got[0].Began.Equal(t0.Add(60*time.Minute)) {
+		t.Fatalf("a manager started again, still in maintenance: %+v", got)
+	}
+	set(map[string]any{"maintenance.on": false})
+	f.api.keepSpells(k, f.log.Snapshot(), t0.Add(70*time.Minute))
+	if sp, ok, _ := f.conds.SpellAt(id, t0.Add(65*time.Minute), 0); !ok || sp.Ended == nil || !sp.Ended.Equal(t0.Add(70*time.Minute)) || len(open()) != 0 {
+		t.Fatalf("taken away: %+v %v, open %+v", sp, ok, open())
 	}
 }

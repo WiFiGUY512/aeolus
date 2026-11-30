@@ -1,6 +1,7 @@
 package conditions
 
 import (
+	"database/sql"
 	"time"
 
 	"github.com/WiFiGUY512/aeolus/internal/hierarchy"
@@ -81,32 +82,19 @@ func (s *Store) RecordUplinkMinutes(ms []UplinkMinute) error {
 func (s *Store) UplinkMinutes(ap hierarchy.NodeID, since time.Time, limit int) ([]UplinkMinute, error) {
 	rows, err := s.db.Query(`SELECT ap, at, port, up, speed, full, secs, rx, tx, rx_max, tx_max, rx_bytes, tx_bytes, errors, changes
 		FROM uplink_minutes WHERE ap = ? AND at >= ? ORDER BY port, at LIMIT ?`, string(ap), stamp(since), limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []UplinkMinute{}
-	for rows.Next() {
+	return collect(rows, err, func(rows *sql.Rows) (UplinkMinute, error) {
 		var m UplinkMinute
-		var ap, at string
-		if err := rows.Scan(&ap, &at, &m.Port, &m.Up, &m.Speed, &m.Full, &m.Secs, &m.Rx, &m.Tx, &m.RxMax, &m.TxMax,
+		var ap string
+		if err := rows.Scan(&ap, stampOf(&m.At), &m.Port, &m.Up, &m.Speed, &m.Full, &m.Secs, &m.Rx, &m.Tx, &m.RxMax, &m.TxMax,
 			&m.RxBytes, &m.TxBytes, &m.Errors, &m.Changes); err != nil {
-			return nil, err
+			return m, err
 		}
 		m.AP = hierarchy.NodeID(ap)
-		if m.At, err = time.Parse(time.RFC3339Nano, at); err != nil {
-			return nil, err
-		}
-		out = append(out, m)
-	}
-	return out, rows.Err()
+		return m, nil
+	})
 }
 
 // PruneUplinkMinutes forgets the uplinks' minutes before before: how many.
 func (s *Store) PruneUplinkMinutes(before time.Time) (int64, error) {
-	res, err := s.db.Exec(`DELETE FROM uplink_minutes WHERE at < ?`, stamp(before))
-	if err != nil {
-		return 0, err
-	}
-	return res.RowsAffected()
+	return s.forgetOne(before, agedUplinkMinutes)
 }

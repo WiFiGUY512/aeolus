@@ -144,8 +144,11 @@ var groups5g = map[int][][2]int{
 
 // groups6g are the 6 GHz channels joined at each width, 1–233 (5925–7125
 // MHz), as in the US (0087): a 40 MHz block every 8, 80 every 16, 160
-// every 32; 320 MHz blocks come in two families, 1–61 and 33–93 and so on,
-// that overlap by 160 MHz.
+// every 32. At 320 MHz, the four blocks OpenWrt makes (0415): its hostapd
+// takes a 320 MHz radio's centre from its primary alone, 31 for a primary
+// up to 61, 95 up to 125, 159 up to 189 and 191 up to 221, so 1–61, 65–125,
+// 129–189 and 161–221. The last two overlap by 160 MHz; a channel in both
+// is the first one's, as OpenWrt has it.
 var groups6g = func() map[int][][2]int {
 	g := map[int][][2]int{}
 	for _, w := range []struct{ width, span, last int }{{40, 8, 229}, {80, 16, 221}, {160, 32, 221}} {
@@ -153,11 +156,14 @@ var groups6g = func() map[int][][2]int {
 			g[w.width] = append(g[w.width], [2]int{lo, lo + w.span - 4})
 		}
 	}
-	for _, lo := range []int{1, 33, 65, 97, 129, 161} {
-		g[320] = append(g[320], [2]int{lo, lo + 60})
-	}
+	g[320] = [][2]int{{1, 61}, {65, 125}, {129, 189}, {161, 221}}
 	return g
 }()
+
+// primaries6g are the 6 GHz blocks whose primary is not their second
+// channel (0415): 161–221's second, 165, OpenWrt centres in 129–189, so its
+// primary is 197, the first preferred scanning channel it centres there.
+var primaries6g = map[[2]int]int{{161, 221}: 197}
 
 // Channels5 are 5 GHz's 20 MHz channels, 36–177, the upper ones too (0232).
 var Channels5 = []int{36, 40, 44, 48, 52, 56, 60, 64, 100, 104, 108, 112, 116, 120, 124, 128, 132, 136, 140, 144, 149, 153, 157, 161, 165, 169, 173, 177}
@@ -269,6 +275,7 @@ func Fits(band string, channel, width int) (bool, string) {
 	return false, fmt.Sprintf("channel %d cannot use a %d MHz width", channel, width)
 }
 
+// bandName is a band as people read it, or "" for one it does not know.
 func bandName(band string) string {
 	return map[string]string{"2g": "2.4 GHz", "5g": "5 GHz", "6g": "6 GHz"}[band]
 }
@@ -302,6 +309,7 @@ func Radar(band string, channel, width int) bool {
 	return radar(channel, channel)
 }
 
+// radar says whether channels lo to hi take in any shared with radar, 52 to 144.
 func radar(lo, hi int) bool { return lo <= 144 && hi >= 52 }
 
 // The ways a 5 GHz radio uses the DFS channels (0328).
@@ -490,8 +498,9 @@ func usable2G(set []int, width int, spread bool) []int {
 
 // Primary is the 20 MHz channel a radio on channel, at width, beacons on
 // (0243): on 5 GHz at 40 MHz or more, its block's lowest; on 6 GHz, its
-// block's second, which at 80 and 160 MHz is a preferred scanning channel.
-// Elsewhere, and at 20 MHz, the channel itself. The same channel set at
+// block's second, which at 80 and 160 MHz is a preferred scanning channel,
+// and at 320 MHz in 193–221 is 197, so that OpenWrt centres it in 161–221
+// (0415). Elsewhere, and at 20 MHz, the channel itself. The same channel set at
 // the same width is then the same primary everywhere, and hostapd is not
 // left to choose: it once took a Living Room AP set to 149 onto 153.
 func Primary(band string, channel, width int) int {
@@ -552,9 +561,12 @@ func Usable(band string, set []int, width int, avoidRadar, psc, spread bool) []i
 }
 
 // blockPrimary is a block's primary channel (0243): its lowest on 5 GHz,
-// its second on 6 GHz.
+// its second on 6 GHz, but where primaries6g says otherwise (0415).
 func blockPrimary(band string, b [2]int) int {
 	if band == "6g" {
+		if p, ok := primaries6g[b]; ok {
+			return p
+		}
 		return b[0] + 4
 	}
 	return b[0]

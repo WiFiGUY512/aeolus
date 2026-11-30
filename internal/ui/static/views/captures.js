@@ -5,7 +5,7 @@
 
 import { h, link } from '../dom.js';
 import { get, post, del, download } from '../api.js';
-import { bandName } from '../format.js';
+import { bandName, byteSize, dateTimeSecs } from '../format.js';
 import { floatWindow, floating } from '../float.js';
 import { packetsWindow } from './packetview.js';
 import { called } from '../names.js';
@@ -16,8 +16,6 @@ const SIDES = [['wireless', 'Wireless', 'The Wi-Fi side: the network’s own int
 const SECONDS = [[30, '30 seconds'], [60, '1 minute'], [120, '2 minutes'], [300, '5 minutes']];
 const BANDS = ['2g', '5g', '6g'];
 
-const when = (t) => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' });
-const size = (n) => (n < 1000 ? `${n} bytes` : n < 1e6 ? `${(n / 1000).toFixed(n < 10000 ? 1 : 0)} kB` : `${(n / 1e6).toFixed(1)} MB`);
 const open = (k) => k.state === 'pending' || k.state === 'running';
 const place = (k) => (k.place || []).map((p) => p.name).join(' › ');
 const sideName = (s) => SIDES.find(([k]) => k === s)?.[1] || s;
@@ -64,13 +62,13 @@ function capturesTable(list, again, withAP) {
 	return h('table', { class: 'list' },
 		h('tr', null, ['Started', withAP && 'AP', withAP && 'Location', 'Of', 'Sides', 'Packets', 'Size', 'Asked by', 'State', ''].filter((t) => t !== false).map((t) => h('th', null, t))),
 		list.map((k) => h('tr', { class: k.state === 'failed' ? 'failed' : '' },
-			h('td', { class: 'nowrap' }, when(k.at)),
+			h('td', { class: 'nowrap' }, dateTimeSecs(k.at)),
 			withAP && h('td', null, link(`/aps/${encodeURIComponent(k.ap)}/capture`, k.ap_name || k.ap)),
 			withAP && h('td', { class: 'sub' }, place(k)),
 			h('td', null, of(k), k.ask?.bands?.length > 0 && h('div', { class: 'sub' }, k.ask.bands.map(bandName).join(', '))),
 			h('td', null, sideName(k.ask?.sides), h('div', { class: 'sub' }, k.ask?.whole ? 'whole packets' : `first ${k.ask?.snap || 128} bytes`)),
 			h('td', null, k.detail?.packets != null ? String(k.detail.packets) : '—'),
-			h('td', { class: 'nowrap' }, k.bytes > 0 ? size(k.bytes) : '—'),
+			h('td', { class: 'nowrap' }, k.bytes > 0 ? byteSize(k.bytes) : '—'),
 			h('td', null, k.actor),
 			h('td', null, stateChip(k), !open(k) && k.result && h('div', { class: 'sub' }, k.result),
 				k.took_ms != null && h('div', { class: 'sub', title: 'From the AP hearing of it on its line to its capture running, by the AP’s own clock' }, `began ${k.took_ms} ms after the AP was told`)),
@@ -194,7 +192,7 @@ export function captureWindow(client) {
 // clientCapture is a client's capture, in box: its traffic alone, on the
 // AP and network it is on, the Wi-Fi side, the wired side or both; and the
 // captures taken of it. It asks again every few seconds while one runs.
-export function clientCapture(box, client) {
+function clientCapture(box, client) {
 	const f = { sides: 'both', seconds: 60, whole: false };
 	const panel = h('section', { class: 'panel capture', 'data-editing': floating(box) ? null : true });
 	const said = h('div');

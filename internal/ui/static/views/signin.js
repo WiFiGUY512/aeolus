@@ -7,6 +7,8 @@ import { signIn, signOut, get, signInWithPassword, changePassword } from '../api
 
 const MIN = 12;
 
+// signinPage is the sign-in: the password form first, which may put another
+// form in its place.
 export function signinPage(done) {
 	const box = h('div', { class: 'signin-box' });
 	const show = (form) => box.replaceChildren(form);

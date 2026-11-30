@@ -99,6 +99,7 @@ func (s *Store) RecordHealth(ap hierarchy.NodeID, p HealthPoint, events []APEven
 	return tx.Commit()
 }
 
+// addEvents keeps an AP's events, in a transaction of the caller's.
 func addEvents(tx *sql.Tx, ap hierarchy.NodeID, events []APEvent) error {
 	for _, e := range events {
 		if _, err := tx.Exec(`INSERT INTO ap_events (ap, at, kind, text, detail) VALUES (?, ?, ?, ?, ?)`, string(ap), e.At.UnixMilli(), e.Kind, e.Text, string(e.Detail)); err != nil {
@@ -129,90 +130,18 @@ func (s *Store) AddEvents(ap hierarchy.NodeID, events []APEvent) error {
 func (s *Store) Health(ap hierarchy.NodeID, since time.Time) ([]HealthPoint, error) {
 	rows, err := s.db.Query(`SELECT at, uptime, clients, cpu, load, mem_total, mem_available, storage_total, storage_free, temp, procs
 		FROM health WHERE ap = ? AND at >= ? ORDER BY at`, string(ap), since.UnixMilli())
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []HealthPoint{}
-	for rows.Next() {
+	return collect(rows, err, func(rows *sql.Rows) (HealthPoint, error) {
+		// What a report did not say is NULL, and nil here.
 		var p HealthPoint
-		var at int64
-		var cpu, procs sql.NullInt64
-		var load, temp sql.NullFloat64
-		var mt, ma, st, sf sql.NullInt64
-		if err := rows.Scan(&at, &p.Uptime, &p.Clients, &cpu, &load, &mt, &ma, &st, &sf, &temp, &procs); err != nil {
-			return nil, err
-		}
-		p.At = time.UnixMilli(at).UTC()
-		if cpu.Valid {
-			v := int(cpu.Int64)
-			p.CPU = &v
-		}
-		if procs.Valid {
-			v := int(procs.Int64)
-			p.Procs = &v
-		}
-		if load.Valid {
-			p.Load = &load.Float64
-		}
-		if temp.Valid {
-			p.Temp = &temp.Float64
-		}
-		for _, x := range []struct {
-			from sql.NullInt64
-			to   **int64
-		}{{mt, &p.MemTotal}, {ma, &p.MemAvailable}, {st, &p.StorageTotal}, {sf, &p.StorageFree}} {
-			if x.from.Valid {
-				v := x.from.Int64
-				*x.to = &v
-			}
-		}
-		out = append(out, p)
-	}
-	return out, rows.Err()
-}
-
-// Events is what happened to an AP since since, newest first, at most
-// limit.
-func (s *Store) Events(ap hierarchy.NodeID, since time.Time, limit int) ([]APEvent, error) {
-	rows, err := s.db.Query(`SELECT at, kind, text FROM ap_events WHERE ap = ? AND at >= ? ORDER BY at DESC, id DESC LIMIT ?`, string(ap), since.UnixMilli(), limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []APEvent{}
-	for rows.Next() {
-		var e APEvent
-		var at int64
-		if err := rows.Scan(&at, &e.Kind, &e.Text); err != nil {
-			return nil, err
-		}
-		e.At = time.UnixMilli(at).UTC()
-		out = append(out, e)
-	}
-	return out, rows.Err()
+		err := rows.Scan(msOf(&p.At), &p.Uptime, &p.Clients, &p.CPU, &p.Load, &p.MemTotal, &p.MemAvailable, &p.StorageTotal, &p.StorageFree, &p.Temp, &p.Procs)
+		return p, err
+	})
 }
 
 // AppliesSince is an AP's applies since since, newest first, at most
 // limit. An apply is kept as recorded, so one from before stamp wrote every
 // digit has its time in the form before: each is compared as stamped.
 func (s *Store) AppliesSince(ap hierarchy.NodeID, since time.Time, limit int) ([]Apply, error) {
-	rows, err := s.db.Query(`SELECT at, version, hash, ok, error, checked FROM applies WHERE ap = ? AND `+stamped("at")+` >= ? ORDER BY id DESC LIMIT ?`, string(ap), stamp(since), limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []Apply{}
-	for rows.Next() {
-		var a Apply
-		var at string
-		if err := rows.Scan(&at, &a.Version, &a.Hash, &a.OK, &a.Error, &a.Checked); err != nil {
-			return nil, err
-		}
-		if a.At, err = time.Parse(time.RFC3339Nano, at); err != nil {
-			return nil, err
-		}
-		out = append(out, a)
-	}
-	return out, rows.Err()
+	rows, err := s.db.Query(`SELECT `+applyCols+` FROM applies WHERE ap = ? AND `+stamped("at")+` >= ? ORDER BY id DESC LIMIT ?`, string(ap), stamp(since), limit)
+	return collect(rows, err, applyRow)
 }

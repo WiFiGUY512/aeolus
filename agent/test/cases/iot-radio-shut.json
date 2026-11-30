@@ -1,0 +1,96 @@
+{
+	"about": "An AP whose Thread and Zigbee radio someone set by hand (0384): both doors open, to an address, and the backbone on the bridge. The config says only that Thread is off. Aeolus owns what it sets: Thread is off, both doors are shut and open to no one, as unset is, and the backbone is the management interface's device.",
+	"current": "c360-current.json",
+	"facts": {
+		"uplink": "eth0",
+		"radios": {
+			"radio0": {
+				"htmodes": [
+					"HE20",
+					"HE40",
+					"HE80",
+					"HE160"
+				]
+			},
+			"radio1": {
+				"htmodes": [
+					"HE20",
+					"HE40"
+				]
+			},
+			"radio3": {
+				"htmodes": [
+					"HE20",
+					"HE40",
+					"HE80",
+					"HE160"
+				]
+			}
+		},
+		"management": "lan"
+	},
+	"intent": {
+		"system": {
+			"country": "US",
+			"poll": 60,
+			"iot_radio": {
+				"thread": false
+			}
+		},
+		"rrm": {
+			"enabled": true
+		},
+		"radio": {
+			"2g": {
+				"enabled": true,
+				"channel": 6,
+				"width": 20
+			},
+			"5g": {
+				"enabled": true,
+				"channel": 36,
+				"width": 80
+			},
+			"6g": {
+				"enabled": true,
+				"channel": 37,
+				"width": 80
+			}
+		},
+		"network": {
+			"lab": {
+				"ssid": "Aeolus Lab",
+				"security": "wpa3-sae",
+				"passphrase": "fixture-passphrase-1",
+				"transport": {
+					"primary": {
+						"type": "vlan",
+						"vlan": 20
+					}
+				}
+			}
+		}
+	},
+	"extra": {
+		"iot-radio": {
+			"main": {
+				".anonymous": false,
+				".type": "iot-radio",
+				".name": "main",
+				".index": 0,
+				"enabled": "1",
+				"bluetooth": "1",
+				"thread": "1",
+				"thread_rest": "1",
+				"thread_rest_port": "8081",
+				"zigbee": "1",
+				"zigbee_tcp": "1",
+				"zigbee_tcp_port": "6638",
+				"allowed": [
+					"192.0.2.9"
+				],
+				"backbone": "br-lan"
+			}
+		}
+	}
+}

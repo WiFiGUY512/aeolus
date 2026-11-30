@@ -37,6 +37,20 @@ cores() {
 	esac
 }
 
+# instance starts a program of the agent's as the procd instance $1, by the
+# command that follows: started again whenever it stops, its stderr logged
+# (each logs to syslog itself; this catches a crash), and its cores kept
+# (cores). The agent's own has no name, as it never had: "" for it.
+instance() {
+	if [ -n "$1" ]; then procd_open_instance "$1"; else procd_open_instance; fi
+	shift
+	procd_set_param command "$@"
+	procd_set_param respawn 3600 5 0
+	procd_set_param stderr 1
+	cores
+	procd_close_instance
+}
+
 start_service() {
 	# Installed, the agent is inert until aeolus-setup has said where the
 	# manager is (0080).
@@ -66,33 +80,16 @@ start_service() {
 	done
 
 	if starts /usr/sbin/aeolus-agent; then
-		procd_open_instance
-		procd_set_param command /usr/sbin/aeolus-agent
-		procd_set_param respawn 3600 5 0
-		# The agent logs to syslog itself; this catches a crash.
-		procd_set_param stderr 1
-		cores
-		procd_close_instance
-
+		instance "" /usr/sbin/aeolus-agent
 		# The key agent keeps the AP's per-user keys (0070), apart from
 		# config.
-		procd_open_instance keys
-		procd_set_param command /usr/sbin/aeolus-agent keys
-		procd_set_param respawn 3600 5 0
-		procd_set_param stderr 1
-		cores
-		procd_close_instance
+		instance keys /usr/sbin/aeolus-agent keys
 	fi
 
 	# The prober probes the tunnels and guards tunnel ports against loops.
 	# It needs ucode's socket module; without it, the agent reports that.
 	if [ -e /usr/lib/ucode/socket.so ] && starts /usr/sbin/aeolus-prober; then
-		procd_open_instance prober
-		procd_set_param command /usr/sbin/aeolus-prober
-		procd_set_param respawn 3600 5 0
-		procd_set_param stderr 1
-		cores
-		procd_close_instance
+		instance prober /usr/sbin/aeolus-prober
 	fi
 
 	# Radio resource management finds the AP's radio neighbours (0073). It
@@ -100,35 +97,26 @@ start_service() {
 	# digest and socket modules.
 	if [ -e /usr/lib/ucode/nl80211.so ] && [ -e /usr/lib/ucode/digest.so ] && [ -e /usr/lib/ucode/socket.so ] &&
 		starts /usr/sbin/aeolus-rrm; then
-		procd_open_instance rrm
-		procd_set_param command /usr/sbin/aeolus-rrm
-		procd_set_param respawn 3600 5 0
-		procd_set_param stderr 1
-		cores
-		procd_close_instance
+		instance rrm /usr/sbin/aeolus-rrm
 	fi
 
 	# The record of each Wi-Fi client coming online, step by step (0118). It
 	# needs ucode's socket module, and logread, which OpenWrt has.
 	if [ -e /usr/lib/ucode/socket.so ] && [ -x /sbin/logread ] && starts /usr/sbin/aeolus-journey; then
-		procd_open_instance journey
-		procd_set_param command /usr/sbin/aeolus-journey
-		procd_set_param respawn 3600 5 0
-		procd_set_param stderr 1
-		cores
-		procd_close_instance
+		instance journey /usr/sbin/aeolus-journey
+	fi
+
+	# The portal of the networks that have one (0371). It stays idle until
+	# Aeolus gives a network a portal, and needs ucode's socket module.
+	if [ -e /usr/lib/ucode/socket.so ] && [ -e /usr/share/ucode/aeolus/portal.uc ] && starts /usr/sbin/aeolus-agent; then
+		instance portal /usr/sbin/aeolus-agent portal
 	fi
 
 	# The steering of clients (0138), a network at a time. It stays idle
 	# until Aeolus has a network steered, and hostapd never waits for it:
 	# stopped, clients join as on a network that is not steered.
 	if [ -x /usr/sbin/aeolus-steer ] && starts /usr/sbin/aeolus-steer; then
-		procd_open_instance steer
-		procd_set_param command /usr/sbin/aeolus-steer
-		procd_set_param respawn 3600 5 0
-		procd_set_param stderr 1
-		cores
-		procd_close_instance
+		instance steer /usr/sbin/aeolus-steer
 	fi
 
 	# The line the AP holds open to the manager (0145): on it the AP hears
@@ -138,12 +126,7 @@ start_service() {
 	# image without it until the agent has put it back, and restarted this.
 	# Nothing rests on it: stopped, the AP is told at its poll.
 	if [ -x /usr/sbin/aeolus-live ] && loads socket && loads uclient && starts /usr/sbin/aeolus-live; then
-		procd_open_instance live
-		procd_set_param command /usr/sbin/aeolus-live
-		procd_set_param respawn 3600 5 0
-		procd_set_param stderr 1
-		cores
-		procd_close_instance
+		instance live /usr/sbin/aeolus-live
 	fi
 
 	# The AP's Bluetooth radio, lent to Home Assistant (0156). It stays
@@ -153,11 +136,12 @@ start_service() {
 	if [ -x /usr/sbin/aeolus-ble ] && [ -e /usr/lib/ucode/socket.so ] && [ -x /usr/bin/hcitool ] &&
 		{ [ -x /usr/bin/hcidump ] || [ -x /usr/bin/btmon ]; } &&
 		starts /usr/sbin/aeolus-ble; then
-		procd_open_instance ble
-		procd_set_param command /usr/sbin/aeolus-ble
-		procd_set_param respawn 3600 5 0
-		procd_set_param stderr 1
-		cores
-		procd_close_instance
+		instance ble /usr/sbin/aeolus-ble
+	fi
+
+	# Sign-in on the AP's own Ethernet ports (0383). It stays idle until
+	# Aeolus gives a port sign-in, and asks hostapd and netifd alone.
+	if [ -x /usr/sbin/aeolus-wired ] && starts /usr/sbin/aeolus-wired; then
+		instance wired /usr/sbin/aeolus-wired
 	fi
 }

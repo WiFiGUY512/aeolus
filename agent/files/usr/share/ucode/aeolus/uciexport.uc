@@ -20,6 +20,7 @@ function sections(pkg) {
 	return list;
 }
 
+// body is a package's sections as uci export writes them: each with its options and its lists.
 function body(pkg) {
 	let out = '';
 	for (let s in sections(pkg)) {

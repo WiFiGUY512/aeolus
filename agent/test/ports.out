@@ -1,0 +1,11 @@
+a W-318 with its LAN ports left out: [ "lan1", "lan2", "lan3" ]
+lan2 in the bridge, a VLAN made on lan3: [ "lan1" ]
+an interface on lan1.30, lan2 in a VLAN entry: [ "lan3" ]
+lan1 turned off by a section of its own: [ "lan1", "lan2", "lan3" ]
+a C-200: [ ]
+an R7800 with lan4 on a tunnel: [ ]
+only lan3 is there: [ "lan3" ]
+named in a line: [ "eth0", "eth1" ] [ "eth1" ]
+no name of a port, and one twice: [ "lan1", "lan2" ]
+of forty, 16
+none: [ ] [ ] [ ] [ ]

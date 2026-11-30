@@ -25,6 +25,8 @@ type ForbiddenError struct {
 	Owner bool
 }
 
+// Error says who was refused and what they would need: an owner, a right,
+// or a right on a node of a tree.
 func (e *ForbiddenError) Error() string {
 	if e.Owner {
 		return fmt.Sprintf("%s: %v: needs an owner", e.Actor, ErrForbidden)
@@ -35,6 +37,7 @@ func (e *ForbiddenError) Error() string {
 	return fmt.Sprintf("%s: %v: needs %s on %s in %s", e.Actor, ErrForbidden, e.Need, e.Node, e.Tree)
 }
 
+// Unwrap makes it an ErrForbidden.
 func (e *ForbiddenError) Unwrap() error { return ErrForbidden }
 
 // Authorize decides whether actor may make op, given the current state (0025,
@@ -406,9 +409,12 @@ func settingRights(op Op, ap bool) []access.Right {
 // Credentials are the fields that name where the manager itself signs in,
 // and with what: the DNS server whose log it asks (0154) and the switches
 // it reads (0168), and the advisor's (0205), whose key is the Org's own and
-// which says where the Org's data goes. Whoever sets where could send the
-// secret set above it anywhere, so only an admin sets them (0168).
-var Credentials = []string{"system.dns_log.", "system.switches.", "system.advisor."}
+// which says where the Org's data goes; and the mail server it sends
+// alerts through (0369). Whoever sets where could send the secret set
+// above it anywhere, so only an admin sets them (0168). The manager's
+// backups of itself (0374) are an admin's as they are: their passphrase is
+// what a backup taken away opens with.
+var Credentials = []string{"system.dns_log.", "system.switches.", "system.advisor.", "system.mail.", "system.backup."}
 
 // credential says whether a field is one of Credentials.
 func credential(p hierarchy.Path) bool {
@@ -423,9 +429,10 @@ func credential(p hierarchy.Path) bool {
 // managerOnly is the fields set in Locations that the manager itself uses,
 // and that are no part of any AP's config, by what they start with: the DNS
 // server whose log it asks (0154), the switches it reads (0168), where a
-// folder or AP is on its map (0169), its own releases (0183) and its
-// advisor (0205).
-var managerOnly = []string{"system.dns_log.", "system.switches.", "system.place.", "system.updates.", "system.advisor."}
+// folder or AP is on its map (0169), its own releases (0183), its advisor
+// (0205), the firmware it flashes the APs with (0367), the lines it
+// judges the clients' Wi-Fi by (0368) and its backups of itself (0374).
+var managerOnly = []string{"system.dns_log.", "system.switches.", "system.place.", "system.updates.", "system.advisor.", "system.firmware.", "system.mail.", "system.backup.", "health."}
 
 // ManagerOnly says whether a field is the manager's own: no AP is sent it,
 // and a change to it gives no AP a new version (0169).

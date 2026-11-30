@@ -378,14 +378,16 @@ func (s *Server) importReady(actor string, state *change.State, ask importAsk, v
 		ids = append(ids, string(id))
 	}
 	sort.Strings(ids)
-	for _, id := range ids {
-		name := id
-		if n, ok := after.Org.Locations.Node(hierarchy.NodeID(id)); ok {
-			name = n.Name
-		}
-		return op, &apiError{http.StatusConflict, fmt.Sprintf("Aeolus would hold %s's config with this network: %s", name, held[hierarchy.NodeID(id)][0])}
+	if len(ids) == 0 {
+		return op, nil
 	}
-	return op, nil
+	// The first AP held, in order, is enough to say why.
+	id := ids[0]
+	name := id
+	if n, ok := after.Org.Locations.Node(hierarchy.NodeID(id)); ok {
+		name = n.Name
+	}
+	return op, &apiError{http.StatusConflict, fmt.Sprintf("Aeolus would hold %s's config with this network: %s", name, held[hierarchy.NodeID(id)][0])}
 }
 
 // importFor is the asking for an AP's own network to be made Aeolus's:
@@ -476,6 +478,7 @@ func (s *Server) importFor(c call, ap hierarchy.NodeID, ssid string, sections []
 
 var bandsOK = map[string]bool{"2g": true, "5g": true, "6g": true}
 
+// mustJSON is a value as JSON; one that cannot be written is nothing.
 func mustJSON(v any) json.RawMessage {
 	raw, _ := json.Marshal(v)
 	return raw

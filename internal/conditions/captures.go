@@ -3,7 +3,6 @@ package conditions
 import (
 	"database/sql"
 	"errors"
-	"time"
 
 	"github.com/WiFiGUY512/aeolus/internal/hierarchy"
 )
@@ -106,16 +105,16 @@ func (s *Store) RecordCapture(c Capture) (bool, error) {
 func (s *Store) CaptureOf(connection int64) (Connection, *Capture, bool, error) {
 	var c Connection
 	var ap string
-	var at, said int64
+	var said int64
 	err := s.db.QueryRow(`SELECT id, ap, mac, at, started, network, ssid, band, outcome, stage, reason, took_ms FROM connections WHERE id = ?`, connection).
-		Scan(&c.ID, &ap, &c.MAC, &at, &said, &c.Network, &c.SSID, &c.Band, &c.Outcome, &c.Stage, &c.Reason, &c.TookMS)
+		Scan(&c.ID, &ap, &c.MAC, msOf(&c.Started), &said, &c.Network, &c.SSID, &c.Band, &c.Outcome, &c.Stage, &c.Reason, &c.TookMS)
 	if err == sql.ErrNoRows {
 		return Connection{}, nil, false, nil
 	}
 	if err != nil {
 		return Connection{}, nil, false, err
 	}
-	c.AP, c.Started, c.Said = hierarchy.NodeID(ap), time.UnixMilli(at).UTC(), said
+	c.AP, c.Said = hierarchy.NodeID(ap), said
 	k := Capture{AP: c.AP, MAC: c.MAC, Said: said}
 	err = s.db.QueryRow(`SELECT frames, radio, wire, file FROM captures WHERE ap = ? AND mac = ? AND started = ?`, ap, c.MAC, said).
 		Scan(&k.Frames, &k.Radio, &k.Wire, &k.File)

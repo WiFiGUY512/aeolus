@@ -7,6 +7,7 @@ import (
 
 	"github.com/WiFiGUY512/aeolus/internal/conditions"
 	"github.com/WiFiGUY512/aeolus/internal/hierarchy"
+	"github.com/WiFiGUY512/aeolus/internal/journey"
 )
 
 // A client a person named that struggles is an alert on the AP it is on
@@ -73,6 +74,10 @@ func TestStrugglingClient(t *testing.T) {
 		t.Fatalf("struggling alerts: %v (all: %v)", found, list)
 	}
 	a := found[0]
+	// When the last of what it struggles by happened (0401).
+	if a["last"] == nil {
+		t.Errorf("no last: %v", a)
+	}
 	msg, _ := a["message"].(string)
 	for _, want := range []string{"a phone (" + phone + ") struggles: ", "it moved between 5 GHz and 6 GHz on Living 4 times in 2 hours",
 		"40% of the frames sent to it were sent again", "on 5 GHz it ran at 97 Mbit/s, heard at -55 dBm, where under 120 is slow"} {
@@ -91,14 +96,14 @@ func TestStrugglingClient(t *testing.T) {
 		steady = append(steady, conditions.ClientMinute{MAC: "fe:8f:ee:d3:60:e6", At: now.Add(-time.Duration(i+1) * time.Minute).Truncate(time.Minute), AP: ap, Band: "5g", SSID: "Home Wi-Fi",
 			Signal: &sig, TxRate: &rate, Secs: 60, Counts: conditions.Counts{TxPackets: 1000, TxRetries: 50, TxBytes: 3 << 20}})
 	}
-	why, _, _ := struggles(steady[len(steady)-1:], nil, func(id hierarchy.NodeID) string { return string(id) })
+	why, _, _ := struggles(steady[len(steady)-1:], nil, func(id hierarchy.NodeID) string { return string(id) }, journey.DefaultBars)
 	if len(why) != 0 {
 		t.Errorf("one minute says nothing: %v", why)
 	}
 	for i, j := 0, len(steady)-1; i < j; i, j = i+1, j-1 {
 		steady[i], steady[j] = steady[j], steady[i]
 	}
-	if why, _, _ := struggles(steady, nil, func(id hierarchy.NodeID) string { return string(id) }); len(why) != 0 {
+	if why, _, _ := struggles(steady, nil, func(id hierarchy.NodeID) string { return string(id) }, journey.DefaultBars); len(why) != 0 {
 		t.Errorf("a steady client struggles: %v", why)
 	}
 	name := func(id hierarchy.NodeID) string { return string(id) }
@@ -107,7 +112,7 @@ func TestStrugglingClient(t *testing.T) {
 	for i := range steady {
 		steady[i].TxRetries = 600
 	}
-	if why, _, _ := struggles(steady, nil, name); len(why) != 1 || why[0] != "60% of the frames sent to it were sent again" {
+	if why, _, _ := struggles(steady, nil, name, journey.DefaultBars); len(why) != 1 || why[0] != "60% of the frames sent to it were sent again" {
 		t.Errorf("a client with resends: %v", why)
 	}
 	// Heard at -66 dBm, the bar is 81 Mbit/s (0242, 0250): at 60 it is
@@ -121,7 +126,7 @@ func TestStrugglingClient(t *testing.T) {
 			sig, rate := c.sig, c.rate
 			steady[i].Signal, steady[i].TxRate, steady[i].TxRetries = &sig, &rate, 50
 		}
-		why, _, _ := struggles(steady, nil, name)
+		why, _, _ := struggles(steady, nil, name, journey.DefaultBars)
 		if got := strings.Join(why, "; "); got != c.want {
 			t.Errorf("heard at %d, at %.0f: %q, want %q", c.sig, c.rate, got, c.want)
 		}
@@ -131,11 +136,11 @@ func TestStrugglingClient(t *testing.T) {
 		bar  float64
 		some bool
 	}{{-50, 120, true}, {-60, 120, true}, {-66, 81, true}, {-75, 22.5, true}, {-76, 0, false}} {
-		if bar, ok := slowUnder(c.sig); bar != c.bar || ok != c.some {
+		if bar, ok := journey.SlowUnder(c.sig); bar != c.bar || ok != c.some {
 			t.Errorf("slowUnder(%d) = %v %v, want %v %v", c.sig, bar, ok, c.bar, c.some)
 		}
 	}
-	if got := durationWords(2 * time.Hour); got != "2 hours" {
+	if got := journey.DurationWords(2 * time.Hour); got != "2 hours" {
 		t.Errorf("durationWords = %q", got)
 	}
 }
@@ -160,7 +165,7 @@ func TestStrugglesWhere(t *testing.T) {
 		}
 		ms = append(ms, minute(ap, i, 400))
 	}
-	if why, _, where := struggles(ms, nil, name); len(why) != 1 || where != "b" {
+	if why, _, where := struggles(ms, nil, name, journey.DefaultBars); len(why) != 1 || where != "b" {
 		t.Fatalf("resends: %v on %q, want on b", why, where)
 	}
 	// Back and forth between a's bands, though it is busier on b: on a.
@@ -168,14 +173,14 @@ func TestStrugglesWhere(t *testing.T) {
 	for i, band := range []string{"5g", "6g", "5g", "6g", "5g"} {
 		tried = append([]conditions.Connection{{AP: "a", Band: band, Outcome: "connected", Started: now.Add(-time.Duration(100-20*i) * time.Minute)}}, tried...)
 	}
-	if why, _, where := struggles(ms, tried, name); len(why) != 2 || where != "a" {
+	if why, _, where := struggles(ms, tried, name, journey.DefaultBars); len(why) != 2 || where != "a" {
 		t.Fatalf("moves on a: %v on %q, want on a", why, where)
 	}
 	// Nothing to say: no AP.
 	for i := range ms {
 		ms[i].TxRetries = 10
 	}
-	if why, _, where := struggles(ms, nil, name); len(why) != 0 || where != "" {
+	if why, _, where := struggles(ms, nil, name, journey.DefaultBars); len(why) != 0 || where != "" {
 		t.Fatalf("steady: %v on %q", why, where)
 	}
 }

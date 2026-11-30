@@ -4,7 +4,8 @@
 // supports, and how often frames to it are retried; its data; and how it
 // does with DHCP (0065). One compact row a client; filters by network and AP,
 // a search box, and sorting by any column. The filters stay as they are when
-// the page refreshes.
+// the page refreshes. The hosts on the APs' own Ethernet ports (0378) are the
+// tab's third list.
 
 import { h, link } from '../dom.js';
 import { get, post } from '../api.js';
@@ -17,14 +18,14 @@ import { clientLink, renameClient } from './journey.js';
 import { traceWindow } from './trace.js';
 import { outcomeChip, failedJoins } from './connections.js';
 import { mayAt, mayAnywhere } from '../rights.js';
-import { onNow } from './onnow.js';
+import { onNow, unheard } from './onnow.js';
 import { bandOf, pageBand } from '../layout.js';
 
 const DHCP = { ok: ['ok', 'DHCP'], static: ['idle', 'static'], none: ['bad', 'no address'], unknown: ['idle', 'not yet'] };
 
 // What the person chose, kept across the page's refreshes.
 // The weakest signal first (0284).
-const view = { network: '', ap: '', q: '', sort: 'signal', up: true, which: 'now', find: '' };
+const view = { network: '', ap: '', q: '', sort: 'signal', up: true, which: 'now', find: '', wired: '' };
 
 // The columns shown until the viewer shows more (0284): the client, its
 // AP, network and band, its signal and rate, its joins and its address.
@@ -47,6 +48,11 @@ export async function clientsTab(ctx, page, ap) {
 	// Each client once, on the AP it was last active on; connected for as
 	// long as it was at the report, and since.
 	const all = onNow(rows).map(({ c, ap: a, cfg, st, at }) => ({ ...c, ap: a, cfg, at: st?.at, connected: c.connected == null ? null : c.connected + Math.max(0, now - at) }));
+	// The APs not heard from now (0392): who is on them is not known, and
+	// the list says that it leaves them out.
+	const away = unheard(rows);
+	const awaySays = away.map((a) => `${a.ap.name} ${a.why === 'reports' ? 'calls, and has sent no report since' : 'was last heard from'} ${ago(a.since)}.`).join(' ');
+	const on = new Set(all.map((c) => c.mac));
 	const under = ap ? ap.ap.id : page.node?.id;
 	// The list has more columns than a window may be wide: it is scrolled
 	// across, and not cut off at its panel's edge, in a box that scrolls
@@ -58,20 +64,28 @@ export async function clientsTab(ctx, page, ap) {
 	const bar = h('div');
 	const note = h('span', { class: 'note' });
 	const which = h('span', { class: 'segmented', role: 'group', 'aria-label': 'Which clients' });
+	const title = h('span');
 	const draw = () => {
-		which.replaceChildren(...[['now', 'On now'], ['all', 'Everyone seen']].map(([k, name]) => h('button', {
+		which.replaceChildren(...[['now', 'On now'], ['all', 'Everyone seen'], ['wired', 'On AP ports']].map(([k, name]) => h('button', {
 			type: 'button', class: view.which === k ? 'on' : '', 'aria-pressed': view.which === k, onclick: () => { view.which = k; draw(); },
 		}, name)));
+		title.textContent = view.which === 'wired' ? 'Wired hosts ' : 'Wi-Fi clients ';
+		if (view.which === 'wired') {
+			note.textContent = 'those there now first';
+			note.title = "What is plugged into the APs' own Ethernet ports, their uplinks aside: each as the port's bridge learned it, listed for a quarter of an hour after it was last heard while its port's link is up.";
+			wiredHosts(ctx, under, !ap, bar, box, out);
+			return;
+		}
 		if (view.which === 'all') {
-			note.textContent = 'the latest first';
-			note.title = 'Every client an AP here has seen, the latest first; a client opens its journey and each time it came online.';
-			everyone(ctx, under, !ap, bar, box);
+			note.textContent = 'the latest first, those not on now in grey';
+			note.title = 'Every client an AP here has seen, the latest first, those on now marked and the rest in grey; a client opens its journey and each time it came online.';
+			everyone(ctx, under, !ap, bar, box, on);
 			return;
 		}
 		// What the rows are made of, on hover (0284).
-		note.textContent = '';
-		note.title = "Where each client is follows its AP's minutes; the rest of a row, each AP's report every few minutes. A client opens its journey.";
-		bar.replaceChildren(all.length ? controls(all, !ap, draw) : '');
+		note.textContent = !away.length ? '' : `${away.length === 1 ? away[0].ap.name : `${away.length} APs`} not heard from: ${away.length === 1 ? 'its' : 'their'} clients are not listed`;
+		note.title = `${awaySays ? `${awaySays} Who is on ${away.length === 1 ? 'it' : 'them'} is not known: Everyone seen has when each was last seen. ` : ''}Where each client is follows its AP's minutes, and what it says the moment one joins or leaves; the rest of a row, each AP's report every few minutes. A client opens its journey.`;
+		bar.replaceChildren(all.length ? controls(all, !ap, draw, () => list()) : '');
 		list();
 	};
 	const more = extra.get(under || '') || { seen: new Map(), asks: new Map() };
@@ -80,7 +94,7 @@ export async function clientsTab(ctx, page, ap) {
 	// The table alone, drawn again when more of the clients comes, so that a
 	// search someone is typing is not taken from under them.
 	const list = () => box.replaceChildren(all.length ? table(ctx, all, !ap, draw, out, more)
-		: h('p', { class: 'sub pad' }, 'No Wi-Fi client is on here now.'));
+		: h('p', { class: 'sub pad' }, away.length === rows.length ? 'No AP here is heard from now: who is on is not known.' : 'No Wi-Fi client is on here now.'));
 	draw();
 	// Asked for once the list is drawn, and drawn in as each comes.
 	if (all.length) {
@@ -103,7 +117,7 @@ export async function clientsTab(ctx, page, ap) {
 	who.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
 	who.addEventListener('input', () => who.setCustomValidity(''));
 	return h('section', { class: 'panel' },
-		h('h2', null, h('span', { class: 'title' }, 'Wi-Fi clients', which), note),
+		h('h2', null, h('span', { class: 'title' }, title, which), note),
 		bar, out, box,
 		h('div', { class: 'filters traceany' }, h('span', { class: 'sub' }, 'Live Trace a client, on or not:'), who,
 			h('button', { type: 'button', class: 'button small', onclick: go }, 'Trace')));
@@ -111,8 +125,9 @@ export async function clientsTab(ctx, page, ap) {
 
 // everyone draws every client ever seen below a node (0118), the latest
 // first, a hundred at a time: when and where each was last seen, what it
-// says of itself, and how its attempts to come online went.
-async function everyone(ctx, under, folder, bar, box) {
+// says of itself, and how its attempts to come online went. Those on now
+// (on, by MAC) are marked, and the rest in grey (0392).
+async function everyone(ctx, under, folder, bar, box, on) {
 	let rows = [], total = 0;
 	const count = h('span', { class: 'note' });
 	const q = h('input', { type: 'search', placeholder: 'Name, user, MAC or address', value: view.find, 'data-kept': true });
@@ -122,11 +137,11 @@ async function everyone(ctx, under, folder, bar, box) {
 		// What is false is left out: the page writes it as a word otherwise.
 		box.replaceChildren(...[h('table', { class: 'list clients' },
 			h('tr', null, ['Client', 'Last seen', folder && 'Last on', 'Network', 'Address', 'Came online', 'Last time'].filter(Boolean).map((t) => h('th', null, t))),
-			rows.map((c) => h('tr', null,
+			rows.map((c) => h('tr', on.has(c.mac) ? null : { class: 'away' },
 				h('td', null, clientLink(c.mac, called(c.mac, c.host) || h('span', { class: 'mono' }, c.mac)), ownName(c), called(c.mac, c.host) && h('div', { class: 'sub mono' }, c.mac),
 				c.user && h('div', { class: 'sub' }, 'signed in as ', h('strong', null, c.user)),
 				c.tester ? own(c.tester) : (c.maker || c.private) && h('div', { class: 'sub' }, c.private ? 'private address' : c.maker)),
-				h('td', null, ago(c.last_seen), h('div', { class: 'sub' }, `first ${ago(c.first_seen)}`)),
+				h('td', null, on.has(c.mac) ? h('span', { class: 'chip ok', title: `last seen ${ago(c.last_seen)}` }, 'on now') : ago(c.last_seen), h('div', { class: 'sub' }, `first ${ago(c.first_seen)}`)),
 				folder && h('td', null, c.ap_name ? link(`/aps/${encodeURIComponent(c.ap)}`, c.ap_name) : c.ap),
 				h('td', null, c.ssid || c.network || '—'),
 				h('td', { class: 'mono' }, c.address || '—'),
@@ -155,7 +170,67 @@ async function everyone(ctx, under, folder, bar, box) {
 	await load(false);
 }
 
-function controls(all, folder, draw) {
+// wiredHosts draws the hosts on the ports of the APs below a node (0378),
+// those there now first and then the latest heard, a hundred at a time:
+// who each is, as far as its MAC says, the port and VLAN it is on, and
+// when it was heard.
+async function wiredHosts(ctx, under, folder, bar, box, out) {
+	let rows = [], total = 0, here = 0;
+	const count = h('span', { class: 'note' });
+	const q = h('input', { type: 'search', placeholder: 'Name, MAC, address or port', value: view.wired, 'data-kept': true });
+	bar.replaceChildren(h('div', { class: 'filters' }, q, count));
+	const paint = (err) => {
+		count.textContent = err || `${here} there now, ${total} seen`;
+		box.replaceChildren(...[h('table', { class: 'list clients' },
+			h('tr', null, ['Host', folder && 'AP', 'Port', 'VLAN', 'Address', 'Heard', 'First seen'].filter(Boolean).map((t) => h('th', null, t))),
+			rows.map((c) => {
+				const name = c.name || called(c.mac, c.host);
+				return h('tr', null,
+					h('td', null, name || h('span', { class: 'mono' }, c.mac), name && c.host && c.host !== name ? h('div', { class: 'sub' }, c.host) : null,
+						name && h('div', { class: 'sub mono' }, c.mac),
+						who(c),
+						c.is_ap && h('div', { class: 'sub' }, h('span', { class: 'chip from', title: 'One of your own APs, plugged into this port.' }, 'AP'), ` ${c.is_ap}`),
+						c.wifi_on && h('div', { class: 'sub', title: 'It was a Wi-Fi client there in the last ten minutes: it is behind another AP on this port, or it has both.' }, `on Wi-Fi at ${c.wifi_on}`),
+						mayAt('locations', c.ap, 'clients') && h('div', { class: 'rowbuttons' }, h('button', { type: 'button', class: 'button small', title: 'Give this host a name of your own, shown wherever it is',
+							onclick: () => { out.scrollIntoView({ block: 'nearest' }); renameClient(out, c.mac, c.host || ''); } }, 'Rename'))),
+					folder && h('td', null, link(`/aps/${encodeURIComponent(c.ap)}`, c.ap_name || c.ap)),
+					h('td', { class: 'mono' }, c.port),
+					h('td', null, c.vlan || '—'),
+					h('td', { class: 'mono' }, c.address || '—'),
+					h('td', { class: 'nowrap' }, c.on ? h('span', { class: 'chip ok', title: `last heard ${ago(c.last_seen)}` }, 'there now')
+						: h('span', { title: c.here ? 'Its AP has not reported for a quarter of an hour.' : '' }, ago(c.last_seen))),
+					h('td', { class: 'nowrap' }, ago(c.first_seen)));
+			}),
+			!rows.length && h('tr', null, h('td', { colspan: folder ? 7 : 6, class: 'sub' }, err ? '' : view.wired ? 'No host matches.'
+				: "Nothing has been heard on a port here that is not an AP's uplink."))),
+		rows.length < total && h('div', { class: 'below' }, h('button', { type: 'button', class: 'button', onclick: () => load(true) }, `More (${total - rows.length} left)`))].filter(Boolean));
+	};
+	const load = async (more) => {
+		try {
+			const r = await get(`/v1/wired?under=${encodeURIComponent(under || '')}&q=${encodeURIComponent(view.wired)}&limit=100&offset=${more ? rows.length : 0}`);
+			rows = more ? rows.concat(r.hosts) : r.hosts;
+			total = r.total;
+			here = r.here;
+			paint();
+		} catch (e) {
+			paint(e.message);
+		}
+	};
+	let timer;
+	q.addEventListener('input', () => {
+		view.wired = q.value.trim();
+		clearTimeout(timer);
+		timer = setTimeout(() => load(false), 250);
+	});
+	await load(false);
+}
+
+// controls is the filters above the clients, each kept across redraws. A
+// pick draws them again; what is typed in the search draws the table alone
+// (list), so that the box a person is typing in is not taken from under
+// them at each letter (Griff, 2026-11-15: "the search blank drops you out
+// after each letter is typed").
+function controls(all, folder, draw, list) {
 	const pick = (key, label, values) => {
 		// data-kept: the page keeps a filter across redraws (refresh.js).
 		const sel = h('select', { 'data-kept': true, onchange: () => { view[key] = sel.value; draw(); } },
@@ -165,7 +240,7 @@ function controls(all, folder, draw) {
 	};
 	const ssids = [...new Set(all.map((c) => c.ssid).filter(Boolean))].sort();
 	const aps = [...new Map(all.map((c) => [c.ap.id, c.ap.name])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
-	const q = h('input', { type: 'search', placeholder: 'Name, user, MAC or address', value: view.q, 'data-kept': true, oninput: () => { view.q = q.value; draw(); } });
+	const q = h('input', { type: 'search', placeholder: 'Name, user, MAC or address', value: view.q, 'data-kept': true, oninput: () => { view.q = q.value; list(); } });
 	// The band, one or all, is the page's picker's (0284): the clients on
 	// now are the one list that may show every band (Griff, 2026-10-22).
 	return h('div', { class: 'filters' },
@@ -190,6 +265,8 @@ const COLUMNS = [
 	// One whose signal its AP did not say comes after the weakest.
 	['signal', 'Signal', (c) => c.signal ?? 1],
 	['rate', 'Rate', (c) => c.tx_rate ?? 0],
+	// What steering does to it (0355): those it does most to first.
+	['steering', 'Steering', (c) => { const s = steerOf(c); return (s.rule ? 4 : 0) + (s.now ? 2 : 0) + (s.last ? 1 : 0); }],
 	['mcs', 'MCS', (c) => c.tx_mcs ?? -1],
 	['streams', 'Streams', (c) => c.tx_nss ?? 0],
 	['wifi', 'Wi-Fi', (c) => ['', 'n', 'ac', 'ax', 'be'].indexOf(c.gen || '')],
@@ -211,6 +288,8 @@ const COLUMNS = [
 // bandsOf is the bands clients are on.
 const bandsOf = (all) => [...new Set(all.map((c) => c.band).filter(Boolean))];
 
+// table is the clients as filtered and sorted: by the search, the band,
+// the network and the AP picked, in the order of the column chosen.
 function table(ctx, all, folder, draw, out, more) {
 	const q = view.q.trim().toLowerCase();
 	const band = pageBand() ?? bandOf(bandsOf(all), true);
@@ -239,6 +318,7 @@ function table(ctx, all, folder, draw, out, more) {
 			h('td', { class: 'nowrap' }, radioOf(c)?.width ? `${radioOf(c).width} MHz` : '—'),
 			h('td', { class: 'nowrap' }, c.signal != null ? `${c.signal} dBm` : '—'),
 			h('td', { class: 'nowrap', title: 'What the AP sends it at, and under it what it sends the AP at' }, both(c.tx_rate, c.rx_rate, (r) => `${Math.round(r)} Mbit/s`)),
+			steerCell(ctx, c),
 			h('td', { title: 'The MCS index of each' }, both(c.tx_mcs, c.rx_mcs, String)),
 			h('td', { title: 'The spatial streams of each' }, both(c.tx_nss, c.rx_nss, String)),
 			h('td', { class: 'nowrap', title: "The Wi-Fi generation this connection uses; the AP's radio may cap it" }, generation(c)),
@@ -253,7 +333,7 @@ function table(ctx, all, folder, draw, out, more) {
 			h('td', { class: 'nowrap' }, more.seen.get(c.mac)?.first_seen ? ago(more.seen.get(c.mac).first_seen) : '—'),
 			h('td', { class: 'nowrap', title: 'How long since the AP last heard anything from it, at its report' }, c.inactive_ms != null ? idle(c.inactive_ms) : '—'),
 			asksCell(more.asks.get(c.mac)))),
-		!shown.length && h('tr', null, h('td', { colspan: folder ? 22 : 21, class: 'sub' }, 'No client matches.')));
+		!shown.length && h('tr', null, h('td', { colspan: folder ? 23 : 22, class: 'sub' }, 'No client matches.')));
 }
 
 // ownName is the name a device gives of itself, under the one a person gave
@@ -381,11 +461,13 @@ function reconnectButton(ctx, c, out) {
 // guess went on.
 // own marks a client that is an AP's scan radio, joined for a client test
 // (0121): no device of anyone's, so nothing to block or to look into.
-export function own(ap) {
+function own(ap) {
 	return h('div', { class: 'sub' }, h('span', { class: 'chip from', title: "An AP's scan radio, joining as a client would to test the network (Assurance). It is not a device of anyone's." },
 		'Aeolus test client'), ap && ap !== 'an AP' ? ` ${ap}'s scan radio` : '');
 }
 
+// who is what a client seems to be, under its name: its maker, or that its
+// MAC is private, and its kind and OS, with what that was guessed from.
 function who(c) {
 	const maker = c.private ? 'private MAC' : (c.maker || '').replace(/,? (inc|ltd|llc|co|corp|corporation|gmbh|limited)\.?$/i, '');
 	const kind = [c.kind, c.os].filter(Boolean).join(', ');
@@ -405,6 +487,57 @@ function generation(c) {
 // the SSID cap them, so a client may be able to do more. 802.11r is by
 // which key management the client chose, as hostapd says on its control
 // socket (0150); an AP whose agent does not yet ask leaves it not known.
+// steerOf is what Aeolus's steering does to a client (0355), from its AP's
+// config and latest report: rule, what a person set for it (homes, 0319,
+// 0321, 0353); now, what its AP's steering does to it at that report (kept
+// on 6 GHz, left alone after it came back, held down, its rule of the
+// nearest stopped here, an asking under way); last, its latest asking
+// there in the last half hour; and net, its network's ways on that AP.
+function steerOf(c) {
+	const steer = c.cfg?.condition?.state?.report?.steer;
+	const since = Date.now() / 1000 - 1800;
+	return {
+		rule: c.cfg?.document?.homes?.[c.mac] || null,
+		now: (steer?.clients || []).find((x) => x.mac === c.mac) || null,
+		last: (steer?.events || []).filter((e) => e.mac === c.mac && e.at >= since).pop() || null,
+		net: (steer?.networks || []).find((n) => n.network === c.network) || null,
+	};
+}
+
+// The ways a network may be steered, as said on hover (0355).
+const STEER_WAYS = [['suggest', 'band steering'], ['hold', '2.4 GHz hold'], ['keep', 'keep on 6 GHz'], ['sticky', 'sticky'], ['scan', 'sticky on the scan radios'], ['community', 'community sharing'], ['balance', 'balance between APs']];
+const STEER_ASKED = { suggest: 'asked up', hold: 'held off 2.4 GHz', sticky: 'asked to move', keep: 'kept on 6 GHz', balance: 'asked to a less full AP' };
+const mins = (s) => (s >= 5400 ? `${Math.round(s / 3600)} h` : s >= 90 ? `${Math.round(s / 60)} min` : `${s} s`);
+
+// steerCell is the Steering column (0355): chips for what a person set for
+// a client and for what steering does to it now, and its latest asking in a
+// line under them; a dash where steering does nothing to it. On hover, its
+// network's ways on that AP.
+function steerCell(ctx, c) {
+	const { rule, last, net, ...said } = steerOf(c);
+	// One left alone is asked nothing more: what steering still remembers
+	// of it, a rest it was on, no longer bears on anything.
+	const now = rule?.alone ? null : said.now;
+	const ways = net ? STEER_WAYS.filter(([k]) => net[k]).map(([, said]) => said) : [];
+	const title = `${c.ssid || 'Its network'} here: ${ways.length ? ways.join(', ') : 'not steered'}`;
+	const chips = [];
+	const chip = (cls, text, what) => chips.push(h('span', { class: `chip ${cls}`, title: what }, text));
+	if (rule?.alone) chip('ok', 'left alone', 'A person left it alone (0353): no steering asks anything of it');
+	else if (rule?.nearest) chip('ok', 'nearest AP', `A person set it to the nearest AP (0321)${rule.aps?.length ? `, of ${rule.aps.map((a) => ctx.name('locations', a)).join(', ')}` : ''}`);
+	else if (rule?.aps?.length) chip('ok', rule.aps.length === 1 ? `pinned${rule.here ? '' : ` to ${ctx.name('locations', rule.aps[0])}`}` : `steered to ${rule.aps.length} APs`,
+		`A person set where it belongs (0319): ${rule.aps.map((a) => ctx.name('locations', a)).join(', ')}`);
+	if (!rule?.alone && rule?.bands?.length) chip('ok', rule.bands.map((b) => bandName(b)).join(', '), 'The bands a person set it on');
+	if (now?.kept != null) chip('from', 'kept on 6 GHz', `Keep on 6 GHz (0300): this AP's lower bands are barred to it while it is heard well on its 6 GHz, for ${mins(now.kept)} so far`);
+	if (now?.rest != null) chip('idle', 'resting', `It came back after steering moved it: steering asks nothing of it here for ${mins(now.rest)} more`);
+	if (now?.down != null) chip('idle', 'kept down', `It fell back to a lower band after it was asked up: not asked up again for ${mins(now.down)} more`);
+	if (now?.stopped != null) chip('idle', 'nearest paused', `Its rule of the nearest AP put it off here and it came back twice, ${mins(now.stopped)} ago: the rule stops here until it changes, or for a week`);
+	if (now?.asking) chip('warn', 'being asked', `${STEER_ASKED[now.asking.method] || now.asking.method}${now.asking.to?.length ? ` to ${now.asking.to.map((b) => bandName(b)).join(' or ')}` : ''}${now.asking.why ? ` (${now.asking.why})` : ''}, ${mins(now.asking.ago)} before the report`);
+	const lastLine = last && h('div', { class: 'sub' }, `${STEER_ASKED[last.method] || last.method}${last.method === 'suggest' && last.to?.length ? ` to ${last.to.map((b) => bandName(b)).join('/')}` : ''} ${ago(last.at * 1000)}: ${last.outcome}`);
+	if (!chips.length && !lastLine) return h('td', { title }, '—');
+	return h('td', { title }, chips.length ? h('div', { class: 'chips' }, ...chips) : null, lastLine);
+}
+
+// features is the 802.11k, v, w and r chips of a client: which it uses here.
 function features(c) {
 	if (c.k == null) return '—';   // hostapd didn't say
 	const chip = (on, name, what) => h('span', { class: 'chip ' + (on ? 'ok' : 'idle'), title: `${what}: ${on ? 'in use' : 'not in use'} on this connection` }, name);
@@ -424,6 +557,8 @@ function retries(c) {
 	return { retried, failed: sent ? 100 * (c.tx_failed || 0) / sent : 0, sent };
 }
 
+// retryCell is a client's retries as a chip, coloured by the share of its
+// frames that were sent again or failed.
 function retryCell(c) {
 	const r = retries(c);
 	if (!r.sent) return '—';

@@ -1,6 +1,6 @@
 # 0169. A folder's map
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-15
 - Proposed by: Griff: "add a folder based google maps page under system". Written up by Claude
 - Refines: 0052, 0154, 0168

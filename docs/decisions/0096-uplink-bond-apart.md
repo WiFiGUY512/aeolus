@@ -1,6 +1,6 @@
 # 0096. The uplink's bond, kept or taken apart
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-09
 - Proposed by: Griff. Unbond bond0, and turn the C-360's ports back into single Ethernet ports. eth0 defaults to primary, but the AP finds the path out itself and labels it, so the AP still works if someone plugs into the other port. Written up by Claude
 - Refines: 0053, 0064, 0093, 0095

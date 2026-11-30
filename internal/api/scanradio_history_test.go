@@ -23,9 +23,9 @@ func TestScanRadioHistory(t *testing.T) {
 	}
 	history := func() string {
 		t.Helper()
-		_, tl := f.do("GET", "/v1/aps/"+ap+"/timeline", "griff", nil)
+		_, tl := f.do("GET", "/v1/aps/"+ap+"/activity?limit=200", "griff", nil)
 		var said []string
-		for _, e := range tl["events"].([]any) {
+		for _, e := range tl["lines"].([]any) {
 			if m := e.(map[string]any); m["kind"] == "scan-radio" {
 				said = append(said, m["text"].(string))
 			}

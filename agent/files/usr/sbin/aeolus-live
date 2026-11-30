@@ -31,11 +31,14 @@
 // samples each radio and its clients every five seconds, and at each
 // minute's end sends how busy each radio's channel was, its noise and its
 // clients, and each client's signal, rates and what was sent to it. What
-// cannot be sent waits, the last hour of it. While someone watches the AP
-// live, as the manager says on the line, it sends what each five seconds
-// came to as well, at once (0207 part 2). And it sends at once what the
-// AP's other daemons hand it as news, such as power control's steps, and
-// each client aeolus-journey sees join the AP or leave it (0252).
+// cannot be sent waits, the last hour of it, and with the minute being
+// sampled is kept in a file when the daemon is stopped, as at each update of
+// the agent, for the one started after it to go on from (0395). While
+// someone watches the AP live, as the manager says on the line, it sends
+// what each five seconds came to as well, at once (0207 part 2). And it
+// sends at once what the AP's other daemons hand it as news, such as power
+// control's steps, and each client aeolus-journey sees join the AP or leave
+// it (0252).
 //
 // It is the AP's flight recorder too (0207 part 3): it keeps what each
 // five seconds came to over the last half hour, and when something goes
@@ -46,9 +49,11 @@
 //
 // It asks the clients that can say it what they hear of the AP (802.11k
 // beacon reports), each every few minutes: power control goes by what each
-// says, not by a reckoning (0206), and the minutes say it too. hostapd says
-// the reports on its control socket, which this daemon is attached to only
-// while it waits for them; it never has hostapd wait for it.
+// says, not by a reckoning (0206), and the minutes say it too. A client is
+// asked from its table of what it heard last where it keeps one, which asks
+// no measurement of it, and none is asked in a test window (0399). hostapd
+// says the reports on its control socket, which this daemon is attached to
+// only while it waits for them; it never has hostapd wait for it.
 //
 // Nothing rests on it. Without the line the agent still learns at its poll
 // whom to trace, and this daemon sends what is seen all the same; without
@@ -74,7 +79,8 @@ import * as socket from 'socket';
 import * as math from 'math';
 import { cursor } from 'uci';
 import { connect } from 'ubus';
-import { openlog, syslog, LOG_PID, LOG_DAEMON, LOG_INFO, LOG_WARNING } from 'log';
+import { openlog, LOG_PID, LOG_DAEMON } from 'log';
+import { log, note, read, store as store_as, now as mono, answered, test_window } from 'aeolus.base';   // what every daemon needs, written once
 import * as minutes from 'aeolus.minutes';
 import * as measure from 'aeolus.measure';
 import * as record from 'aeolus.record';
@@ -115,6 +121,7 @@ const SOCK = dir + '/live.sock';     // where aeolus-journey hands over what it 
 const POKE = 'aeolus-trace';         // what aeolus-journey is sent, on its log's socket, when whom to trace has changed
 const LOAD = dir + '/load.json';     // what the last minute came to on each radio, for RRM and steering (0207)
 const HEARD = dir + '/heard.json';   // what each client said it hears of the AP (802.11k), for power control
+const HANDED = dir + '/live.minutes.json';   // what a daemon that stops keeps for the one started after it: the minutes not sent, and the one it was in (0395)
 const HOSTAPD_CTL = '/var/run/hostapd/';   // where hostapd's networks have their control sockets
 const CTL_WAIT = 15;      // seconds the control sockets are held for the reports to the askings
 const POLL_NOW = dir + '/poll';      // written when the manager says something waits for this AP: the agent, which sleeps between its polls, wakes for it
@@ -148,26 +155,12 @@ let own_retries = {};   // the phys whose driver fills nl80211's retries (0270)
 
 openlog('aeolus-live', LOG_PID, LOG_DAEMON);
 
-function log(fmt, ...args) {
-	syslog(LOG_INFO, fmt, ...args);
-}
-
-function note(fmt, ...args) {
-	syslog(LOG_WARNING, fmt, ...args);
-}
-
-function read(path) {
-	let v = fs.readfile(path);
-	return v == null ? null : trim(v);
-}
-
 // store writes a file whole, through a temporary one, so it is never half
-// written.
+// written. The temporary one is this daemon's own: the agent writes
+// trace.json too, and two writers of one '.new' could rename the other's
+// half-written file into place.
 function store(path, data) {
-	let tmp = path + '.new';
-	if (fs.writefile(tmp, data) == null)
-		return false;
-	return fs.rename(tmp, path);
+	return store_as(path, data, '.live.new');
 }
 
 // after runs fn once, ms from now. ucode's uloop keeps a timer that has gone
@@ -191,18 +184,14 @@ function collect() {
 	after(COLLECT_EVERY * 1000, collect);
 }
 
-// mono is steady time in seconds; wall the calendar's in ms, to the
-// microsecond.
-function mono() {
-	let c = clock(true);
-	return c[0] + c[1] / 1e9;
-}
-
+// mono, steady time in seconds, is aeolus.base's now. wall is the
+// calendar's, in ms, to the microsecond.
 function wall() {
 	let c = clock();
 	return c[0] * 1000.0 + c[1] / 1e6;
 }
 
+// manager is the manager's URL: the one given, else the agent's in UCI.
 function manager() {
 	return url ?? rtrim(cursor().get('aeolus', 'agent', 'url') ?? '', '/');
 }
@@ -240,6 +229,7 @@ let up_warm = false;     // it has carried one already: the next shows only the 
 let up_sent = [];        // what is on its way
 let up_t1 = 0;           // when that was sent, by the calendar's clock in ms
 let up_body = '';        // the manager's answer, as it comes
+let up_head = false;     // that answer's header has come: without it, a connection that is over has answered nothing (0397)
 let up_at = 0;           // when something last went up
 let up_fail = 0;         // how many have failed, one after another
 let up_drop = false;     // the connection is to be closed before it is used again
@@ -256,12 +246,16 @@ let wire_ports = null;   // which they are, looked up again each minute
 let cur_minute = null;   // the minute being sampled, in minutes since 1970
 let mins_q = [];         // what minutes came to, that the manager has not taken
 let up_mins = [];        // those on their way
+let taken_up = false;    // what the daemon before this one kept has been looked for (0395)
 let news = [];           // news the AP's daemons handed over, that the manager has not taken
 let up_news = [];        // that on its way
 let watched_until = 0;   // until when someone watches the AP live, by the steady clock (0207 part 2)
 let said = {};           // what each client said it hears of the AP: { dbm, at, bssid, band, power }
 let asked = {};          // when each client was last asked
 let waiting = {};        // the askings not answered: { bssid, band, power }
+let tabled = {};         // the clients asked from their table (0399) that have said nothing of it yet
+let measured = {};       // the clients whose table said nothing: asked to measure, where they can, while they stay
+let held_still = false;  // whether the AP held still, in a test window (0344), at the last minute's end
 let ctls = {};           // the control sockets attached while reports are waited for, by network
 let ctl_until = 0;       // until when they are held
 let points_q = [];       // what each five seconds came to while watched or recording, that the manager has not taken
@@ -453,6 +447,9 @@ function down_lost(why, wait) {
 	after(int((wait ?? down_wait) * 1000 * (75 + math.rand() % 51) / 100), down_ask);
 }
 
+// down_said acts on a line the manager sent down: whom to trace, and for
+// how long someone watches the AP live. One that is no JSON object says
+// nothing.
 function down_said(line) {
 	let m = null;
 	try {
@@ -680,15 +677,21 @@ up_go = function() {
 	if (!up) {
 		let uc;
 		uc = client(base, {
-			header_done: function() {},
+			header_done: function() {
+				if (uc == up)
+					up_head = true;
+			},
 			data_read: function() {
 				let chunk;
 				while (length(chunk = uc.read() ?? ''))
 					up_body += chunk;
 			},
+			// Over, which is not answered: a connection the manager closed
+			// while nothing was on it ends the next request at once, with
+			// the status of the answer before (0397).
 			data_eof: function() {
 				if (uc == up)
-					up_done(uc.status()?.status ?? 0);
+					up_done(answered(up_head, uc.status()?.status), up_head ? null : 'the connection ended with no answer');
 			},
 			error: function(cb, code) {
 				if (uc != up)
@@ -734,6 +737,7 @@ up_go = function() {
 	if (rec)
 		said += sprintf('"record":%J,', rec);
 	up_body = '';
+	up_head = false;
 	up_busy = true;
 	up_at = t;
 	if (!up.connect()) {
@@ -751,6 +755,7 @@ up_go = function() {
 
 // ---- what aeolus-journey hands over
 
+// on_seen takes what aeolus-journey hands over of clients coming online, as much as waits.
 function on_seen() {
 	let msg;
 	while ((msg = sock.recv(4096, socket.MSG_DONTWAIT)) != null) {
@@ -887,6 +892,7 @@ function ctl_read(k) {
 			continue;
 		said[r.mac] = { dbm: r.dbm, at: time(), bssid: w.bssid, band: w.band, power: w.power };
 		delete waiting[r.mac];
+		delete tabled[r.mac];
 	}
 }
 
@@ -923,9 +929,13 @@ function ctl_open(ifn) {
 // ask_heard asks the clients that can say it, and are due, what they hear
 // of the AP (802.11k): on each of the radios' networks, at most
 // measure.PER_MINUTE a minute, the longest unasked first. power is each
-// radio's power now, by band, which what they say is measured at.
-function ask_heard(power) {
-	let t = time(), budget = measure.PER_MINUTE;
+// radio's power now, by band, which what they say is measured at. Each is
+// asked from its table where it keeps one, and to measure only where it
+// keeps none or its table said nothing the last time (0399). still says
+// the AP holds still, in a test window: then none is asked, and what was
+// said before goes by as it ages.
+function ask_heard(power, still) {
+	let t = time(), budget = still ? 0 : measure.PER_MINUTE;
 	for (let name, r in radios_now()) {
 		for (let ifn in r.nets) {
 			if (budget <= 0)
@@ -935,16 +945,27 @@ function ask_heard(power) {
 			if (!st?.bssid || oc == null)
 				continue;
 			let cs = [];
-			for (let mac, c in bus.call(obj, 'get_clients')?.clients ?? {})
-				push(cs, { mac: lc(mac), mode: measure.mode(c.rrm), asked: asked[lc(mac)] });
+			for (let mac, c in bus.call(obj, 'get_clients')?.clients ?? {}) {
+				let m = lc(mac);
+				// Due again with nothing said of its table: it measures.
+				if (tabled[m] && t - (asked[m] ?? 0) >= measure.EVERY) {
+					measured[m] = true;
+					delete tabled[m];
+				}
+				let how = measure.own(c.rrm, measured[m]);
+				push(cs, { mac: m, mode: how?.[0], duration: how?.[1], asked: asked[m] });
+			}
 			for (let c in measure.due(cs, t, budget)) {
 				if (!ctl_open(ifn))
 					break;
 				asked[c.mac] = t;
 				budget--;
 				let w = { bssid: lc(st.bssid), band: r.band, power: power[r.band] };
-				if (bus.call(obj, 'rrm_beacon_req', { addr: c.mac, mode: c.mode, op_class: oc, channel: st.channel, duration: measure.DURATION, bssid: st.bssid }) != null)
+				if (bus.call(obj, 'rrm_beacon_req', { addr: c.mac, mode: c.mode, op_class: oc, channel: st.channel, duration: c.duration, bssid: st.bssid }) != null) {
 					waiting[c.mac] = w;
+					if (c.mode == 2)
+						tabled[c.mac] = true;
+				}
 			}
 		}
 	}
@@ -957,8 +978,11 @@ function ask_heard(power) {
 		if (t - s.at > measure.FRESH)
 			delete said[mac];
 	for (let mac, a in asked)
-		if (t - a > measure.FRESH)
+		if (t - a > measure.FRESH) {
 			delete asked[mac];
+			delete tabled[mac];
+			delete measured[mac];
+		}
 	// Tried out (-m), what they said is printed with the minutes instead.
 	if (!print_minutes)
 		store(HEARD, sprintf('%J\n', said));
@@ -1034,6 +1058,45 @@ function radios_watch(at, now) {
 	up_go();
 }
 
+// take_up has this daemon go on from what the one before it kept as it
+// stopped (0395), at, the time of its own first sample: the minutes that one
+// had not sent wait to be sent, and the minute it was sampling goes on from
+// its samples, to be closed as any other. The file is read once and removed,
+// whatever it holds: what cannot be gone on from is passed over
+// (minutes.restore).
+function take_up(at) {
+	let k = null;
+	try {
+		k = json(fs.readfile(HANDED) ?? 'null');
+	} catch (e) {
+	}
+	fs.unlink(HANDED);
+	if (type(k) != 'object')
+		return;
+	let r = minutes.restore(k, at);
+	mins_q = slice([ ...r.unsent, ...mins_q ], -minutes.KEPT);
+	if (r.minute != null) {
+		cur_minute = r.minute;
+		rads = r.radios;
+		ups = r.ports;
+	}
+	if (length(r.unsent) || r.minute != null)
+		log('going on from the daemon before this one, stopped %s s ago: %d of its minutes to send%s', type(k.at) == 'int' ? time() - k.at : '?',
+			length(r.unsent), r.minute != null ? ', and the minute it was in' : '');
+}
+
+// hand_over keeps for the daemon started after this one what would end
+// with it (0395): the minutes not sent, those on their way among them, which
+// the manager keeps once however often it is sent one; and the minute being
+// sampled. A daemon stopped before its first sample leaves what it was
+// itself handed where it is.
+function hand_over() {
+	if (cur_minute == null && !length(mins_q) && !length(up_mins))
+		return;
+	if (!store(HANDED, sprintf('%J\n', minutes.kept(time(), cur_minute, rads, ups, [ ...up_mins, ...mins_q ]))))
+		note('the minutes not sent could not be kept for the daemon started next: %s', fs.error());
+}
+
 // minute_work samples the radios on every fifth second, and at each
 // minute's end has what it came to sent. A sample on the minute ends the
 // minute before, and is the base of the next: so each minute counts what
@@ -1042,21 +1105,37 @@ function radios_watch(at, now) {
 function minute_work() {
 	let at = int((wall() / 1000.0 + 2.5) / minutes.EVERY) * minutes.EVERY;
 	let m = int((at - 1) / 60);
+	// A daemon's first sample reads all there is to read. Before it, what
+	// the daemon before this one kept is taken up (0395): trying it out
+	// (-m, -w), nothing is.
+	let first = cur_minute == null;
+	if (!taken_up) {
+		taken_up = true;
+		if (!print_minutes && !print_points)
+			take_up(at);
+	}
 	// Watched live, an ath11k radio's retries are read every time too.
 	let live = mono() < watched_until;
-	let now = nl && bus ? sample(at % 60 == 0 || cur_minute == null || live) : {};
-	let wire = wire_now(at % 60 == 0 || cur_minute == null);
+	let now = nl && bus ? sample(at % 60 == 0 || first || live) : {};
+	let wire = wire_now(at % 60 == 0 || first);
 	if (nl && bus)
 		radios_watch(at, now);
 	if (cur_minute != null && m != cur_minute) {
 		push(mins_q, with_heard(minutes.minute(cur_minute * 60, rads, ups)));
 		// The clients that can say what they hear of the AP are asked,
-		// each every few minutes (802.11k).
+		// each every few minutes (802.11k): none while the AP holds
+		// still, in a test window (0399).
 		if (!print_points) {
 			let power = {};
 			for (let r in mins_q[length(mins_q) - 1].radios)
 				power[r.band] = r.power;
-			ask_heard(power);
+			let still = test_window(cursor());
+			if (still != held_still) {
+				held_still = still;
+				log(still ? 'holds still, a test window (0344): asks no client what it hears until it ends'
+					: 'the test window is over: the clients are asked what they hear again');
+			}
+			ask_heard(power, still);
 		}
 		// The AP's own daemons go by it too: RRM says it in its hellos,
 		// and steering sends clients by it.
@@ -1175,6 +1254,9 @@ function minute_tick() {
 
 let stopping = false;
 
+// tick is the work of each turn of the loop: it ends the loop where the
+// daemon is to stop, and asks again for a line that went quiet or never
+// opened.
 function tick() {
 	if (stopping) {
 		uloop.end();
@@ -1200,6 +1282,8 @@ function tick() {
 	after(1000, tick);
 }
 
+// main holds the line to the manager until it is asked to stop. Asked
+// only to print minutes or points, it prints them and ends.
 function main() {
 	signal('SIGTERM', () => { stopping = true; });
 	signal('SIGINT', () => { stopping = true; });
@@ -1233,6 +1317,8 @@ function main() {
 	bus = connect();
 	after(1000, minute_tick);
 	uloop.run();
+	// Stopped: first of all, what the daemon started next goes on from.
+	hand_over();
 	if (down) {
 		down.disconnect();
 		down.free();

@@ -46,15 +46,13 @@ func (s *Store) NameClient(mac, name, by string) error {
 // ClientNamed is the name a client was given, and whether it has one.
 func (s *Store) ClientNamed(mac string) (ClientName, bool, error) {
 	n := ClientName{MAC: mac}
-	var at int64
-	err := s.db.QueryRow(`SELECT name, by, at FROM client_names WHERE mac = ?`, mac).Scan(&n.Name, &n.By, &at)
+	err := s.db.QueryRow(`SELECT name, by, at FROM client_names WHERE mac = ?`, mac).Scan(&n.Name, &n.By, msOf(&n.At))
 	if err == sql.ErrNoRows {
 		return ClientName{}, false, nil
 	}
 	if err != nil {
 		return ClientName{}, false, err
 	}
-	n.At = time.UnixMilli(at).UTC()
 	return n, true, nil
 }
 
@@ -68,41 +66,18 @@ func (s *Store) ClientHosts(aps []hierarchy.NodeID, since time.Time) (map[string
 	}
 	rows, err := s.db.Query(`SELECT mac, host FROM clients WHERE host != '' AND last_seen >= ?2
 		AND ap IN (SELECT value FROM json_each(?1))`, string(ids), since.UnixMilli())
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[string]string{}
-	for rows.Next() {
-		var mac, host string
-		if err := rows.Scan(&mac, &host); err != nil {
-			return nil, err
-		}
-		out[mac] = host
-	}
-	return out, rows.Err()
+	return pairs(rows, err)
 }
 
-// ClientNames is the names given to the clients last seen on one of aps, by
-// MAC.
+// ClientNames is the names given to the clients last seen on one of aps,
+// and to the hosts on a port of one of them (0378), by MAC.
 func (s *Store) ClientNames(aps []hierarchy.NodeID) (map[string]string, error) {
 	ids, err := json.Marshal(aps)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.db.Query(`SELECT n.mac, n.name FROM client_names n JOIN clients c ON c.mac = n.mac
-		WHERE c.ap IN (SELECT value FROM json_each(?))`, string(ids))
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[string]string{}
-	for rows.Next() {
-		var mac, name string
-		if err := rows.Scan(&mac, &name); err != nil {
-			return nil, err
-		}
-		out[mac] = name
-	}
-	return out, rows.Err()
+	rows, err := s.db.Query(`SELECT n.mac, n.name FROM client_names n
+		WHERE EXISTS (SELECT 1 FROM clients c WHERE c.mac = n.mac AND c.ap IN (SELECT value FROM json_each(?1)))
+			OR EXISTS (SELECT 1 FROM wired_hosts w WHERE w.mac = n.mac AND w.ap IN (SELECT value FROM json_each(?1)))`, string(ids))
+	return pairs(rows, err)
 }

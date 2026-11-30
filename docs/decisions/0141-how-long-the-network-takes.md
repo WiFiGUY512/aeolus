@@ -1,6 +1,6 @@
 # 0141. How long the network takes to answer, a VLAN at a time
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-12
 - Proposed by: Griff, who asked for a dashboard, "probably called Network", of how long each VLAN's DNS, DHCP server, AAA and gateway take to answer, with a graph of it over time, a VLAN at a time or all together. Written up by Claude
 - Refines: 0140, 0130, 0121, 0128, 0114

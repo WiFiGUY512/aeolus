@@ -5,14 +5,15 @@
 // Overview is kept quiet (Griff, 2026-10-11): a strip of how it is, its
 // radio on the page's band with that radio's clients, what it did lately,
 // and what it is; then its clients over time, what it can be asked to do,
-// its traffic and its history, the last two a click down. Its client tests
-// have a tab of their own, as a folder's.
+// and its traffic a click down. All it did is its Activity tab (0338), with
+// the checks and reports as they are kept (0363). Its client tests have a
+// tab of their own, as a folder's.
 
 import { h, link } from '../dom.js';
 import { captureTab, captureAgain } from './captures.js';
 import { redrawNow } from '../refresh.js';
 import { get } from '../api.js';
-import { bandName, when, ago, secondsAgo, uplinkJudgment, vlanUsers, switchPort, dhcpWarnings, templateSays, uplinkBrief } from '../format.js';
+import { bandName, when, ago, secondsAgo, uplinkJudgment, vlanUsers, switchPort, dhcpWarnings, templateSays, uplinkBrief, scanWord } from '../format.js';
 import { treeAside, crumbs, apStatus, fleetMap, tabBar, pick, keepPath, moved, bandRow, presentBands, pageBand } from '../layout.js';
 import { editing } from './fields.js';
 import { mayHere } from '../rights.js';
@@ -24,14 +25,17 @@ import { clientsTab } from './clients.js';
 import { renameButton } from './rename.js';
 import { moveButton } from './move.js';
 import { actionsPanel, actionButtons, rebootButton, terminalButton } from './actions.js';
+import { firmwareRows, runsSaid } from './firmware.js';
 import { removeAPButton, replaceAPButton, againBanner } from './removeap.js';
 import { askButton } from './advisor.js';
 import { hereNow } from './onnow.js';
 import { canWire, clientTestPanel, hasScanRadio } from './clienttest.js';
 import { usagePanel, clientsPanel } from './usage.js';
 import { leavingPanel } from './leaving.js';
+import { heardPanel } from './heard.js';
 import { healthTab } from './health.js';
 import { bluetoothTab } from './bluetooth.js';
+import { IOT_CLIENTS, iotClients } from './otherradios.js';
 import { cell, traffic } from './overview.js';
 import { testNetworkPanel } from './testnet.js';
 import { maintenanceBanner, testWindowButton } from './testwindow.js';
@@ -44,7 +48,7 @@ import { activityTab, GROUPS } from './apactivity.js';
 // from its header's Capture, and has no tab.
 const TABS = [['overview', 'Overview'], ['radios', 'Radios'], ['wired', 'Wired'], ['networks', 'Networks'], ['clients', 'Clients'], ['activity', 'Activity'], ['health', 'Health'], ['settings', 'Settings']];
 // Its Clients' parts (0337), as a folder's: its Bluetooth is a tab of its own.
-const CLIENTS = [['wifi', 'Wi-Fi'], ['roaming', 'Wi-Fi roaming']];
+const CLIENTS = [['wifi', 'Wi-Fi'], ['heard', 'Heard'], ['roaming', 'Wi-Fi roaming']];
 // An AP that can test a network from a client's side (0121, 0128) has its
 // tests under Assurance, as a folder has (0123).
 const ASSURANCE = ['assurance', 'Assurance'];
@@ -57,6 +61,8 @@ const ASSURANCE = ['assurance', 'Assurance'];
 // holds nothing.
 const opened = new Set();
 const marks = new WeakMap();
+// kept keeps a fold open or shut across redraws, by its key; one open that
+// is being read is marked so, for the page not to be drawn again under it.
 function kept(key, d, reading) {
 	const mark = () => {
 		if (reading && d.open && !d.closest('details:not([open])')) d.setAttribute('data-editing', 'reading');
@@ -72,6 +78,7 @@ function kept(key, d, reading) {
 	return d;
 }
 
+// apPage is one AP's page: its header, and the tab the address names.
 export async function apPage(ctx, id, tab, sub, view) {
 	const enc = encodeURIComponent(id);
 	const [page, cfg, hist, fleet] = await Promise.all([
@@ -106,10 +113,14 @@ export async function apPage(ctx, id, tab, sub, view) {
 		const i = tabs.findIndex(([k]) => k === 'health');
 		tabs = [...tabs.slice(0, i), ['bluetooth', 'Bluetooth'], ...tabs.slice(i)];
 	}
+	// Its Thread and Zigbee radio (0379) is under Radios, and the networks
+	// it is part of under Networks (0386).
 	// Captures are an admin's (0177), taken from the header (0284).
 	const captures = mayHere(page, 'capture');
 	tab = captures && tab === 'capture' ? tab : pick(tabs, tab);
-	if (tab === 'clients') sub = pick(CLIENTS, sub);
+	// One with a Thread and Zigbee radio has their devices among its clients (0388).
+	const clientParts = cond.state?.report?.iot_radio ? [...CLIENTS, ...IOT_CLIENTS] : CLIENTS;
+	if (tab === 'clients') sub = pick(clientParts, sub);
 	// Its Activity, by group (0338).
 	if (tab === 'activity') sub = pick(GROUPS, sub);
 	// The band picker, on the tabs that show radio numbers, as a folder's.
@@ -128,7 +139,7 @@ export async function apPage(ctx, id, tab, sub, view) {
 					lifecycle && moveButton(ctx, 'locations', { id, name: page.node.name, kind: 'ap' }, nameBox, 'rename head'),
 					acts && actionButtons(id, page.node.name, nameBox),
 					acts && rebootButton(id, page.node.name, nameBox),
-					edit && testWindowButton(id, page.node.name, cfg, page, nameBox),
+					edit && testWindowButton(ctx, id, page.node.name, cfg, page, nameBox),
 					mayHere(page, 'shell') && terminalButton(id, page.node.name),
 					captures && h('a', { class: 'button small rename head', href: `#${base}/capture`, 'aria-current': tab === 'capture' ? 'page' : null,
 						title: 'Capture what crosses this AP' }, 'Capture'),
@@ -153,26 +164,23 @@ export async function apPage(ctx, id, tab, sub, view) {
 		tunnelTrouble(cfg, base),
 		clockTrouble(cfg, base),
 		tab === 'radios' ? [tabBar(base, tabs, tab), radiosBar(base, sub, bands)]
-			: tab === 'clients' ? [tabBar(base, tabs, tab), tabBar(`${base}/clients`, CLIENTS, sub, true, bands)]
+			: tab === 'clients' ? [tabBar(base, tabs, tab), tabBar(`${base}/clients`, clientParts, sub, true, bands)]
 				: tab === 'activity' ? [tabBar(base, tabs, tab), tabBar(`${base}/activity`, GROUPS, sub, true)]
 				: tabBar(base, tabs, tab, false, bands),
 	];
 	if (tab === 'overview') {
 		// Its clients on each band over time, and those that could not get
 		// on (0166), before its traffic.
-		const now = {};
-		for (const cl of hereNow(cond)) now[cl.band] = (now[cl.band] || 0) + 1;
 		const [seen, noise] = await Promise.all([
 			get(`/v1/clients?under=${enc}&hours=24&limit=500`).catch(() => null),
 			get(`/v1/noise?under=${enc}`).catch(() => null)]);
 		main.push(testNetworkPanel(ctx, id, page), glance(cond, base, page, cfg),
 			h('div', { class: 'overgrid' },
 				radioPanel(id, cfg, cond, base, seen, noise),
-				h('div', { class: 'side' }, lately(hist, cond), aboutBrief(ctx, id, cfg, cond, facts))),
-			await clientsPanel(id, now, base, true),
+				h('div', { class: 'side' }, lately(hist, cond, base), aboutBrief(ctx, id, cfg, cond, facts))),
+			await clientsPanel(id, ctx),
 			await actionsPanel(id),
-			traffic(id, await usagePanel(id, false)),
-			history(id, hist));
+			traffic(id, await usagePanel(id, false)));
 	} else if (tab === 'assurance') {
 		// An AP with a scan radio can test a network as a client would
 		// (0121); any whose agent says so can over the wire (0128).
@@ -182,14 +190,19 @@ export async function apPage(ctx, id, tab, sub, view) {
 	else if (tab === 'networks') main.push(await networksTab(ctx, id, page));
 	// Its clients; how they roam (0136) and why they left (0255), a part
 	// of their own (0337).
-	else if (tab === 'clients') main.push(...(sub === 'roaming'
+	else if (tab === 'clients') main.push(...(sub === 'thread' || sub === 'zigbee' ? iotClients([{ ap: { id, name: page.node.name }, cfg }], true, sub)
+		: sub === 'roaming'
 		? await Promise.all([get(`/v1/roaming?under=${enc}`).then(roamingPanel, () => roamingPanel(null)), leavingPanel({ under: id })])
+		// The devices it heard asking that are on none of its networks (0413).
+		: sub === 'heard' ? [await heardPanel(id)]
 		: [await clientsTab(ctx, page, thisAP)]));
 	// What crosses this AP, taken on it (0148).
 	else if (tab === 'capture') main.push(await captureTab(id, cfg, redrawNow));
 	else if (tab === 'health') main.push(await healthTab(ctx, id));
-	// Everything it did and that was done to it (0338).
-	else if (tab === 'activity') main.push(...await activityTab(ctx, base, id, sub));
+	// Everything it did and that was done to it (0338), and under its
+	// config's, the checks, applies and state reports as they are kept
+	// (0363).
+	else if (tab === 'activity') main.push(...await activityTab(ctx, base, id, sub), (sub === 'all' || sub === 'config') && history(id, hist));
 	else if (tab === 'bluetooth') main.push(await bluetoothTab(ctx, id, cond));
 	else main.push(await systemSection(ctx, id, page, edit, { report: cond.state?.report, address: cond.seen?.source }));
 	const keep = tab === 'overview' || tab === 'capture' ? '' : keepPath(tab, sub);
@@ -267,9 +280,9 @@ function keysLine(cfg) {
 // and how long it has been up.
 function whatItIs(cfg, cond, facts) {
 	const r = cond.state?.report;
-	const agent = cfg.agent?.runs?.version && (cfg.agent.runs.version || '').replace(/-[0-9a-f]{7,}$/, '');
+	const agent = agentRuns(cfg.agent);
 	const up = upFor(r?.uptime);
-	return [facts.model || 'AP', cond.seen?.source && h('span', { class: 'mono' }, cond.seen.source), r?.openwrt && `OpenWrt ${r.openwrt}`,
+	return [facts.model || 'AP', cond.seen?.source && h('span', { class: 'mono' }, cond.seen.source), runsSaid(cfg.firmware) || (r?.openwrt && `OpenWrt ${r.openwrt}`),
 		agent && `agent ${agent}`, `version ${cfg.version}`, up && `up ${up}`].filter(Boolean).flatMap((x, i) => (i ? [' · ', x] : [x]));
 }
 
@@ -346,11 +359,10 @@ function glance(cond, base, page, cfg) {
 			uplink,
 			x.cpu != null ? cell('Processor', `${x.cpu}%`, used != null ? `memory ${used}%` : '', hard ? 'warn' : '', `#${base}/health`)
 				: used != null && cell('Memory', `${used}%`, 'in use', hard ? 'warn' : '', `#${base}/health`),
-			sr && cell('Scanning radio', SCAN_SAYS[sr.state] || sr.state || 'Scanning', `${sr.networks ?? 0} networks heard in its last look`, sr.networks ? '' : 'warn', `#${base}/radios/airspace`))];
+			sr && cell('Scan radio', upper(scanWord(sr.state)), `${sr.networks ?? 0} networks heard in its last look`, sr.networks ? '' : 'warn', `#${base}/radios/airspace`))];
 }
 
-// What airscan says its scan radio is doing (0126), in a word.
-const SCAN_SAYS = { clients: 'Listening', bss: 'Looking', spectral: 'Sweeping', lent: 'Lent to a test', idle: 'Idle', 'waiting for scan radio': 'Waiting' };
+const upper = (w) => w.charAt(0).toUpperCase() + w.slice(1);
 
 // radioPanel is the AP's radio on the page's band (0284): its channel,
 // width, power and noise floor, then its clients there, the weakest first,
@@ -394,8 +406,8 @@ function radioPanel(id, cfg, cond, base, seen, noise) {
 
 // lately is what the AP did lately, the latest first: the configs it
 // applied, its render checks that did not pass, and when it last started;
-// all of it under History, below.
-function lately(hist, cond) {
+// all of it is its Activity (0338, 0363).
+function lately(hist, cond, base) {
 	const events = [
 		...(hist.applies || []).map((a) => ({ at: a.at, bad: !a.ok || !a.checked, says: a.ok ? `Version ${a.version} applied${a.checked ? ', its check passed' : ', not covered by an ok check'}` : `Version ${a.version} failed to apply${a.error ? `: ${a.error}` : ''}` })),
 		...(hist.checks || []).filter((c) => c.result !== 'ok' && c.result !== 'stale').map((c) => ({ at: c.at, bad: true, says: `Its render check of version ${c.version} came to ${c.result}` })),
@@ -405,7 +417,7 @@ function lately(hist, cond) {
 	events.sort((x, y) => new Date(y.at) - new Date(x.at));
 	const shown = events.slice(0, 6);
 	return h('section', { class: 'panel' },
-		h('h2', null, 'Lately'),
+		h('h2', null, 'Lately', h('span', { class: 'note' }, link(`${base}/activity`, 'all it did'))),
 		shown.length ? h('ol', { class: 'lately' }, shown.map((e) => h('li', { class: e.bad ? 'bad' : null }, h('span', { class: 'mono sub' }, stamp(e.at)), h('span', null, e.says))))
 			: h('p', { class: 'sub pad' }, 'Nothing yet.'));
 }
@@ -417,53 +429,62 @@ function stamp(t) {
 		: d.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
-// aboutBrief is what the AP is: its MAC, board, template, radios and agent;
-// all it said when it enrolled a click down.
+// aboutBrief is what the AP is: its MAC, board, template and radios, and
+// its agent where that is not simply the one the line under its name says
+// (0363); the rest of what it said when it enrolled a click down.
 function aboutBrief(ctx, id, cfg, cond, facts) {
 	const t = cfg.template;
 	const radios = facts.radios || [];
 	const bands = ['2g', '5g', '6g'].filter((b) => radios.some((r) => !r.reserved && r.band === b)).map((b) => bandName(b).replace(' GHz', ''));
 	const scan = radios.filter((r) => r.reserved).map((r) => bandName(r.band));
+	// Where a flash is asked for, under what the AP is (0361).
+	const flashBox = h('div', { class: 'edit flush' });
 	return h('section', { class: 'panel' },
 		h('h2', null, 'About'),
 		h('dl', { class: 'kv inpanel' },
 			facts.mac && [h('dt', null, 'MAC'), h('dd', { class: 'mono' }, facts.mac)],
-			facts.board && [h('dt', null, 'Board'), h('dd', { class: 'mono' }, facts.board)],
+			facts.board && [h('dt', null, 'Board'), h('dd', { class: 'mono' }, facts.board,
+				t?.board && t.board !== facts.board && h('span', { class: 'note' }, ` now ${t.board}`))],
 			t?.id && [h('dt', null, 'Template'), h('dd', null, link(`/library/${encodeURIComponent(t.id)}`, t.name), t.at && t.at !== id ? ` from ${ctx.name('locations', t.at)}` : '')],
-			bands.length > 0 && [h('dt', null, 'Radios'), h('dd', null, `${bands.join(', ')} GHz${scan.length ? `; a ${scan.join(', ')} scanning radio` : ''}`)],
-			h('dt', null, 'Agent'), h('dd', null, agentSays(cfg.agent))),
-		enrollment(facts, t?.board));
+			bands.length > 0 && [h('dt', null, 'Radios'), h('dd', null, `${bands.join(', ')} GHz${scan.length ? `; a ${scan.join(', ')} scan radio` : ''}`)],
+			agentSays(cfg.agent) !== agentRuns(cfg.agent) && [h('dt', null, 'Agent'), h('dd', null, agentSays(cfg.agent))],
+			// The image it runs, and the flashing of another (0361).
+			firmwareRows(id, ctx.name('locations', id), cfg.firmware,
+				(cond.state?.report?.radios || []).reduce((n, r) => n + (r.clients || 0), 0), flashBox, (n) => ctx.name('locations', n))),
+		flashBox,
+		enrollment(facts));
 }
+
+// agentRuns is the agent release an AP runs, without its build, or '' where
+// it has not said.
+const agentRuns = (a) => (a?.runs?.version || '').replace(/-[0-9a-f]{7,}$/, '');
 
 // agentSays is the agent release an AP runs, and where that is not the one
 // it should run, which that is.
 function agentSays(a) {
 	const short = (v) => (v || '').replace(/-[0-9a-f]{7,}$/, '');
-	const runs = short(a?.runs?.version), wants = short(a?.wants?.version);
+	const runs = agentRuns(a), wants = short(a?.wants?.version);
 	if (!runs) return 'not said yet';
 	if (a.missing_pin) return `${runs} · its folder pins ${a.missing_pin}, which the manager no longer keeps`;
 	return a.runs.hash && a.runs.hash === a.wants?.hash || !wants ? runs : `${runs} · it should run ${wants}`;
 }
 
-// enrollment is what the AP said about itself when it enrolled (0033). A
-// board it named by a name OpenWrt has since changed (0174) shows the name
-// its templates and settings go by too.
-function enrollment(facts, board) {
+// enrollment is the rest of what the AP said about itself when it enrolled
+// (0033): its MAC and board are just above it.
+function enrollment(facts) {
 	if (!facts.mac) return null;
 	return h('details', { class: 'fold inpanel' },
-		h('summary', null, 'All it said when it enrolled'),
+		h('summary', null, 'More it said when it enrolled'),
 		h('dl', { class: 'kv' },
-			h('dt', null, 'MAC'), h('dd', null, facts.mac),
 			h('dt', null, 'All MACs'), h('dd', null, (facts.macs || []).join(', ')),
 			h('dt', null, 'Hostname'), h('dd', null, facts.hostname || '—'),
-			h('dt', null, 'Board'), h('dd', null, facts.board || '—',
-				board && facts.board && board !== facts.board && h('span', { class: 'note' }, ` now ${board}`)),
 			h('dt', null, 'Radios'), h('dd', null, (facts.radios || []).map((r) => `${r.radio} ${bandName(r.band)}${r.reserved ? ', a scan radio Aeolus leaves to its own service' : ''}: ${(r.htmodes || []).join(' ')}`).map((x) => h('div', null, x))),
 			h('dt', null, 'Enrolled from'), h('dd', null, facts.source || '—')));
 }
 
 // history lists recent checks (with the UCI the AP sent, secrets blanked:
-// 0041), applies and state reports, newest first.
+// 0041), applies and state reports, newest first, as they are kept: the
+// last of its Activity's config part (0363).
 function history(id, hist) {
 	const checks = hist.checks || [];
 	const applies = hist.applies || [];
@@ -473,7 +494,7 @@ function history(id, hist) {
 		states.length && many(states.length, 'state report', 'state reports')].filter(Boolean).join(' · ');
 	return kept(`${id}/history`, h('details', { class: 'panel logpanel' },
 		h('summary', null, h('h2', { title: 'Its latest checks, with the config it sent; its applies; and its state reports, newest first' },
-			'History', h('span', { class: 'note' }, said ? `latest ${said}` : 'nothing yet'))),
+			'Checks and reports, as kept', h('span', { class: 'note' }, said ? `latest ${said}` : 'nothing yet'))),
 		checks.map((c) => kept(`${id}/check/${c.at}/${c.hash}`, h('details', null,
 			h('summary', null,
 				h('span', { class: 'when' }, when(c.at)),

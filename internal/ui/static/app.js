@@ -61,6 +61,7 @@ const TABS = [['/locations', 'Locations'], ['/services', 'Services'], ['/library
 let timer = null;
 let rendering = 0;
 
+// route is the page the address names after its #: the locations, for none.
 function route() {
 	return decodeURI(location.hash.replace(/^#/, '')) || '/locations';
 }
@@ -78,11 +79,16 @@ async function context() {
 	};
 }
 
+// index is a tree's nodes as a list and by ID, with its root.
 function index(list) {
 	const nodes = new Map(list.map((n) => [n.id, n]));
 	return { list, nodes, root: list[0]?.id };
 }
 
+// render draws the page the address names. The sign-in page and an
+// invite's are drawn by themselves; any other is drawn in the frame, once
+// the manager has said who is signed in. quiet is the same page drawn
+// again, as a refresh does: it keeps its place where it was scrolled to.
 async function render(quiet) {
 	clearTimeout(timer);
 	const app = document.getElementById('app');
@@ -146,6 +152,9 @@ function schedule(seconds, own) {
 	}, seconds * 1000);
 }
 
+// header is the bar across the top of every page: the name, the Org and
+// the manager's own release; the sections the person may open; the Find
+// box; and who is signed in, with their account and signing out.
 function header(ctx, r) {
 	return h('header', { class: 'top' },
 		h('div', { class: 'brand' }, h('b', null, 'AEOLUS'), h('span', null, ctx?.org || ''),

@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -145,5 +146,79 @@ func TestClientJourneyAddresses(t *testing.T) {
 	}
 	if got := issues("7e:2a:ea:04:b1:04")["address-conflict"]; got != "" {
 		t.Fatalf("after the phone left: %q", got)
+	}
+}
+
+// A client's own page says how it struggles (0364), by the function its
+// alert asks: one a person named reads as its alert does, and is in
+// trouble; one no one named is said the same but for its rate, whose bar
+// was set by named clients.
+func TestClientJourneySaysHowItStruggles(t *testing.T) {
+	f := newFixture(t)
+	if code, b := f.change("griff", map[string]any{"kind": "add-builtins"}); code != 200 {
+		t.Fatalf("%d %v", code, b)
+	}
+	radios := []any{map[string]any{"radio": "radio0", "band": "5g", "htmodes": []string{"HE20", "HE40"}}}
+	living := strings.Split(f.enrollAt("Living", "02:00:00:00:00:6a", "office", radios, map[string]int{"5g": 36}), "|")
+	ap := hierarchy.NodeID(living[0])
+	const phone, other = "fe:8f:ee:d3:60:e3", "fe:8f:ee:d3:60:e4"
+	if err := f.api.conds.NameClient(phone, "a phone", "griff"); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	// Twelve busy minutes on 5 GHz each, heard at -55 dBm, at 97 Mbit/s,
+	// two in five frames sent again.
+	var minutes []conditions.ClientMinute
+	for _, mac := range []string{phone, other} {
+		for i := 11; i >= 0; i-- {
+			sig, rate := -55, 97.0
+			minutes = append(minutes, conditions.ClientMinute{MAC: mac, At: now.Add(-time.Duration(i+1) * time.Minute).Truncate(time.Minute), AP: ap, Band: "5g", SSID: "Home Wi-Fi",
+				Signal: &sig, TxRate: &rate, Secs: 60, Counts: conditions.Counts{TxPackets: 1000, TxRetries: 400, TxBytes: 3 << 20, RxBytes: 1 << 20}})
+		}
+	}
+	if err := f.api.conds.RecordMinutes(nil, minutes); err != nil {
+		t.Fatal(err)
+	}
+	// Each came online there once, so the APs have served it.
+	for _, mac := range []string{phone, other} {
+		rec := map[string]any{"mac": mac, "bss": "phy0-ap2", "network": "sweet", "ssid": "Home Wi-Fi", "band": "5g",
+			"started": now.Add(-100 * time.Minute).UnixMilli(), "took_ms": 20, "outcome": "connected", "stage": "key", "reason": "", "events": []any{},
+			"how": map[string]any{"re": true, "alg": "ft", "on_ms": 10}}
+		if code, _, b := f.apDo("POST", "/v1/ap/connections", living[1], map[string]any{"connections": []any{rec}}, nil); code != 200 || b["recorded"] != 1.0 {
+			t.Fatalf("an attempt: %d %v", code, b)
+		}
+	}
+	said := func(mac string) (string, string) {
+		t.Helper()
+		code, j := f.do("GET", "/v1/clients/"+mac, "griff", nil)
+		if code != 200 {
+			t.Fatalf("%d %v", code, j)
+		}
+		out := ""
+		for _, i := range j["issues"].([]any) {
+			m := i.(map[string]any)
+			out += fmt.Sprintf("%s %s now=%v: %s\n", m["kind"], m["bar"], m["now"], m["message"])
+		}
+		return j["verdict"].(string), out
+	}
+	if verdict, issues := said(phone); verdict != "trouble" || issues != "resent trouble now=true: 40% of the frames sent to it were sent again, over the last 2 hours\n"+
+		"slow-for-signal trouble now=true: on 5 GHz it ran at 97 Mbit/s, heard at -55 dBm, where under 120 is slow, over the last 2 hours\n" {
+		t.Errorf("named: %s\n%s", verdict, issues)
+	}
+	if verdict, issues := said(other); verdict != "trouble" || issues != "resent trouble now=true: 40% of the frames sent to it were sent again, over the last 2 hours\n" {
+		t.Errorf("not named: %s\n%s", verdict, issues)
+	}
+	// The named one's alert says the same of it.
+	_, view := f.do("GET", "/v1/alerts", "griff", nil)
+	msg := ""
+	for _, a := range view["alerts"].([]any) {
+		if m := a.(map[string]any); m["key"] == "struggling:"+phone {
+			msg, _ = m["message"].(string)
+		}
+	}
+	for _, want := range []string{"40% of the frames sent to it were sent again", "on 5 GHz it ran at 97 Mbit/s, heard at -55 dBm, where under 120 is slow"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("the alert lacks %q: %q", want, msg)
+		}
 	}
 }

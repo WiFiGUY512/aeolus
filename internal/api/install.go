@@ -66,9 +66,15 @@ func (s *Server) installCert(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "no certificate to hand out")
 		return
 	}
+	// The one served now, where the manager has renewed it since it began
+	// (0375).
+	pem := s.install.CertPEM
+	if s.certs != nil {
+		pem = s.certs.Current().PEM
+	}
 	w.Header().Set("Content-Type", "application/x-pem-file")
 	w.Header().Set("Cache-Control", "no-store")
-	_, _ = w.Write(s.install.CertPEM)
+	_, _ = w.Write(pem)
 }
 
 // installManifest answers with what the installer puts on the AP: the

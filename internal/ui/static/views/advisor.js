@@ -55,6 +55,8 @@ export function askButton(begun, cls = 'button small') {
 		onclick: () => { asking = begun; focusAsk = true; location.hash = '#/advisor'; } }, 'Ask the advisor');
 }
 
+// advisorPage is the advisor's page (0205): of the folder picked, where
+// more than one has an advisor.
 export async function advisorPage(ctx) {
 	let a;
 	try {

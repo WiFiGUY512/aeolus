@@ -1,6 +1,6 @@
 # 0102. A folder's Overview
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-10
 - Proposed by: Claude, as the dashboard Wi-Fi managers commonly open on (Griff, "create features common in these systems"); a step toward the dashboards Griff wants later, the client journey among them
 - Refines: 0042, 0047, 0099

@@ -7,19 +7,11 @@
 // and when the APs heard it, and its stays. Where and when is drawn with
 // Plotly (0294).
 
-import { h, link } from '../dom.js';
+import { h, link, svg } from '../dom.js';
 import { get, put } from '../api.js';
 import { configs } from './sections.js';
 import { chart, at, token, spanPicker, HOW } from '../chart.js';
-
-const SVG = 'http://www.w3.org/2000/svg';
-
-function svg(tag, attrs, ...kids) {
-	const el = document.createElementNS(SVG, tag);
-	for (const [k, v] of Object.entries(attrs || {})) if (v != null) el.setAttribute(k, String(v));
-	for (const k of kids.flat()) if (k != null && k !== false) el.append(k instanceof Node ? k : document.createTextNode(String(k)));
-	return el;
-}
+import { dateTime } from '../format.js';
 
 // secs is a span of seconds, short.
 function secs(s) {
@@ -30,7 +22,6 @@ function secs(s) {
 	return `${Math.round(s / 86400)} d`;
 }
 
-const stamp = (t) => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 const since = (t) => (Date.now() - new Date(t).getTime()) / 1000;
 
 // The kinds the manager gives a device, and how each is shown.
@@ -86,6 +77,8 @@ function spark(points, hours) {
 		points.map((p) => svg('rect', { x: x(p.at).toFixed(1), y: (H - (p.count / top) * H).toFixed(1), width: w.toFixed(1), height: ((p.count / top) * H).toFixed(1) })));
 }
 
+// devicesTable is the Bluetooth devices heard, a line each: name, kind,
+// maker, address, signal, and when.
 function devicesTable(list, old, where) {
 	return h('div', { class: 'widetable' }, h('table', { class: 'list' },
 		h('tr', null, ['Name', 'Kind', 'What', 'Maker', 'Address', 'Signal', where && 'Heard by', 'Heard', 'First', 'Last'].filter(Boolean).map((c) => h('th', null, c))),
@@ -102,6 +95,8 @@ function devicesTable(list, old, where) {
 			h('td', { class: 'nowrap sub' }, secs(d.last_ago + old(d)))))));
 }
 
+// rotatingTable is the devices that change their address, a line a group:
+// maker, kind, how many addresses, the strongest heard, and when.
 function rotatingTable(groups, where, series) {
 	return h('div', { class: 'widetable' }, h('table', { class: 'list' },
 		h('tr', null, ['Maker', 'Kind', 'What', 'Addresses', 'Strongest', where && 'Heard by', 'Last day', 'Last'].filter(Boolean).map((c) => h('th', null, c))),
@@ -136,7 +131,7 @@ function earlierTable(ctx, list) {
 				h('td', null, link(`/aps/${encodeURIComponent(d.last_ap)}/bluetooth`, ctx.name('locations', d.last_ap)),
 					best && best.best > -127 && h('div', { class: 'sub' }, `best ${best.best} dBm`)),
 				h('td', { class: 'nowrap' }, `about ${secs(slots * 300)}`),
-				h('td', { class: 'nowrap sub' }, stamp(d.first_at)));
+				h('td', { class: 'nowrap sub' }, dateTime(d.first_at)));
 		})));
 }
 
@@ -147,6 +142,8 @@ function source(b) {
 	return b.source === 'proxy' ? 'live' : b.source === 'both' ? `live · ${surveyed}` : surveyed;
 }
 
+// counts is the chips above the lists: devices, trackers, rotating
+// addresses, and those heard earlier today.
 function counts(devices, trackers, rotating, earlier) {
 	const n = rotating.reduce((s, g) => s + g.count, 0);
 	return h('div', { class: 'chiprow' },
@@ -296,7 +293,7 @@ function timeline(ctx, seen, hours, mac) {
 		traces: [{
 			type: 'bar', orientation: 'h', name: 'heard',
 			y: seen.map((s) => name(s.ap)), base: seen.map((s) => at(s.at)), x: seen.map(() => 300e3),
-			customdata: seen.map((s) => [stamp(s.at), strength(s) != null ? `${s.rssi} dBm` : 'heard']),
+			customdata: seen.map((s) => [dateTime(s.at), strength(s) != null ? `${s.rssi} dBm` : 'heard']),
 			hovertemplate: '%{y}, %{customdata[0]}: %{customdata[1]}<extra></extra>',
 			marker: {
 				color: seen.map((s) => strength(s) ?? -100), cmin: -100, cmax: -40,
@@ -365,7 +362,7 @@ export async function bluetoothDevicePage(ctx, mac) {
 			h('div', { class: 'chiprow flush' },
 				d.kind && kindChip(d.kind), d.what && h('span', { class: 'chip idle' }, d.what), d.maker && h('span', { class: 'chip idle' }, d.maker),
 				h('span', { class: 'chip idle mono' }, d.mac), d.type && h('span', { class: 'chip idle' }, d.type)),
-			h('div', { class: 'sub' }, `first heard ${stamp(d.first_at)} · last heard ${secs(since(d.last_at))} ago by `,
+			h('div', { class: 'sub' }, `first heard ${dateTime(d.first_at)} · last heard ${secs(since(d.last_at))} ago by `,
 				link(`/aps/${encodeURIComponent(d.last_ap)}/bluetooth`, ctx.name('locations', d.last_ap))));
 		box.replaceChildren(
 			h('section', { class: 'panel' },
@@ -378,8 +375,8 @@ export async function bluetoothDevicePage(ctx, mac) {
 					h('tr', null, ['AP', 'From', 'To', 'For', 'Best'].map((c) => h('th', null, c))),
 					st.slice(0, 300).map((s) => h('tr', null,
 						h('td', null, link(`/aps/${encodeURIComponent(s.ap)}/bluetooth`, ctx.name('locations', s.ap))),
-						h('td', { class: 'nowrap' }, stamp(s.first)),
-						h('td', { class: 'nowrap' }, stamp(s.last + 300e3)),
+						h('td', { class: 'nowrap' }, dateTime(s.first)),
+						h('td', { class: 'nowrap' }, dateTime(s.last + 300e3)),
 						h('td', { class: 'nowrap' }, secs((s.last + 300e3 - s.first) / 1000)),
 						h('td', { class: 'nowrap' }, s.best > -127 ? `${s.best} dBm` : '—'))))) : h('p', { class: 'sub pad' }, 'None in this time.')));
 	};

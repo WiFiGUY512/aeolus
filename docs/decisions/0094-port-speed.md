@@ -1,6 +1,6 @@
 # 0094. A port's speed
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-09
 - Proposed by: Griff. A folder's port, as a template, should say its speed: Auto, or 1GbE or 5GbE if set that way. Written up by Claude
 - Refines: 0053, 0092, 0093

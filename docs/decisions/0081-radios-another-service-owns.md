@@ -1,6 +1,6 @@
 # 0081. Radios another service owns
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-07
 - Proposed by: Claude, for the Arista C-360, under Griff's rule (2026-10-07): an AP with a third radio that serves no clients does all its scanning on that radio, and its serving radios never scan; an AP without one may scan from its serving radios
 - Refines: 0040

@@ -1,6 +1,6 @@
 # 0166. Clients first on the Overview
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-15
 - Proposed by: Griff: "I feel like the main overview on both the folder and the AP should be a client connection overview, with a graph for 2.4 5 and 6ghz, Number on and number of problems, that seems more important than the total data usage". Written up by Claude
 - Refines: 0102, 0108, 0140

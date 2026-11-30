@@ -7,6 +7,7 @@
 'use strict';
 
 import * as wt from 'aeolus.wiretest';
+import { mac_text } from 'aeolus.frames';
 import * as ct from 'aeolus.clienttest';
 
 function hexed(s) {
@@ -49,13 +50,13 @@ for (let bad in [{ ssid: 'x', band: 'wire' }, { ssid: 'x', network: 'lab', band:
 // DHCP, as the test sends it: a discover, the request that takes an offer
 // up, and the release, which goes to its server by the way the test knows.
 let d = wt.dhcp(SRC, 'discover', 0x1234abcd);
-printf('discover %d bytes, to %s from %s, flags %s, options %s\n', length(d), wt.mac_text(d, 0), wt.mac_text(d, 6), hexed(substr(d, 52, 2)), hexed(substr(d, 282, 30)));
+printf('discover %d bytes, to %s from %s, flags %s, options %s\n', length(d), mac_text(d, 0), mac_text(d, 6), hexed(substr(d, 52, 2)), hexed(substr(d, 282, 30)));
 printf('tagged for VLAN 20: %s; untagged there: %s; no VLAN: %s\n', hexed(substr(wt.with_tag(d, 20, true), 12, 6)), hexed(substr(wt.with_tag(d, 20, false), 12, 2)),
 	hexed(substr(wt.with_tag(d, null, true), 12, 2)));
 let r = wt.dhcp(SRC, 'request', 0x1234abcd, { requested: '192.168.20.77', server: '192.168.20.1' });
 printf('request options %s\n', hexed(substr(r, 282, 42)));
 let rel = wt.dhcp(SRC, 'release', 7, { ciaddr: '192.168.20.77', server: '192.168.20.1', to: '192.168.20.1', dst: 'd4:01:c3:00:00:01' });
-printf('release to %s, IP %s to %s, flags %s, options %s\n', wt.mac_text(rel, 0), join('.', map([26, 27, 28, 29], i => ord(rel, i))),
+printf('release to %s, IP %s to %s, flags %s, options %s\n', mac_text(rel, 0), join('.', map([26, 27, 28, 29], i => ord(rel, i))),
 	join('.', map([30, 31, 32, 33], i => ord(rel, i))), hexed(substr(rel, 52, 2)), hexed(substr(rel, 282, 16)));
 
 // A discover sent again says how long it has been asking; and every
@@ -103,7 +104,7 @@ printf('arp reply %J\n', wt.arp_of(reply));
 let who = mac('ff:ff:ff:ff:ff:ff') + mac('d4:01:c3:00:00:01') + u16(0x0806) + u16(1) + u16(0x0800) + chr(6) + chr(4) + u16(1) +
 	mac('d4:01:c3:00:00:01') + ip4('192.168.20.1') + mac('00:00:00:00:00:00') + ip4('192.168.20.77');
 let mine = wt.arp_answer(who, SRC, '192.168.20.77');
-printf('asked for its address, it answers %J to %s\n', wt.arp_of(mine), wt.mac_text(mine, 0));
+printf('asked for its address, it answers %J to %s\n', wt.arp_of(mine), mac_text(mine, 0));
 printf('asked for another %J, its own request %J, no ARP %J\n', wt.arp_answer(who, SRC, '192.168.20.78'), wt.arp_answer(ask, SRC, '192.168.20.1'), wt.arp_answer(d, SRC, '192.168.20.77'));
 
 // Before it uses an address it asks whether another has it, from no
@@ -124,7 +125,7 @@ printf('a gateway that answers for every address: for the test\'s %J, for its ow
 
 // A DNS lookup as a frame, and its answer read back.
 let q = wt.udp(SRC, 'd4:01:c3:00:00:01', '192.168.20.77', '9.9.9.9', 40001, 53, ct.dns_query(0x4165, 'openwrt.org'));
-printf('query %d bytes to %s: IP %s, its checksum adds up %J\n', length(q), wt.mac_text(q, 0), hexed(substr(q, 14, 20)), adds_up(q));
+printf('query %d bytes to %s: IP %s, its checksum adds up %J\n', length(q), mac_text(q, 0), hexed(substr(q, 14, 20)), adds_up(q));
 let back = wt.udp('d4:01:c3:00:00:01', SRC, '9.9.9.9', '192.168.20.77', 53, 40001, unhex('41658180000100010000000000000100010000010001000000e10004404482a4'));
 let got = wt.udp_of(back, '192.168.20.77', 40001);
 printf('answer from %s port %d: %J\n', got.from, got.sport, ct.dns_answer(got.data, 0x4165));

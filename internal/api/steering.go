@@ -4,7 +4,6 @@ import (
 	"math"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -224,13 +223,9 @@ type steeringElsewhere struct {
 // names it, over ?hours= (24 unless set, at most 720): GET /v1/steering.
 func (s *Server) steering(w http.ResponseWriter, r *http.Request, c call) error {
 	q := r.URL.Query()
-	hours := 24
-	if v := q.Get("hours"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 || n > 720 {
-			return badRequest("hours: from 1 to 720")
-		}
-		hours = n
+	hours, err := hoursOf(r, 24, 720)
+	if err != nil {
+		return err
 	}
 	var tests []string
 	for mac := range testClients(c.state) {
@@ -264,12 +259,7 @@ func (s *Server) steering(w http.ResponseWriter, r *http.Request, c call) error 
 		return err
 	}
 	t := c.state.Org.Locations
-	name := func(ap hierarchy.NodeID) string {
-		if n, ok := t.Node(ap); ok {
-			return n.Name
-		}
-		return string(ap)
-	}
+	name := namer(t)
 	viewable := map[hierarchy.NodeID]bool{}
 	for _, ap := range mayView(c, "") {
 		viewable[ap] = true

@@ -26,6 +26,8 @@ var (
 	appearances map[int]string
 )
 
+// load reads the table the package carries, once: a line each for a
+// company, a service's UUID and an appearance, with its number in hex.
 func load() {
 	companies, uuids, appearances = map[int]string{}, map[string]string{}, map[int]string{}
 	z, err := gzip.NewReader(bytes.NewReader(table))

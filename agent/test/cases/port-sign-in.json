@@ -1,0 +1,77 @@
+{
+	"about": "Sign-in on an AP's ports (0383): lan2, an access port on VLAN 30, lan3, on the uplink's untagged network, and lan5, a spare port brought in, each ask whoever plugs in to sign in by 802.1X. Each port's device has netifd's auth, on a section of Aeolus's own, which withholds its VLANs until a device has signed in; the daemon's section lists the three and the RADIUS server they sign in against. lan1, which has none, is as it was.",
+	"current": "shed-current.json",
+	"facts": {
+		"prober": true,
+		"veth": true,
+		"ap": "ap-a0046082275e",
+		"uplink": "wan",
+		"management": "lan",
+		"vxlan": true,
+		"nft_bridge": true,
+		"radios": {
+			"radio0": {
+				"htmodes": [
+					"HT20",
+					"HT40",
+					"VHT20",
+					"VHT40",
+					"VHT80",
+					"VHT80+80",
+					"VHT160"
+				]
+			},
+			"radio1": {
+				"htmodes": [
+					"HT20",
+					"HT40"
+				]
+			}
+		},
+		"spare": [
+			"lan5"
+		],
+		"port_auth": true
+	},
+	"intent": {
+		"system": {
+			"country": "US",
+			"poll": 60
+		},
+		"network": {
+			"lab": {
+				"ssid": "Aeolus Lab",
+				"security": "wpa2-psk",
+				"passphrase": "fixture-passphrase-1",
+				"transport": {
+					"primary": {
+						"type": "vlan",
+						"vlan": 20
+					}
+				}
+			}
+		},
+		"ports": {
+			"lan2": {
+				"mode": "access",
+				"untagged": 30,
+				"sign_in": "802.1x"
+			},
+			"lan3": {
+				"mode": "native",
+				"sign_in": "802.1x"
+			},
+			"lan5": {
+				"mode": "native",
+				"sign_in": "802.1x"
+			}
+		},
+		"wired": {
+			"radius": {
+				"auth_server": "192.0.2.10",
+				"auth_secret": "fixture-radius-secret",
+				"nas_id": "shed"
+			}
+		}
+	}
+}

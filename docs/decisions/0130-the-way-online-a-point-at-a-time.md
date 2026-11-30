@@ -1,6 +1,6 @@
 # 0130. The way online, a point at a time
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-11
 - Proposed by: Griff. Tests should have maps of their steps, like the dataplane map of a VXLAN tunnel, each point with how long it took to achieve; later the times are trended; and every client that gets on is a test too, to monitor and plot. Written up by Claude
 - Refines: 0118, 0121, 0123, 0127, 0128

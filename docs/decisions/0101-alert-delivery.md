@@ -1,6 +1,6 @@
 # 0101. Sending alerts
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-10
 - Proposed by: Claude, the step 0099 left next (Griff, "create features common in these systems")
 - Refines: 0027, 0085, 0099

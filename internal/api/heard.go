@@ -41,6 +41,9 @@ type relayedClient struct {
 	OpenWiFi bool   `json:"openwifi,omitempty"`
 }
 
+// describeRelayed is a client heard through a DHCP relay with what the
+// manager makes of it: its maker, whether its MAC is a private one, and
+// what kind of device it seems to be.
 func describeRelayed(c conditions.RelayClient) relayedClient {
 	out := relayedClient{RelayClient: c, OpenWiFi: dhcpwatch.OpenWiFi(c.Params)}
 	out.Maker, out.Private = oui.Lookup(c.MAC)
@@ -49,11 +52,14 @@ func describeRelayed(c conditions.RelayClient) relayedClient {
 	return out
 }
 
+// orgViewer says whether the caller may view the whole Org.
 func orgViewer(c call) bool {
 	t := c.state.Org.Locations
 	return may(c, change.Locations, t, t.Root(), access.View)
 }
 
+// view is what the DHCP watch has heard: nothing, where the manager runs
+// without one.
 func (s *Server) view() dhcpwatch.View {
 	if s.watch == nil {
 		return dhcpwatch.View{Subnets: []dhcpwatch.SubnetView{}, Knocks: []conditions.Knock{}}

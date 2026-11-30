@@ -13,7 +13,7 @@
 
 import { h } from '../dom.js';
 import { get, post, del, lines } from '../api.js';
-import { bandName } from '../format.js';
+import { bandName, clockTime } from '../format.js';
 import { floatWindow, floating } from '../float.js';
 import { lookupsWindow } from './lookups.js';
 import { pathWindow } from './pathtrace.js';
@@ -33,7 +33,6 @@ const clock = (t) => {
 	const d = new Date(t);
 	return `${d.toLocaleTimeString([], { hour12: false })}.${String(d.getMilliseconds()).padStart(3, '0')}`;
 };
-const hhmm = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 // How long after the step before: in ms while that says it, then seconds.
 const gap = (ms) => ms < 0 ? '' : ms < 1000 ? `+${Math.round(ms)} ms` : ms < 60000 ? `+${(ms / 1000).toFixed(ms < 10000 ? 2 : 1)} s` : `+${Math.round(ms / 60000)} min`;
 // A join is timed from its authentication, as a stopwatch (Griff, 2026-10-15:
@@ -59,7 +58,7 @@ export function traceWindow(mac, name, at) {
 // tracePanel traces a client in box: name is what it is called, where it
 // gave a name; at, the AP it was on where the trace was opened ({ap,
 // ap_name}), which Reconnect asks until the trace itself says where it is.
-export function tracePanel(box, mac, name, at) {
+function tracePanel(box, mac, name, at) {
 	let next = 0, top = 0, events = [], state = null, said = null, signals = true, busy = false, drawing = false, held = true, begun = false;
 	// What was last asked of an AP from here, and when: said for a while.
 	let asked = null;
@@ -118,7 +117,7 @@ export function tracePanel(box, mac, name, at) {
 					reconnect,
 					h('button', { type: 'button', class: 'button small', title: 'The names this client looks up, and the domains it asks for most', onclick: () => lookupsWindow(mac, name) }, 'Lookups'),
 					h('button', { type: 'button', class: 'button small', title: 'Its way out: its AP, the switches, its gateway, and on to the internet', onclick: () => pathWindow(mac, name) }, 'Path'),
-					on && h('span', { class: 'note' }, `until ${hhmm(state.until)}${state.by ? `, asked by ${state.by}` : ''}`),
+					on && h('span', { class: 'note' }, `until ${clockTime(state.until)}${state.by ? `, asked by ${state.by}` : ''}`),
 					on ? act('15 minutes more', () => ask(() => post(`${path}?minutes=15`, {}))) : act('Trace for 15 minutes', () => ask(() => post(`${path}?minutes=15`, {}))),
 					on && act('Stop', () => ask(() => del(path))),
 					h('button', { type: 'button', class: 'button small', onclick: () => { stop.abort(); box.replaceChildren(); } }, 'Close'))),

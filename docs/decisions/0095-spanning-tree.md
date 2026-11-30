@@ -1,6 +1,6 @@
 # 0095. Spanning tree on the AP's bridge
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-10-09
 - Proposed by: Griff. APs should act like switches, with a media converter attached; spanning tree could run all the time, the bond or not, with an off/on for the rare case. Written up by Claude
 - Refines: 0053, 0092, 0093

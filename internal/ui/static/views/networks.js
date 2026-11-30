@@ -15,16 +15,19 @@
 // location take it, in the same change (0320).
 
 import { h, link } from '../dom.js';
+import { spanPicker } from '../chart.js';
 import { get, schema } from '../api.js';
-import { bandName, security, group, value, ago, when, secondsAgo, probeOnly, PROBE_ONLY, dhcpWarnings } from '../format.js';
+import { bandName, security, group, value, ago, when, lasts, secondsAgo, probeOnly, PROBE_ONLY, dhcpWarnings } from '../format.js';
 import { editing } from './fields.js';
 import { configs } from './sections.js';
 import { fieldsForm, changedValues, put } from './edit.js';
 import { ask, confirm } from './confirm.js';
 import { pageSave, UNSET, draftPart } from './pagesave.js';
 import { keysBlock } from './keys.js';
+import { portalBlock } from './portal.js';
 import { vxlanPath, vlanPath, probed } from './path.js';
 import { othersPanel } from './others.js';
+import { iotNetworks } from './otherradios.js';
 import { clientLink } from './journey.js';
 import { called } from '../names.js';
 import { servicesPanel } from './servicefolders.js';
@@ -34,27 +37,51 @@ const BANDS = ['2g', '5g', '6g'];
 
 // The order a network's fields are offered in. Any other field the schema
 // has for a network follows under More settings, so a new one can be set
-// before it gets a place here.
+// before it gets a place here. What every network needs is open; the rest
+// is hidden until needed (Griff, 2026-11-29: "this is too much top level",
+// 0422): AAA and the captive portal each switched on, their fields shown
+// only then; the others folded under their titles, open where something
+// in them is set.
 const MORE = 'More settings';
 const SECTIONS = [
 	[null, ['ssid', 'security', 'passphrase', 'pmf', 'bands', 'enabled', 'test', 'hidden', 'isolation', 'multicast_to_unicast']],
-	// How many failures running of a client test make an alert (0182).
-	['Client tests', ['alert_after']],
-	// The DHCP servers it has: another is a rogue (0160).
-	['DHCP', ['dhcp_servers']],
-	['RADIUS', ['radius.mac_auth', 'radius.passphrases', 'radius.auth_server', 'radius.auth_port', 'radius.auth_secret', 'radius.acct_server', 'radius.acct_port', 'radius.acct_secret', 'radius.nas_id',
-		'radius.vlans', 'radius.vlan_required', 'radius.das.client', 'radius.das.secret', 'radius.das.port',
-		// The user a client test signs in as (0124).
-		'radius.test.user', 'radius.test.password', 'radius.test.method']],
-	['Roaming and steering', ['roaming.ft', 'roaming.rrm', 'roaming.btm', 'steering.suggest', 'steering.community', 'steering.keep_6g', 'steering.hold_back', 'steering.sticky', 'steering.sticky_signal', 'steering.sticky_margin', 'steering.sticky_floor', 'steering.sticky_hold_down']],
-	['Per-user keys', ['keys.vlans']],
 	['Traffic', [
 		'transport.primary.type', 'transport.primary.vlan', 'transport.primary.concentrator', 'transport.primary.vni', 'transport.primary.probe',
 		'transport.fallback.type', 'transport.fallback.vlan', 'transport.fallback.concentrator', 'transport.fallback.vni', 'transport.fallback.probe',
 		'transport.switching', 'transport.ha', 'transport.failback', 'transport.holddown', 'transport.down_when_lost',
 	]],
+	// Who may join and what each is given: a RADIUS server, for WPA
+	// Enterprise or MAC authentication, and the VLANs per-user keys put
+	// clients in (0070, 0098, 0112).
+	['AAA', ['radius.mac_auth', 'radius.passphrases', 'radius.auth_server', 'radius.auth_port', 'radius.auth_secret', 'radius.acct_server', 'radius.acct_port', 'radius.acct_secret', 'radius.nas_id',
+		// A second server, for when the first does not answer (0376).
+		'radius.backup.auth_server', 'radius.backup.auth_port', 'radius.backup.auth_secret', 'radius.backup.acct_server', 'radius.backup.acct_port', 'radius.backup.acct_secret', 'radius.retry_primary',
+		'radius.vlans', 'radius.vlan_required', 'radius.das.client', 'radius.das.secret', 'radius.das.port',
+		// The user a client test signs in as (0124).
+		'radius.test.user', 'radius.test.password', 'radius.test.method',
+		'keys.vlans'],
+	'Who may join, and what each is given: a RADIUS server, for WPA Enterprise, or asked of each device by its MAC on any other network; and the VLANs a WPA2 network’s per-user keys put clients in.', 'switch'],
+	// A portal its guests agree at, served by each AP (0371), or type a
+	// voucher's code at (0372): for any network, whatever its security.
+	['Captive portal', ['portal', 'portal_title', 'portal_text', 'portal_session', 'portal_garden'],
+		'A page each AP serves, which guests agree at or type a voucher’s code at before they are let on. For any network whose clients are all on its own segment: not one whose keys or RADIUS server put some in VLANs of their own. Switching it on or off restarts the network’s Wi-Fi on each AP, once.', 'switch'],
+	// What its clients may reach, held by each AP's firewall (0370).
+	['What its clients reach', ['reach', 'reach_also'], null, 'fold'],
+	// How fast its clients go, and what class their traffic rides (0373).
+	['How fast its clients go', ['rate_limit.down_kbps', 'rate_limit.up_kbps', 'rate_limit.total_down_kbps', 'rate_limit.total_up_kbps', 'traffic_class'], null, 'fold'],
+	['Roaming and steering', ['roaming.ft', 'roaming.rrm', 'roaming.btm', 'steering.suggest', 'steering.community', 'steering.keep_6g', 'steering.keep_6g_from', 'steering.keep_6g_under', 'steering.hold_back', 'steering.sticky', 'steering.sticky_signal', 'steering.sticky_margin', 'steering.sticky_floor', 'steering.sticky_hold_down',
+		// A full radio shares its clients (0381).
+		'steering.balance', 'steering.balance_clients', 'steering.balance_by'], null, 'fold'],
+	// How many failures running of a client test make an alert (0182).
+	['Client tests', ['alert_after'], null, 'fold'],
+	// The DHCP servers it has: another is a rogue (0160).
+	['DHCP', ['dhcp_servers'], null, 'fold'],
 ];
 
+// What a captive portal's kinds are called in its list (0371, 0372).
+const PORTAL_KINDS = { click: 'Click-through: guests agree on a page', voucher: 'Voucher: guests type a code' };
+
+// networksTab is the Networks tab of a Locations folder or AP (0047).
 export async function networksTab(ctx, id, page) {
 	const org = id === ctx.trees.locations.root;
 	const [d, at, reports, relayed, steered] = await Promise.all([schema(), networksAt(page), configs(page.hardware?.aps || []),
@@ -82,6 +109,8 @@ export async function networksTab(ctx, id, page) {
 		where && h('div', { class: 'below' },
 			h('button', { type: 'button', class: at.nets.length ? 'button' : 'button primary', onclick: () => addForm(ctx, d, where, at.nets, addBox, lib) }, 'Add a network')),
 		addBox,
+		// The networks the radios beside the Wi-Fi's are part of (0386).
+		...iotNetworks(reports, page.node?.kind === 'ap'),
 		// What the APs here have of their own, that is not Aeolus's (0137).
 		othersPanel(page, reports, { folders: writable.map((f) => ({ id: f.id, name: ctx.name('services', f.id) })), taken: new Set(at.nets.map((n) => n.id)), bands: bandsHere }),
 		steeringPanel(id, reports, at.nets, steered),
@@ -158,6 +187,7 @@ function networkCard(ctx, d, n, bandsHere, lib, reports, isAP, save) {
 				n.fields.ssid?.origin === 'self' && h('button', { type: 'button', class: 'button small danger', onclick: () => { close(); deleteNetwork(ctx, n, box); } }, 'Delete'))),
 		body,
 		n.fields.security?.value === 'wpa2-psk' && keysBlock(ctx, n),
+		(n.fields.portal?.value === 'click' || n.fields.portal?.value === 'voucher') && portalBlock(ctx, n),
 		box);
 }
 
@@ -168,17 +198,50 @@ function networkCard(ctx, d, n, bandsHere, lib, reports, isAP, save) {
 async function deleteNetwork(ctx, n, box) {
 	const folderName = ctx.name('services', n.from);
 	const own = Object.keys(n.fields).filter((k) => n.fields[k].origin === 'self').map((k) => `network.${n.id}.${k}`).sort();
-	const op = { kind: 'unset', tree: 'services', node: n.from, paths: own };
+	box.replaceChildren(h('div', { class: 'sub', 'data-editing': true }, 'Checking…'));
+	const below = await settingsBelow(ctx, n);
+	const ops = [{ kind: 'unset', tree: 'services', node: n.from, paths: own }, ...below.map((b) => ({ kind: 'unset', tree: 'services', node: b.node, paths: b.paths }))];
+	const op = ops.length === 1 ? ops[0] : { kind: 'batch', ops };
 	const p = await ask(box, op);
 	if (!p) return;
 	confirm(ctx, box, op, p, [
 		h('div', null, h('strong', null, `Delete ${ssidOf(n)}`)),
 		h('div', { class: 'sub' }, `It is removed from Services › ${folderName}, so every location that uses that folder stops offering it, and each AP listed removes its interfaces for it.`),
+		below.length > 0 && h('div', { class: 'sub' }, `What ${below.map((b) => `Services › ${ctx.name('services', b.node)}`).join(', ')} set${below.length === 1 ? 's' : ''} for it goes with it.`),
 	], [
 		h('div', { class: 'sub warn' }, 'Its clients on each AP listed are disconnected, and the other networks on those APs drop for a few seconds while the Wi-Fi restarts.'),
 	]);
 }
 
+// settingsBelow is what the service folders below a network's own set for
+// it, each folder's paths: a folder that turns it off at its locations,
+// say. A network is deleted with them, in one change: left behind, each
+// would be a network with no name and no way to travel, and its APs'
+// configs held (Griff, 2026-11-29: Home Wi-Fi Guest's Delete, refused for
+// the Gate's off). A folder below that broke hierarchy keeps its own copy
+// of the network, a branch of its own, with what is below it.
+async function settingsBelow(ctx, n) {
+	const list = ctx.trees.services.list;
+	const under = [];
+	const walk = (id) => {
+		for (const c of list.filter((x) => x.parent === id && !x.broken)) {
+			under.push(c.id);
+			walk(c.id);
+		}
+	};
+	walk(n.from);
+	const pages = await Promise.allSettled(under.map((id) => get(`/v1/trees/services/nodes/${encodeURIComponent(id)}`)));
+	const prefix = `network.${n.id}.`;
+	return under.map((id, i) => ({
+		node: id,
+		paths: pages[i].status !== 'fulfilled' ? [] : Object.entries(pages[i].value.fields || {})
+			.filter(([path, r]) => path.startsWith(prefix) && r.from === id && (r.origin === 'self' || r.origin === 'locked'))
+			.map(([path]) => path).sort(),
+	})).filter((b) => b.paths.length > 0);
+}
+
+// view is one network as it is read: its settings a row each, and its
+// transports drawn.
 function view(ctx, n, bandsHere, live, lib, reports = [], isAP = false) {
 	const f = (k) => n.fields?.[k]?.value;
 	const asks = f('bands') || BANDS;
@@ -200,7 +263,13 @@ function view(ctx, n, bandsHere, live, lib, reports = [], isAP = false) {
 		? `switches automatically${f('transport.failback') === 'equal' ? '' : `, back after ${f('transport.holddown') ?? 300} s`}${f('transport.ha') ? ', HA' : ''}`
 		: 'report only';
 	const roaming = [f('roaming.ft') && '11r', f('roaming.rrm') && '11k', f('roaming.btm') && '11v'].filter(Boolean);
-	const limits = [f('rate_limit.down_kbps') && `down ${f('rate_limit.down_kbps')} kbps`, f('rate_limit.up_kbps') && `up ${f('rate_limit.up_kbps')} kbps`].filter(Boolean);
+	// Set before they were hidden (0360): shown, and said to do nothing.
+	// What each client is held to, and all of them on an AP together (0373).
+	const kbps = (n) => (n >= 1000 ? `${n / 1000} Mbit/s` : `${n} kbit/s`);
+	const limits = [
+		f('rate_limit.down_kbps') && `each client ${kbps(f('rate_limit.down_kbps'))} down`, f('rate_limit.up_kbps') && `${f('rate_limit.down_kbps') ? '' : 'each client '}${kbps(f('rate_limit.up_kbps'))} up`,
+		f('rate_limit.total_down_kbps') && `all on an AP ${kbps(f('rate_limit.total_down_kbps'))} down`, f('rate_limit.total_up_kbps') && `${f('rate_limit.total_down_kbps') ? '' : 'all on an AP '}${kbps(f('rate_limit.total_up_kbps'))} up`,
+	].filter(Boolean);
 	return [
 		h('div', { class: 'row' },
 			h('div', { class: 'label' }, 'On radios'),
@@ -221,9 +290,15 @@ function view(ctx, n, bandsHere, live, lib, reports = [], isAP = false) {
 		multicastRow(ctx, n, live),
 		f('hidden') && row('Hidden', 'yes'),
 		f('isolation') && row('Client isolation', 'on'),
+		// Held to the internet by each AP's firewall (0370).
+		f('reach') === 'internet' && row('Clients reach', `the internet, nothing local${(f('reach_also') || []).length ? `; and ${f('reach_also').join(', ')}` : ''}`),
+		// A portal its guests agree at (0371).
+		f('portal') === 'click' && row('Portal', `guests agree on a page, and are let on for ${lasts((f('portal_session') ?? 1440) * 60)}`),
+		f('portal') === 'voucher' && row('Portal', 'guests type a voucher’s code, and are let on for its time (0372)'),
 		// Off the air on an AP that cannot reach its way on (0201).
 		f('transport.down_when_lost') && row('When lost', 'off the air on an AP that cannot reach it'),
 		limits.length > 0 && row('Rate limit', limits.join(', ')),
+		f('traffic_class') && f('traffic_class') !== 'as-marked' && row('Traffic class', f('traffic_class')),
 	];
 }
 
@@ -407,6 +482,8 @@ const STEERED = {
 	hold: ['Hold back', ['moved'], 'took a higher band'],
 	sticky: ['Sticky clients', ['moved', 'left'], 'moved off'],
 	keep: ['Keep on 6 GHz', ['stayed', 'left'], 'kept on 6 GHz'],
+	// Asked to a less full AP (0381): it went, or took another band here.
+	balance: ['Balance', ['left', 'moved'], 'went to a less full AP'],
 };
 const ASKED = { btm: 'asked to move', held: 'held off', kick: 'put off', none: '—' };
 // Why a sticky client was asked to go (0289).
@@ -416,6 +493,7 @@ const CAME = {
 	hold: { moved: 'joined a higher band', joined: 'joined 2.4 GHz all the same', left: 'did not join here', back: 'came back down' },
 	sticky: { moved: 'moved to a better band here', left: 'left', back: 'came back', recovered: 'was heard well again', stayed: 'stayed' },
 	keep: { stayed: 'kept, and let go on 6 GHz', left: 'kept until it left' },
+	balance: { left: 'went', moved: 'moved to another band here', refused: 'said no', stayed: 'stayed' },
 };
 
 // What came of an asking, by where its client was let on next (0291):
@@ -512,9 +590,7 @@ function steeringPanel(id, reports, nets, first) {
 		// A part there is none of is left out: replaceChildren would write its false.
 		box.replaceChildren(...[
 			h('h2', null,
-				h('span', { class: 'title' }, 'Steering', h('span', { class: 'segmented', role: 'group', 'aria-label': 'Over how long' }, STEERING_HOURS.map(([t, name]) => h('button', {
-					type: 'button', class: hours === t ? 'on' : '', 'aria-pressed': hours === t, onclick: () => pick(t),
-				}, name)))),
+				h('span', { class: 'title' }, 'Steering', spanPicker(hours, pick, STEERING_HOURS)),
 				h('span', { class: 'note' }, 'what was asked of clients, and what came of it')),
 			!v && h('div', { class: 'banner warn' }, 'What steering asked of clients could not be read.'),
 			rows.length > 0 && h('table', { class: 'list' },
@@ -623,7 +699,8 @@ function radiusStatus(reports) {
 			rows.push(h('tr', null,
 				h('td', null, rows.length === 0 || rows[rows.length - 1].dataset.ap !== ap.id ? link(`/aps/${encodeURIComponent(ap.id)}`, ap.name) : null),
 				h('td', null, cfg.document?.network?.[r.network]?.ssid || r.network),
-				h('td', null, r.port === 1812 ? r.server : `${r.server} port ${r.port}`),
+				h('td', null, r.port === 1812 ? r.server : `${r.server} port ${r.port}`,
+					r.second && h('span', { class: 'sub', title: 'The AP turns to it when the first does not answer (0376). Asked every half minute; sign-ins are counted for the first alone.' }, ' · second')),
 				h('td', null,
 					h('span', { class: 'chip ' + cls, title: RADIUS_SAYS[r.verdict] || '' }, word),
 					r.verdict === 'silent' && h('div', { class: 'sub' }, 'down, out of reach, or it does not know this AP or its secret')),
@@ -796,9 +873,9 @@ function form(d, net, fields, folder, lib, names) {
 	const keys = Object.keys(d.fields).filter((k) => k.startsWith('network.*.')).map((k) => k.slice('network.*.'.length));
 	const placed = new Set(SECTIONS.flatMap(([, ks]) => ks));
 	const sections = [...SECTIONS, [MORE, keys.filter((k) => !placed.has(k)).sort()]]
-		.map(([title, ks]) => [title, ks.map((k) => prefix + k)]);
+		.map(([title, ks, intro, how]) => [title, ks.map((k) => prefix + k), intro, how]);
 	const byPath = Object.fromEntries(Object.entries(fields).map(([k, r]) => [prefix + k, r]));
-	const { body, inputs, rows } = fieldsForm(d, sections, byPath, folder, MORE);
+	const { body, inputs, rows, parts } = fieldsForm(d, sections, byPath, folder, MORE);
 	pickers(prefix, rows, inputs, lib);
 	const typeOf = (slot) => rows.get(`${prefix}transport.${slot}.type`)?.it.el.value;
 	// A network may have no fallback: None, beside VLAN and VXLAN (Griff,
@@ -972,11 +1049,83 @@ function form(d, net, fields, folder, lib, names) {
 		each?.addEventListener('change', kinds);
 		kinds();
 	}
+	switched(parts, rows, prefix, security);
 	sync();
 	guard();
 	return { body, inputs, rows, sync, clash, dropped };
 }
 
+// switched wires the network form's AAA and Captive portal (0422): each on
+// where the network uses it, its fields shown only then. Switched on, the
+// portal is a click-through page unless it was a voucher's; off, none, or
+// unset as it was. AAA is on for WPA Enterprise, which signs each client in
+// by a RADIUS server, and cannot be switched off there; elsewhere it is on
+// with MAC authentication or per-user keys' VLANs, and switching it off
+// takes both away, and with them what only they use (leftovers). A field
+// changed by a switch is told as if the person changed it, so the page's
+// save hears of it.
+function switched(parts, rows, prefix, security) {
+	const turn = (part, on) => {
+		part.sw.classList.toggle('on', on);
+		part.sw.setAttribute('aria-checked', String(on));
+		part.box.hidden = !on;
+	};
+	const tell = (el) => el.dispatchEvent(new Event('change', { bubbles: true }));
+	const cp = parts['Captive portal'];
+	const sel = rows.get(`${prefix}portal`)?.it.el;
+	if (cp && sel) {
+		const first = sel.value;
+		const kind = (v) => v === 'click' || v === 'voucher';
+		// The list is the kind of portal alone: none is the switch's.
+		for (const o of sel.options) {
+			if (kind(o.value)) o.textContent = PORTAL_KINDS[o.value];
+			else o.hidden = true;
+		}
+		cp.sw.disabled = sel.disabled;
+		turn(cp, kind(sel.value));
+		cp.sw.addEventListener('click', () => {
+			sel.value = kind(sel.value) ? (kind(first) ? 'none' : first) : (kind(first) ? first : 'click');
+			turn(cp, kind(sel.value));
+			tell(sel);
+		});
+	}
+	const aaa = parts.AAA;
+	if (aaa) {
+		const mac = rows.get(`${prefix}radius.mac_auth`)?.row.querySelector('input[type=checkbox]');
+		const keys = rows.get(`${prefix}keys.vlans`);
+		const enterprise = () => !!security?.value.endsWith('-enterprise');
+		const hasKeys = () => !!keys && keys.it.el.value.trim() !== '';
+		let on = enterprise() || !!mac?.checked || hasKeys();
+		const paint = () => {
+			if (enterprise()) on = true;
+			// Not off where a lock above holds MAC authentication on.
+			aaa.sw.disabled = enterprise() || (!!mac?.disabled && mac.checked);
+			aaa.sw.title = enterprise() ? 'WPA Enterprise signs each client in by a RADIUS server' : '';
+			turn(aaa, on);
+			// Per-user keys are a WPA2 network's (0070): shown there, or where some are set.
+			if (keys) keys.row.hidden = security?.value !== 'wpa2-psk' && !hasKeys();
+		};
+		aaa.sw.addEventListener('click', () => {
+			on = !on;
+			if (!on) {
+				if (mac?.checked && !mac.disabled) {
+					mac.checked = false;
+					tell(mac);
+				}
+				if (hasKeys() && !keys.it.el.disabled) {
+					keys.it.el.value = '';
+					tell(keys.it.el);
+				}
+			}
+			paint();
+		});
+		security?.addEventListener('change', paint);
+		paint();
+	}
+}
+
+// setOp is the change that sets a network's fields in a service folder: one
+// path, or several at once.
 function setOp(folder, values) {
 	const paths = Object.keys(values);
 	return paths.length === 1
@@ -989,6 +1138,7 @@ function setOp(folder, values) {
 // passphrase, and a RADIUS server's secrets (0098).
 const SECRET = /\.(passphrase|radius\.(auth|acct)_secret|radius\.das\.secret|radius\.test\.password)$/;
 
+// shown is a value as a preview says it: of a secret, only that it is new.
 function shown(path, v) {
 	if (!SECRET.test(path)) return value(path, v);
 	return path.endsWith('.passphrase') ? 'a new passphrase' : 'a new secret';

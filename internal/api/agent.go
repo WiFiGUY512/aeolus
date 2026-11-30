@@ -108,6 +108,7 @@ func (s *Server) agentFile(w http.ResponseWriter, r *http.Request, c apCall) err
 	return err
 }
 
+// bundleHas says whether a bundle holds a file of a hash.
 func bundleHas(b bundle.Bundle, sha string) bool {
 	for _, f := range b.Files {
 		if f.SHA256 == sha {
@@ -178,6 +179,7 @@ var (
 	errAgentReport = badRequest("agent: a release, a bundle hash of 64 hex digits, and an update that is updating, failed or rolled-back, with why in at most 200 characters")
 )
 
+// check holds what an AP says of its agent to what the agent writes.
 func (a *agentState) check() error {
 	if a == nil {
 		return nil

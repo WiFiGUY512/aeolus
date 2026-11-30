@@ -1,6 +1,6 @@
 # 0292. Weak is under −80
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-11-03
 - Proposed by: Griff: "move the weak line to -80db" (2026-11-03, about 11:00 CST), after the overnight report asked where it should be. Written up by Claude
 - Refines: 0138, 0289

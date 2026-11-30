@@ -171,31 +171,14 @@ func (s *Store) UpdateAdviceRun(r AdviceRun) error {
 func (s *Store) AdviceRuns(scope string, limit int) ([]AdviceRun, error) {
 	rows, err := s.db.Query(`SELECT id, scope, started, ended, why, question, model, requests, input, output, cache_read, cache_write, searches, cost,
 		outcome, summary, error FROM advice_runs WHERE scope = ? ORDER BY id DESC LIMIT ?`, scope, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []AdviceRun{}
-	for rows.Next() {
+	return collect(rows, err, func(rows *sql.Rows) (AdviceRun, error) {
 		var r AdviceRun
-		var started, ended string
-		if err := rows.Scan(&r.ID, &r.Scope, &started, &ended, &r.Why, &r.Question, &r.Model, &r.Requests, &r.Input, &r.Output, &r.CacheRead, &r.CacheWrite,
+		if err := rows.Scan(&r.ID, &r.Scope, stampOf(&r.Started), stampOrNil(&r.Ended), &r.Why, &r.Question, &r.Model, &r.Requests, &r.Input, &r.Output, &r.CacheRead, &r.CacheWrite,
 			&r.Searches, &r.Cost, &r.Outcome, &r.Summary, &r.Error); err != nil {
-			return nil, err
+			return r, err
 		}
-		if r.Started, err = time.Parse(time.RFC3339Nano, started); err != nil {
-			return nil, err
-		}
-		if ended != "" {
-			t, err := time.Parse(time.RFC3339Nano, ended)
-			if err != nil {
-				return nil, err
-			}
-			r.Ended = &t
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
+		return r, nil
+	})
 }
 
 // EndRunningAdvice ends, as failed, every review left running, as by a
@@ -255,6 +238,7 @@ func (s *Store) RecordFinding(run int64, f Finding) (int64, bool, error) {
 	return id, false, tx.Commit()
 }
 
+// severityRank orders severities: critical over warning over any other.
 func severityRank(s string) int {
 	switch s {
 	case "critical":
@@ -310,35 +294,16 @@ func (s *Store) ResolveFinding(scope, key string, run int64, why string) (int64,
 func (s *Store) Findings(scope string, limit int) ([]Finding, error) {
 	rows, err := s.db.Query(`SELECT id, scope, key, run, first_at, at, times, kind, severity, title, saw, todo, subjects, state, state_by, state_at, state_why
 		FROM advice WHERE scope = ? ORDER BY state = 'open' DESC, at DESC, id DESC LIMIT ?`, scope, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []Finding{}
-	for rows.Next() {
+	return collect(rows, err, func(rows *sql.Rows) (Finding, error) {
 		var f Finding
-		var first, at, subj, stateAt string
-		if err := rows.Scan(&f.ID, &f.Scope, &f.Key, &f.Run, &first, &at, &f.Times, &f.Kind, &f.Severity, &f.Title, &f.Saw, &f.Todo, &subj,
-			&f.State, &f.StateBy, &stateAt, &f.StateWhy); err != nil {
-			return nil, err
-		}
-		if f.FirstAt, err = time.Parse(time.RFC3339Nano, first); err != nil {
-			return nil, err
-		}
-		if f.At, err = time.Parse(time.RFC3339Nano, at); err != nil {
-			return nil, err
-		}
-		if stateAt != "" {
-			t, err := time.Parse(time.RFC3339Nano, stateAt)
-			if err != nil {
-				return nil, err
-			}
-			f.StateAt = &t
+		var subj string
+		if err := rows.Scan(&f.ID, &f.Scope, &f.Key, &f.Run, stampOf(&f.FirstAt), stampOf(&f.At), &f.Times, &f.Kind, &f.Severity, &f.Title, &f.Saw, &f.Todo, &subj,
+			&f.State, &f.StateBy, stampOrNil(&f.StateAt), &f.StateWhy); err != nil {
+			return f, err
 		}
 		if err := json.Unmarshal([]byte(subj), &f.Subjects); err != nil {
-			return nil, err
+			return f, err
 		}
-		out = append(out, f)
-	}
-	return out, rows.Err()
+		return f, nil
+	})
 }

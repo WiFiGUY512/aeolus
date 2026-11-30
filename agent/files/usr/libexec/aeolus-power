@@ -39,6 +39,7 @@ openlog('aeolus', LOG_PID, LOG_DAEMON);
 let bus = connect();
 let want = power.wanted(cursor().get_all('aeolus', 'aeolus_power'));
 
+// read is a file's text, trimmed, or null where it cannot be read.
 function read(path) {
 	let v = fs.readfile(path);
 	return v == null ? null : trim(v);
@@ -57,6 +58,7 @@ function up(ifname) {
 	return bus?.call(`hostapd.${ifname}`, 'get_status')?.status == 'ENABLED';
 }
 
+// phy_of is the phy of an interface, or null.
 function phy_of(ifname) {
 	let p = read(`/sys/class/net/${ifname}/phy80211/name`);
 	return p != null && match(p, /^phy[0-9]+$/) ? p : null;
@@ -78,6 +80,7 @@ function radios(st) {
 	return out;
 }
 
+// was is the powers held before, by their files; one that cannot be read is taken away.
 function was() {
 	let out = {};
 	for (let f in fs.lsdir(HELD) ?? []) {
@@ -90,6 +93,8 @@ function was() {
 	return out;
 }
 
+// run does the steps asked: a radio's power held at a figure, or let go.
+// One that cannot be done is said, and the rest go on.
 function run(steps, by) {
 	for (let s in steps) {
 		let cmd = power.command(s);

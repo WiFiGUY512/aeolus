@@ -66,12 +66,14 @@ import * as socket from 'socket';
 import { cursor } from 'uci';
 import * as capture from 'aeolus.capture';
 import { connect } from 'ubus';
-import { openlog, syslog, LOG_PID, LOG_DAEMON, LOG_INFO, LOG_WARNING } from 'log';
+import { openlog, LOG_PID, LOG_DAEMON } from 'log';
+import { log, note, read, store, now } from 'aeolus.base';   // what every daemon needs, written once
 import * as journey from 'aeolus.journey';
 import * as rrm from 'aeolus.rrm';
 import * as letgo from 'aeolus.letgo';
 import * as sentoff from 'aeolus.sentoff';   // what Aeolus sent a client off for (0255)
 import * as wifinames from 'aeolus.wifinames';   // netifd's Wi-Fi status through a radio being set up again (0301)
+import * as unserved from 'aeolus.unserved';   // the clients heard asking for a network here that are on none (0410)
 
 // OpenWrt's reader of the rings its services keep (ucode-mod-udebug), where
 // it is installed: without it a capture has the wire side alone.
@@ -111,6 +113,7 @@ const RING_SAID = replace(out, /[^\/]*$/, 'rings');   // whether they are read, 
 const RING_EVERY = 0.2;            // seconds between two reads of them, at the least
 const RING_TRACED = 0.05;          // and while a client is traced, whose frames are said as they are read
 const PROBE_EVERY = 1000;          // ms between two of a traced client's probes that are said, a radio
+const UNSERVED = replace(out, /[^\/]*$/, 'unserved.json');   // the clients heard asking for a network here that are on none (0410), for the agent
 // Tracing a client (0144): whom, and where what is seen of them goes.
 const TRACE = replace(out, /[^\/]*$/, 'trace.json');   // the clients to trace (0144): { macs: { mac: until, in seconds } }
 const LIVE = replace(out, /[^\/]*$/, 'live.sock');     // where aeolus-live takes what is seen of them, to send at once (0145)
@@ -123,32 +126,6 @@ const HOLD = capture.AFTER + 1.2;  // seconds an attempt that failed waits for i
 let bus = connect();
 let wifi_names = wifinames.keeper();   // what netifd's Wi-Fi status last said of each radio it is not setting up (0301)
 openlog('aeolus-journey', LOG_PID, LOG_DAEMON);
-
-function log(fmt, ...args) {
-	syslog(LOG_INFO, fmt, ...args);
-}
-
-function note(fmt, ...args) {
-	syslog(LOG_WARNING, fmt, ...args);
-}
-
-function read(path) {
-	let v = fs.readfile(path);
-	return v == null ? null : trim(v);
-}
-
-function store(path, data) {
-	let tmp = path + '.new';
-	if (fs.writefile(tmp, data) == null)
-		return false;
-	return fs.rename(tmp, path);
-}
-
-// now is monotonic time in seconds, to the microsecond.
-function now() {
-	let c = clock(true);
-	return c[0] + c[1] / 1e9;
-}
 
 // wall is the calendar's time in milliseconds.
 function wall() {
@@ -174,6 +151,8 @@ let taken = {};       // one of them, by name -> { pid, last }: the time of the 
 let links = {};       // a Wi-Fi interface, by its index -> { phy, bssid, bss }, or false: whose a frame of hostapd's is
 let ring_state = null; // why nothing is read of hostapd's rings, as last said in the log: '' where they are read
 let probed = {};      // '<mac> <phy>' -> when a traced client's probe was last said, in ms
+let asking = unserved.keeper();   // the clients heard asking for a network here by name, that are on none (0410)
+let own = {};         // each SSID of the AP's own networks, its bytes as they are -> the network's ID (0410)
 let captured = {};    // a client -> when a capture of it was last kept
 let captures = 0;     // captures kept by this run
 let held = [];        // attempts that failed, waiting for their captures: { a, r, at, until }, the first first
@@ -187,6 +166,7 @@ let hearing = {};     // a client traced -> how it was last said to be heard: { 
 let livesock = null;  // the socket to aeolus-live, once it is there
 let poked = false;    // aeolus-live said whom to trace has changed
 
+// ifindex is an interface's index, as sysfs says it.
 function ifindex(name) {
 	return read(`/sys/class/net/${name}/ifindex`);
 }
@@ -529,6 +509,7 @@ function keep_capture(a, at) {
 function look() {
 	let want = {};
 	bsses = {};
+	own = {};
 	for (let r, v in wifi_names.view(bus.call('network.wireless', 'status')) ?? {})
 		for (let i in v.interfaces ?? []) {
 			if (!i.ifname || (i.config?.mode ?? 'ap') != 'ap')
@@ -549,6 +530,9 @@ function look() {
 				sae: match(enc, /sae/) != null, eap: match(enc, /^(wpa|eap|8021x)/) != null,
 			};
 			want[i.ifname] = i.ifname;
+			// The name a client asks for it by, as its bytes are (0410).
+			if (n && type(i.config?.ssid) == 'string' && i.config.ssid != '')
+				own[i.config.ssid] = bsses[i.ifname].network;
 		}
 	for (let name in fs.lsdir('/sys/class/net') ?? []) {
 		let m = match(name, /^(.+)-[kr][0-9]+$/);
@@ -791,6 +775,8 @@ function emit(r) {
 	dirty = true;
 }
 
+// finish ends an attempt that is open and hands its record on. One that
+// went silent once it had associated is asked of hostapd first (0136).
 function finish(key, at) {
 	let a = open[key];
 	// Associated, and nothing said of it since (0136): hostapd is asked
@@ -863,6 +849,8 @@ const RRM_OUT = '/var/run/aeolus/rrm.json';
 let peers = { at: null, ap: null, key: null, to: [] };
 let said_here = {}, here_seq = 0, here_sock = null;
 
+// peers_look reads, every PEERS_EVERY, which APs to tell that a client
+// came on here (0226): none where RRM is off or has no key.
 function peers_look(at) {
 	if (peers.at != null && at - peers.at < PEERS_EVERY)
 		return;
@@ -1007,6 +995,10 @@ function read_rings() {
 			// the AP sent reaches further back than the ring of what it
 			// heard, and its log was not being read.
 			if (bsses[l.bss] && ms >= boot) {
+				// A client asking for one of this AP's networks by name
+				// (0410), kept whatever is traced.
+				if (e.what == 'heard')
+					unserved.take(asking, unserved.probe_of(e), own, l.phy, int(ms + 0.5));
 				let got = journey.air_event(e, bsses[l.bss], air[l.bss] ??= {});
 				if (got?.all)
 					downs[l.bss] = { ...got.all, at: int(ms + 0.5) };
@@ -1138,6 +1130,22 @@ function stop() {
 	exit(0);
 }
 
+// asked writes, for the agent, the clients heard asking that are on none of
+// this AP's networks: those asking for one of them by name (0410), and every
+// one heard (0413). Those on any network here are let go first, asked of
+// hostapd once for all of them. Written at each look, with nothing to say
+// too, so the agent knows it is new.
+function asked(w) {
+	let on = {};
+	if (length(asking.clients))
+		for (let bss in keys(bsses))
+			for (let mac in keys(bus.call('hostapd.' + bss, 'get_clients')?.clients ?? {}))
+				on[mac] = true;
+	unserved.keep(asking, on, w);
+	store(UNSERVED, sprintf('%J\n', { at: int(w / 1000), clients: unserved.said(asking), heard: unserved.heard(asking) }));
+}
+
+// main watches clients come online until it is asked to stop.
 function main() {
 	// Asked to stop, it does so at the top of its loop, with nothing half
 	// done: a record taken from those that wait and not yet given on.
@@ -1182,6 +1190,7 @@ function main() {
 			say_more();
 			listen();
 			narrow(at);
+			asked(wall());
 			next_look = at + LOOK_EVERY;
 		}
 		for (let key in keys(open))

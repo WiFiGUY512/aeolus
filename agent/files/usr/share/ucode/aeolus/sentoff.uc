@@ -31,6 +31,7 @@ const WHY = {
 	'off-air': 'its network was taken off the air',
 };
 
+// read is a file's JSON, or null where it cannot be read as such.
 function read(path) {
 	try {
 		return json(fs.readfile(path) ?? 'null');

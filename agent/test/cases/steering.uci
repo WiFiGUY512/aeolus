@@ -269,6 +269,7 @@ config steer 'aeolus_steer'
 	list home '02:00:00:00:00:0a here aps=ap-a0046082275e,ap-2005b6df64e0 bands=5g,6g hold=30'
 	list home '02:00:00:00:00:0b aps=ap-2005b6df64e0 hold=20'
 	list home '02:00:00:00:00:0c nearest aps=ap-a0046082275e,ap-2005b6df64e0 bands=5g hold=30'
+	list home '02:00:00:00:00:0d alone'
 
 package usteer
 
@@ -357,3 +358,5 @@ config odhcpd 'odhcpd'
 	option leasefile '/tmp/odhcpd.leases'
 	option leasetrigger '/usr/sbin/odhcpd-update'
 	option loglevel '4'
+
+package iot-radio

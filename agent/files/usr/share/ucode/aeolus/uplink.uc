@@ -10,11 +10,13 @@
 
 import * as fs from 'fs';
 
+// read is a file's text, trimmed, or null where it cannot be read.
 function read(path) {
 	let v = fs.readfile(path);
 	return v == null ? null : trim(v);
 }
 
+// list is a value as a list: none for null, itself where it is one, else it alone.
 function list(v) {
 	return v == null ? [] : (type(v) == 'array' ? v : [v]);
 }
@@ -75,4 +77,21 @@ function moved(rendered, before, now) {
 	return rendered != null && type(now) == 'string' && now != '' && now == before && now != rendered;
 }
 
-export { ports, path_out, physical, on_air, moved };
+// count is a counter as the kernel says it in sysfs, as a whole number;
+// null for what is no count: not digits alone, or more than a counter can
+// have come to. A driver that takes a count below nothing says
+// 18446744073709551614: an Arista C-460's uplink said so of its tx_errors
+// (2026-11-15). As a number that is past what the manager takes, which
+// refused the AP's every state report for it, so the AP looked gone.
+function count(v) {
+	if (type(v) != 'string' || !length(v) || length(v) > 18)
+		return null;
+	for (let i = 0; i < length(v); i++) {
+		let c = ord(v, i);
+		if (c < 48 || c > 57)
+			return null;
+	}
+	return +v;
+}
+
+export { ports, path_out, physical, on_air, moved, count };

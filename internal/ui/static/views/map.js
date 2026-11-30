@@ -25,10 +25,9 @@
 // in it need ("dynamically shrink with the AP used area"). It is drawn
 // again as its panel changes width.
 
-import { h } from '../dom.js';
+import { h, svg } from '../dom.js';
 import { bandName, quiet } from '../format.js';
 
-const SVG = 'http://www.w3.org/2000/svg';
 const MIN_W = 320, MIN_H = 200, TALL = 0.72, R = 16;
 
 // The most a layout is spread, so a few APs are not thrown to the corners;
@@ -74,6 +73,7 @@ function kept(name, otherwise) {
 	}
 }
 
+// keep remembers a value in the browser under a name, or forgets it for null.
 function keep(name, v) {
 	try {
 		if (v == null) localStorage.removeItem(name);
@@ -88,13 +88,6 @@ const hellosShown = () => kept(HELLOS, true) !== false;
 // The signal classes, strongest first, with the weakest signal in each.
 const CLASSES = [['strong', -60, '−60 dBm or better'], ['good', -70, 'to −70'], ['fair', -80, 'to −80'], ['weak', -Infinity, 'weaker']];
 const classOf = (s) => (s == null ? 'unknown' : CLASSES.find(([, min]) => s >= min)[0]);
-
-function svg(tag, attrs, ...kids) {
-	const el = document.createElementNS(SVG, tag);
-	for (const [k, v] of Object.entries(attrs || {})) if (v != null) el.setAttribute(k, String(v));
-	for (const k of kids.flat()) if (k != null && k !== false) el.append(k instanceof Node ? k : document.createTextNode(String(k)));
-	return el;
-}
 
 // links reads, from the APs' reports (rows), every pair of neighbours on
 // each band: how strongly each hears the other, and whether hellos go both

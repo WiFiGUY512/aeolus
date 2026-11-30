@@ -8,11 +8,11 @@ import { draftPart } from './pagesave.js';
 
 // The order fields appear in within a panel; others follow by path.
 const RANK = [
-	'ssid', 'security', 'passphrase', 'bands', 'enabled', 'hidden', 'isolation',
+	'ssid', 'security', 'passphrase', 'bands', 'enabled', 'hidden', 'isolation', 'reach', 'reach_also', 'portal', 'portal_title', 'portal_text', 'portal_session', 'portal_garden',
 	'roaming.ft', 'roaming.rrm', 'roaming.btm',
 	'transport.primary.type', 'transport.primary.vlan', 'transport.primary.concentrator', 'transport.primary.vni',
 	'transport.fallback.type', 'transport.fallback.vlan', 'transport.fallback.concentrator', 'transport.fallback.vni',
-	'transport.switching', 'transport.ha', 'transport.failback', 'transport.holddown', 'transport.down_when_lost', 'rate_limit.down_kbps', 'rate_limit.up_kbps',
+	'transport.switching', 'transport.ha', 'transport.failback', 'transport.holddown', 'transport.down_when_lost', 'rate_limit.down_kbps', 'rate_limit.up_kbps', 'rate_limit.total_down_kbps', 'rate_limit.total_up_kbps', 'traffic_class',
 	'channel', 'width', 'dfs', 'power', 'country', 'tz', 'ntp', 'poll', 'syslog', 'speed_server', 'speed_server_remote', 'ssh_keys',
 	'vlan', 'addressing', 'address', 'gateway', 'dns', 'uplink', 'mode', 'untagged', 'tagged', 'bond',
 	'captures', 'ble_proxy',

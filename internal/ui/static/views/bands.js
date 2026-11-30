@@ -13,6 +13,7 @@
 // folder above, or on an AP's page its own where nothing sets it. Set here,
 // or unset on a folder, it says nothing (Griff, 2026-10-09).
 
+import { otherRadios } from './otherradios.js';
 import { h } from '../dom.js';
 import { bandName, ago } from '../format.js';
 import { followButton } from './follow.js';
@@ -44,46 +45,53 @@ function run(band, list) {
 
 const step = (lo, hi, by) => Array.from({ length: (hi - lo) / by + 1 }, (_, i) => lo + i * by);
 
-// The blocks at each width, by their lowest and highest 20 MHz channel, as
-// internal/radio has them. 6 GHz's 320 MHz blocks come in two families
-// that overlap; the map draws the first.
-const BLOCKS = {
-	'5g': {
-		40: [[36, 40], [44, 48], [52, 56], [60, 64], [100, 104], [108, 112], [116, 120], [124, 128], [132, 136], [140, 144], [149, 153], [157, 161]],
-		80: [[36, 48], [52, 64], [100, 112], [116, 128], [132, 144], [149, 161]],
-		160: [[36, 64], [100, 128]],
-	},
-	'6g': {
-		40: step(1, 225, 8).map((lo) => [lo, lo + 4]),
-		80: step(1, 209, 16).map((lo) => [lo, lo + 12]),
-		160: step(1, 193, 32).map((lo) => [lo, lo + 28]),
-		320: [[1, 61], [65, 125], [129, 189]],
-	},
-};
+// MAPS are each band's channels as the manager lays them out (0416): its
+// rows, its blocks at each width by lowest, highest and primary channel,
+// and the channels marked: 6 GHz's preferred scanning ones, 5 GHz's shared
+// with radar and its upper ones. They come with the page (hardware.bands'
+// map), from the tables the renderer and the APs' agent use, so the map
+// keeps no channel rules of its own and draws what the APs run.
+const MAPS = {};
+const marks = { psc: new Set(), radar: new Set(), upper: new Set() };
+
+// learn takes the bands' maps a page brings.
+function learn(bands) {
+	for (const b of bands) if (b.map?.rows) MAPS[b.band] = b.map;
+	marks.psc = new Set(MAPS['6g']?.psc || []);
+	marks.radar = new Set(MAPS['5g']?.radar || []);
+	marks.upper = new Set(MAPS['5g']?.upper || []);
+}
 
 // psc says whether a 6 GHz channel is a preferred scanning channel, one
-// clients look for 6 GHz networks on by themselves: 5, 21, 37 … 229.
-const psc = (c) => c >= 5 && c <= 229 && (c - 5) % 16 === 0;
-const radar = (band, c) => band === '5g' && c >= 52 && c <= 144;
+// clients look for 6 GHz networks on by themselves (0087).
+const psc = (c) => marks.psc.has(c);
+const radar = (band, c) => band === '5g' && marks.radar.has(c);
+// upper says a 5 GHz channel is one of the upper ones, 165–177, which
+// channel compatibility keeps radios off (0232).
+const upper = (band, c) => band === '5g' && marks.upper.has(c);
 
-// ranges are a band's 20 MHz channels, in rows that wrap: 2.4 GHz's 1–11,
-// or 1–13 outside North America; 5 GHz's three stretches; 6 GHz's 1–233 in
-// four of 320 MHz, each holding its 40, 80 and 160 MHz blocks whole.
+// ranges are a band's 20 MHz channels, in rows that wrap, as the manager
+// lays them out: 2.4 GHz's 1–11, or 1–13 outside North America; 5 GHz's
+// three stretches; 6 GHz's 1–233 in four, one to a 320 MHz block.
 function ranges(band, country) {
-	if (band === '2g') return [step(1, country === 'US' || country === 'CA' ? 11 : 13, 1)];
-	if (band === '6g') return [step(1, 61, 4), step(65, 125, 4), step(129, 189, 4), step(193, 233, 4)];
-	return [step(36, 64, 4), step(100, 144, 4), step(149, 165, 4)];
+	const rows = MAPS[band]?.rows || [];
+	if (band === '2g') return rows.map((r) => r.filter((c) => c <= (country === 'US' || country === 'CA' ? 11 : 13)));
+	return rows;
 }
 
 // What an unset set means: 1, 6 and 11 on 2.4 GHz; every channel elsewhere.
 const allOf = (band) => (band === '2g' ? [1, 6, 11] : ranges(band).flat());
 
+// blockOf is the block a radio on ch at width takes up, {lo, hi, primary}:
+// the first that holds it, as the renderer takes it; null where none does.
+const blockOf = (band, ch, width) => (MAPS[band]?.blocks?.[width] || []).find((b) => ch >= b.lo && ch <= b.hi) || null;
+
 // block is the channels a radio at width takes up with ch among them, or
 // null where no block at that width holds it.
 function block(band, ch, width) {
 	if (band === '2g' || width <= 20) return [ch];
-	const b = (BLOCKS[band]?.[width] || []).find(([lo, hi]) => ch >= lo && ch <= hi);
-	return b ? step(b[0], b[1], 4) : null;
+	const b = blockOf(band, ch, width);
+	return b ? step(b.lo, b.hi, 4) : null;
 }
 
 // pair2g is the channel a 2.4 GHz channel is joined with at 40 MHz (0117):
@@ -98,12 +106,15 @@ function takes(band, ch, width) {
 }
 
 // usable is what the APs may go to from a set, as internal/radio's Usable
-// has it: the set's whole blocks, outside DFS where it is not allowed; on
-// 6 GHz, with onlyPSC, preferred scanning channels alone, and with spread,
-// one channel a block. 2.4 GHz has no blocks: there spread keeps the
-// channels that do not overlap at the width, from the lowest (0117), five
-// apart at 20 MHz, and at 40 MHz their middles eight apart.
-function usable(band, chosen, width, noDFS, onlyPSC, spread) {
+// has it and the renderer lists it (0416): the primaries of the set's whole
+// blocks, outside DFS where it is not allowed and off the upper channels
+// where compatibility is on; on 6 GHz, with onlyPSC, preferred scanning
+// channels alone, and with spread, one block's to a block, the blocks
+// apart. At 20 MHz, the set's channels. 2.4 GHz has no blocks: there
+// spread keeps the channels that do not overlap at the width, from the
+// lowest (0117), five apart at 20 MHz, and at 40 MHz their middles eight
+// apart.
+function usable(band, chosen, width, noDFS, onlyPSC, spread, noUpper) {
 	if (band === '2g') {
 		const list = [...chosen].sort((a, b) => a - b);
 		if (!spread) return list;
@@ -112,20 +123,18 @@ function usable(band, chosen, width, noDFS, onlyPSC, spread) {
 		for (const c of list) if (!kept.length || middle(c) - middle(kept[kept.length - 1]) >= gap) kept.push(c);
 		return kept;
 	}
-	const out = [];
-	const seen = new Set();
-	for (const c of [...chosen].sort((a, b) => a - b)) {
-		const b = block(band, c, width);
-		if (!b || !b.every((x) => chosen.has(x)) || (noDFS && b.some((x) => radar(band, x)))) continue;
-		if (spread && width > 20) {
-			if (seen.has(b[0])) continue;
-			const first = b.find((x) => !onlyPSC || psc(x));
-			if (first === undefined) continue;
-			seen.add(b[0]);
-			out.push(first);
-		} else if (!onlyPSC || psc(c)) out.push(c);
+	const off = (c) => (noDFS && radar(band, c)) || (noUpper && upper(band, c));
+	const blocks = MAPS[band]?.blocks?.[width];
+	if (!blocks || width <= 20) return [...chosen].filter((c) => !off(c) && (!onlyPSC || psc(c))).sort((a, b) => a - b);
+	const out = new Set();
+	let last = 0; // the highest channel of the blocks taken, where spread
+	for (const b of [...blocks].sort((x, y) => x.lo - y.lo)) {
+		const chans = step(b.lo, b.hi, 4);
+		if (!chans.every((c) => chosen.has(c)) || chans.some(off) || (onlyPSC && !psc(b.primary)) || (spread && b.lo <= last)) continue;
+		out.add(b.primary);
+		last = b.hi;
 	}
-	return out;
+	return [...out].sort((a, b) => a - b);
 }
 
 // reported says what the APs run, as they last reported it, for power
@@ -157,6 +166,7 @@ function reported(rows, band, k) {
 export function bandsSection(ctx, node, page, report, rows = []) {
 	const hw = page.hardware;
 	if (!hw) return null;
+	learn(hw.bands);
 	const isAP = page.node.kind === 'ap';
 	const may = !!page.may?.includes('configure');
 	const parentName = page.node.parent ? ctx.name('locations', page.node.parent) : null;
@@ -187,8 +197,10 @@ export function bandsSection(ctx, node, page, report, rows = []) {
 		hw.unknown.length > 0 && h('div', { class: 'banner info' },
 			`${hw.unknown.map((a) => a.name).join(', ')} never said what its radios can do, so ${hw.unknown.length === 1 ? 'it is' : 'they are'} not counted.`),
 		panels,
+		// The radios beside the Wi-Fi's (0386), in the same save.
+		otherRadios({ ctx, node, page, isAP, rows, save: may ? save : null, edit: may ? { nodeName: page.node.name, parentName } : null }),
 		save.bar,
-	];
+	].flat();
 }
 
 // bandPanel is one band: its draft, drawn, and saved as one change.
@@ -244,8 +256,15 @@ function bandPanel(at, band, b) {
 	let d = { ...saved, channels: new Set(saved.channels) };
 	const width = () => d.width ?? apsWidth;
 	const noDFS = () => band === '5g' && d.dfs === 'avoid';
+	// Channel compatibility, on unless turned off, keeps 5 GHz radios off
+	// the upper channels (0232).
+	const noUpper = () => band === '5g' && d.compatible !== false;
 	const onlyPSC = () => band === '6g' && d.psc === true;
 	const spread = () => (band === '6g' || band === '2g') && d.non_overlapping === true;
+	// On 6 GHz at 80 or 160 MHz the two say one thing (0366): every block's
+	// channel is a preferred scanning channel, and no two blocks share air,
+	// so either keeps a radio to the same list. One tick box says it there.
+	const oneList = () => band === '6g' && (width() === 80 || width() === 160);
 
 	// The APs on each channel now.
 	const on = new Map();
@@ -310,10 +329,10 @@ function bandPanel(at, band, b) {
 		], () => (d.dfs === 'avoid' ? 'avoid' : 'allow'), (v) => { d.dfs = v; }),
 		band === '5g' && tick('compatible', 'Channel compatibility', 'Keeps every radio off the upper channels, 165–177: 165, which some clients mishandle, and U-NII-4, 169–177, which is passive-scan only, where many clients send at reduced power and some cannot go at all. Few use them, so a radio that picks its own channel finds them the quietest. On unless turned off; a channel set to one by hand is refused while it is on (0232).',
 			() => d.compatible !== false, (v) => { d.compatible = v; }),
-		band === '6g' && tick('psc', 'Preferred scanning channels only', 'Clients look for 6 GHz networks on 5, 21, 37 and every 16th to 229 by themselves; elsewhere only where another band’s beacons send them (0087).',
-			() => d.psc === true, (v) => { d.psc = v; }),
-		band === '6g' && tick('non_overlapping', 'One channel a block', 'Each block of the width offers one channel, so radios that pick different channels never share a block (0087).',
-			() => d.non_overlapping === true, (v) => { d.non_overlapping = v; }),
+		band === '6g' && tick('psc', 'Preferred scanning channels only', 'Clients look for 6 GHz networks on 5, 21, 37 and every 16th to 229 by themselves; elsewhere only where another band’s beacons send them (0087). At 80 and 160 MHz each block has one channel, a preferred one, so this is one channel a block too.',
+			() => d.psc === true || (oneList() && d.non_overlapping === true), (v) => { d.psc = v; if (oneList() && !v) d.non_overlapping = false; }),
+		band === '6g' && { ...tick('non_overlapping', 'One channel a block', 'Each block of the width offers one channel, so radios that pick different channels never share a block (0087).',
+			() => d.non_overlapping === true, (v) => { d.non_overlapping = v; }), unless: oneList },
 		band === '2g' && tick('non_overlapping', 'Only channels that do not overlap', 'Of the channels picked, the APs go only to ones far enough apart not to overlap: five apart at 20 MHz, as 1, 6 and 11 are. At 40 MHz 2.4 GHz has room for one, or two where channels 12 and 13 may be used (0117).',
 			() => d.non_overlapping === true, (v) => { d.non_overlapping = v; }),
 	].filter(Boolean);
@@ -486,16 +505,23 @@ function bandPanel(at, band, b) {
 	};
 
 	// allowed says whether a channel may be the one, manual: in a block of
-	// the width, outside DFS where it is not allowed, and a preferred
-	// scanning channel where only those are.
+	// the width, outside DFS where it is not allowed, off the upper channels
+	// where compatibility is on, and a preferred scanning channel where only
+	// those are.
 	const allowed = (c) => {
 		const blk = block(band, c, width());
-		return Boolean(blk) && !(noDFS() && blk.some((x) => radar(band, x))) && !(onlyPSC() && !psc(c));
+		return Boolean(blk) && !(noDFS() && blk.some((x) => radar(band, x))) && !(noUpper() && blk.some((x) => upper(band, x))) && !(onlyPSC() && !psc(c));
 	};
 
 	const draw = () => {
 		const manual = d.mode === 'manual';
-		const goes = new Set(manual ? [] : usable(band, d.channels, width(), noDFS(), onlyPSC(), spread()));
+		// A tick box that says nothing more at this width is left out, and
+		// the one that stands for both reads the draft again (0366).
+		for (const t of ticks) {
+			if (t.unless) t.row.hidden = t.unless();
+			t.reset();
+		}
+		const goes = new Set(manual ? [] : usable(band, d.channels, width(), noDFS(), onlyPSC(), spread(), noUpper()));
 		const marked = !manual && (onlyPSC() || spread());
 		const picked = manual && d.channel != null ? new Set(takes(band, d.channel, width()) || []) : new Set();
 		// On 2.4 GHz at 40 MHz each channel is joined with another (0117).
@@ -534,13 +560,14 @@ function bandPanel(at, band, b) {
 			return h('div', { class: 'chrange' }, groups.map((g, i) => {
 				const all = !manual && g.whole && g.whole.every((c) => d.channels.has(c));
 				const some = !manual && g.whole && !all && g.whole.some((c) => d.channels.has(c));
-				const off = !g.whole || (noDFS() && g.whole.some((c) => radar(band, c))) || (onlyPSC() && !g.whole.some(psc));
+				const off = !g.whole || (noDFS() && g.whole.some((c) => radar(band, c))) || (noUpper() && g.whole.some((c) => upper(band, c))) || (onlyPSC() && !g.whole.some(psc));
 				const tint = forty ? colour.get(g.chans[0]) || 'a' : width() > 20 && band !== '2g' && i % 2 ? 'b' : 'a';
 				return h('div', { class: `chblock ${tint}` }, g.chans.map((c) => {
 					const aps = on.get(c) || [];
 					const can = manual ? allowed(c) : !off;
 					const why = !g.whole ? `No ${width()} MHz block includes ${c}`
 						: noDFS() && radar(band, c) ? 'DFS channels are not allowed here'
+							: noUpper() && g.whole.some((x) => upper(band, x)) ? 'Channel compatibility keeps radios off the upper channels, 165–177'
 							: onlyPSC() && !psc(c) && manual ? 'Not a preferred scanning channel'
 								: onlyPSC() && !g.whole.some(psc) ? 'No preferred scanning channel in this block'
 									: radar(band, c) ? 'Shared with radar (DFS)' : '';

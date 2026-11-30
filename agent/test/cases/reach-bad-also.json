@@ -1,0 +1,72 @@
+{
+	"about": "A network whose clients reach the internet alone (0370), and besides it things nftables would refuse, and its whole file with them: a port there is none of, an address that is none, a subnet that is everything. Each is refused by name and left out of the firewall's file, which still loads; what is sound is kept.",
+	"current": "shed-current.json",
+	"facts": {
+		"uplink": "wan",
+		"radios": {
+			"radio0": {
+				"htmodes": [
+					"HT20",
+					"HT40",
+					"VHT20",
+					"VHT40",
+					"VHT80",
+					"VHT80+80",
+					"VHT160"
+				]
+			},
+			"radio1": {
+				"htmodes": [
+					"HT20",
+					"HT40"
+				]
+			}
+		},
+		"nft_bridge": true
+	},
+	"intent": {
+		"system": {
+			"country": "US",
+			"poll": 60
+		},
+		"network": {
+			"guest": {
+				"ssid": "Guests",
+				"security": "wpa2-psk",
+				"passphrase": "fixture-passphrase-2",
+				"reach": "internet",
+				"reach_also": [
+					"192.168.20.50",
+					"192.168.20.60:tcp/70000",
+					"300.1.1.1",
+					"10.9.0.0/0",
+					"192.168.20.60:udp/0"
+				],
+				"transport": {
+					"primary": {
+						"type": "vlan",
+						"vlan": 30
+					}
+				}
+			},
+			"lab": {
+				"ssid": "Aeolus Lab",
+				"security": "wpa2-psk",
+				"passphrase": "fixture-passphrase-1",
+				"transport": {
+					"primary": {
+						"type": "vlan",
+						"vlan": 20
+					}
+				}
+			}
+		}
+	},
+	"errors": [
+		"network.guest: reach_also has 192.168.20.60:tcp/70000, which is no address, subnet or address:tcp/port",
+		"network.guest: reach_also has 300.1.1.1, which is no address, subnet or address:tcp/port",
+		"network.guest: reach_also has 10.9.0.0/0, which is no address, subnet or address:tcp/port",
+		"network.guest: reach_also has 192.168.20.60:udp/0, which is no address, subnet or address:tcp/port"
+	],
+	"refused": true
+}

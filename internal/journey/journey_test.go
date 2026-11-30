@@ -348,3 +348,58 @@ func TestDrops(t *testing.T) {
 		t.Errorf("three, or four over more than an hour: %+v", j.Issues)
 	}
 }
+
+// A site's own lines (0368): what is weak, slow or sent again too much is
+// judged by them, and by each decision's own where the site sets none.
+func TestBarsASiteSets(t *testing.T) {
+	kinds := func(j Journey) string {
+		var out []string
+		for _, i := range j.Issues {
+			out = append(out, i.Kind)
+		}
+		return strings.Join(out, " ")
+	}
+	// Heard at -76 dBm, at 40 Mbit/s on 5 GHz.
+	samples := func() []Sample {
+		return []Sample{sample("office", 0, "5g", -76, Client{TxRate: 40}), sample("office", 5, "5g", -76, Client{TxRate: 40})}
+	}
+	if got := kinds(Build("aa:bb:cc:00:11:22", samples())); got != "" {
+		t.Errorf("by the lines no site set: %s", got)
+	}
+	strict := Bars{Weak: -75, Slow: 50, Resent: 0.10, Rejoins: 5}
+	if got := kinds(BuildWith("aa:bb:cc:00:11:22", samples(), strict)); got != "weak-signal slow" {
+		t.Errorf("by a stricter site's: %s", got)
+	}
+	lax := Bars{Weak: -90, Slow: 5, Resent: 0.50, Rejoins: 60}
+	weak := []Sample{sample("office", 0, "5g", -84, Client{TxRate: 20}), sample("office", 5, "5g", -84, Client{TxRate: 20})}
+	if got := kinds(Build("aa:bb:cc:00:11:22", weak)); got != "weak-signal slow" {
+		t.Errorf("a weak, slow one by the lines no site set: %s", got)
+	}
+	if got := kinds(BuildWith("aa:bb:cc:00:11:22", weak, lax)); got != "" {
+		t.Errorf("the same by a laxer site's: %s", got)
+	}
+	// 15% of what was sent to it sent again, over five busy minutes.
+	minutes := func() []Minute {
+		var out []Minute
+		for i := 0; i < 5; i++ {
+			out = append(out, Minute{AP: "ap-office", Band: "5g", At: t0.Add(time.Duration(i) * time.Minute), TxPackets: 1000, TxRetries: 150, Bytes: 2 << 20})
+		}
+		return out
+	}
+	j := Build("aa:bb:cc:00:11:22", samples())
+	Resends(&j, minutes())
+	if got := kinds(j); got != "" {
+		t.Errorf("15%% sent again, by the line no site set: %s", got)
+	}
+	j = BuildWith("aa:bb:cc:00:11:22", samples(), lax)
+	ResendsWith(&j, minutes(), strict)
+	if got := kinds(j); got != "retries" {
+		t.Errorf("15%% sent again, by a line of 10%%: %s", got)
+	}
+	if DefaultBars.ResentTrouble() != 0.3 {
+		t.Errorf("trouble where a look is 20%%: %v", DefaultBars.ResentTrouble())
+	}
+	if DefaultBars != (Bars{Weak: -80, Slow: 30, Resent: 0.2, Rejoins: 20}) {
+		t.Errorf("the lines no site set: %+v", DefaultBars)
+	}
+}

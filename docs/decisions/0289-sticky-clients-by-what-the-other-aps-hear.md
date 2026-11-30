@@ -1,6 +1,6 @@
 # 0289. Sticky clients, by what the other APs hear
 
-- Status: Proposed
+- Status: Accepted (built. Marked so on 2026-11-13, when Griff had the statuses of what was built brought up to date)
 - Date: 2026-11-02
 - Proposed by: Griff: "our APs should compare notes about the rssi of the clients under them. and then if a client is over say 4 or 5 db threshold it should force disco that sticky client and put on a hold down of 10 seconds or something"; then, of the client's own reports (802.11k), "that only works if they support 802.11k, I think one way AP to client rssi is good enough", and "k as an enhancement". Written up by Claude
 - Refines: 0138, 0207

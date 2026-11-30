@@ -24,6 +24,7 @@ var version = "dev"
 // stdin is where init reads a password from (0176); tests hand it one.
 var stdin io.Reader = os.Stdin
 
+// main runs the command named, and exits 1 with its error where it fails.
 func main() {
 	if err := run(os.Args[1:], os.Stdout, os.Stderr); err != nil {
 		fmt.Fprintln(os.Stderr, "aeolus:", err)
@@ -31,6 +32,7 @@ func main() {
 	}
 }
 
+// run does what the command line asks, by its first word.
 func run(args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
 		return usage(stderr)
@@ -46,6 +48,8 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return runPassword(args[1:], stdout, stderr)
 	case "fingerprint":
 		return runFingerprint(args[1:], stdout, stderr)
+	case "restore":
+		return runRestore(args[1:], stdout, stderr)
 	case "version":
 		fmt.Fprintln(stdout, version)
 		return nil
@@ -53,7 +57,8 @@ func run(args []string, stdout, stderr io.Writer) error {
 	return usage(stderr)
 }
 
+// usage says the commands there are, and is the error for none of them.
 func usage(w io.Writer) error {
-	fmt.Fprintln(w, "usage: aeolus init|serve|token|password|fingerprint|version [flags]")
+	fmt.Fprintln(w, "usage: aeolus init|serve|token|password|fingerprint|restore|version [flags]")
 	return fmt.Errorf("unknown or missing command")
 }

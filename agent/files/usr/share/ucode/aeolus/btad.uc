@@ -10,14 +10,12 @@
 
 'use strict';
 
+import { get16le } from 'aeolus.frames';
+
 const HEARD_FOR = 600;    // seconds a device heard is reported for
 const MOST = 64;          // devices reported one by one, the strongest
 const GROUPS = 24;        // groups of rotating addresses reported
 const MFR = 32;           // bytes of manufacturer data kept
-
-function le16(s, at) {
-	return ord(s, at) | (ord(s, at + 1) << 8);
-}
 
 // hexed is bytes from..to of s, in hex.
 function hexed(s, from, to) {
@@ -49,6 +47,7 @@ function random_kind(mac) {
 	return top == 3 ? 'static' : top == 1 ? 'resolvable' : top == 0 ? 'non-resolvable' : 'reserved';
 }
 
+// add16 adds a 16-bit UUID to a device's, as four hex digits, each once and eight at most.
 function add16(d, u) {
 	let x = sprintf('%04x', u);
 	d.uuid16 ??= [];
@@ -91,7 +90,7 @@ function parse(data) {
 			d.flags = ord(data, at);
 		else if (t == 0x02 || t == 0x03) {
 			for (let k = 0; k + 1 < vl; k += 2)
-				add16(d, le16(data, at + k));
+				add16(d, get16le(data, at + k));
 		} else if (t == 0x06 || t == 0x07) {
 			d.uuid128 ??= [];
 			for (let k = 0; k + 15 < vl && length(d.uuid128) < 4; k += 16)
@@ -103,7 +102,7 @@ function parse(data) {
 			let v = ord(data, at);
 			d.tx_power = v > 127 ? v - 256 : v;
 		} else if (t == 0x16 && vl >= 2) {
-			let u = le16(data, at);
+			let u = get16le(data, at);
 			add16(d, u);
 			if (u == 0xfeaa && vl >= 3) {
 				let f = ord(data, at + 2);
@@ -112,9 +111,9 @@ function parse(data) {
 					d.tracker = 'google_find_my_device';
 			}
 		} else if (t == 0x19 && vl >= 2)
-			d.appearance = le16(data, at);
+			d.appearance = get16le(data, at);
 		else if (t == 0xff && vl >= 2) {
-			d.company = le16(data, at);
+			d.company = get16le(data, at);
 			d.mfr_data = hexed(data, at + 2, at + 2 + min(vl - 2, MFR));
 			if (d.company == 0x004c && vl >= 25 && ord(data, at + 2) == 0x02 && ord(data, at + 3) == 0x15) {
 				let u = hexed(data, at + 4, at + 20);
