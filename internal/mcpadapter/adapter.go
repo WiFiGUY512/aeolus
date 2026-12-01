@@ -768,7 +768,7 @@ func server(c client, version string) *mcp.Server {
 			out, err := c.call(ctx, "GET", path, nil)
 			return nil, out, err
 		})
-	mcp.AddTool(s, &mcp.Tool{Name: "preview_change", Description: "Run a change with every check (permissions, schema, locks, APs that would stop resolving) and record nothing. Returns the effect, overrides a lock or move would remove, the APs it would re-version, and any whose config would then fail its check.", Annotations: readOnly},
+	mcp.AddTool(s, &mcp.Tool{Name: "preview_change", Description: "Run a change with every check (permissions, schema, locks, APs that would stop resolving) and record nothing. Returns the effect, overrides a lock or move would remove, the APs it would re-version, and any whose config would then fail its check; and rules (0424): each folder the change sets, or one below it, that it would newly break by the folder's own rules (a network with a VLAN transport and no VLAN), which the UI will not save.", Annotations: readOnly},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in previewIn) (*mcp.CallToolResult, any, error) {
 			out, err := c.call(ctx, "POST", "/v1/preview", map[string]any{"op": in.Op})
 			return nil, out, err

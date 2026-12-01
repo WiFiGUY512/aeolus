@@ -35,8 +35,12 @@ export function resolvedAt(p, tree, node) {
 export function confirm(ctx, box, op, p, lines, notes, done) {
 	const name = (id) => ctx.name('locations', id);
 	const problems = Object.entries(p.checks || {});
+	// What it newly breaks at a folder, by the folder's own rules (0424):
+	// a network no AP runs yet, such as a test network switched off, that
+	// is left without what it needs.
+	const rules = p.rules || [];
 	const affected = p.reversioned || [];
-	const apply = h('button', { type: 'button', class: 'button primary', disabled: problems.length > 0 }, 'Apply');
+	const apply = h('button', { type: 'button', class: 'button primary', disabled: problems.length > 0 || rules.length > 0 }, 'Apply');
 	apply.addEventListener('click', async () => {
 		apply.disabled = true;
 		try {
@@ -58,10 +62,13 @@ export function confirm(ctx, box, op, p, lines, notes, done) {
 		h('div', { class: 'sub' }, affected.length
 			? `New config version for ${affected.length <= 5 ? affected.map(name).join(', ') : `${affected.length} APs`}.`
 			: 'No AP gets a new config: what each one runs stays the same.'),
+		rules.length > 0 && h('div', { class: 'banner problems' },
+			h('strong', null, 'This would break what these folders need, so it cannot be saved as it is:'),
+			h('ul', null, rules.flatMap((r) => r.problems.map((x) => h('li', null, `${ctx.name(r.tree, r.node)}: ${x}`))))),
 		problems.length > 0 && h('div', { class: 'banner problems' },
 			h('strong', null, 'Aeolus would hold these configs, so the APs would not apply them:'),
 			h('ul', null, problems.flatMap(([id, list]) => list.map((x) => h('li', null, `${name(id)}: ${x}`))))),
-		problems.length === 0 && affected.length > 0 && notes,
+		problems.length === 0 && rules.length === 0 && affected.length > 0 && notes,
 		h('div', { class: 'actions' }, apply, cancelButton(box))));
 	apply.focus();
 }

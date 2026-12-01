@@ -12,6 +12,7 @@ import (
 	"github.com/WiFiGUY512/aeolus/internal/access"
 	"github.com/WiFiGUY512/aeolus/internal/change"
 	"github.com/WiFiGUY512/aeolus/internal/changelog"
+	"github.com/WiFiGUY512/aeolus/internal/compose"
 	"github.com/WiFiGUY512/aeolus/internal/hierarchy"
 )
 
@@ -196,6 +197,7 @@ func (s *Server) preview(w http.ResponseWriter, r *http.Request, c call) error {
 	if err != nil {
 		return err
 	}
+	before := s.log.Snapshot()
 	state, eff, changed, err := s.log.Preview(string(c.actor), op)
 	if err != nil {
 		return err
@@ -208,9 +210,82 @@ func (s *Server) preview(w http.ResponseWriter, r *http.Request, c call) error {
 		"effect":      eff,
 		"reversioned": changed,
 		"checks":      s.checks(state, changed),
+		"rules":       s.rules(before, state, op),
 		"resolved":    resolvedAfter(state, op),
 	})
 	return nil
+}
+
+// ruleBreak is a folder whose own rules a change would newly break (0424),
+// as its page says them.
+type ruleBreak struct {
+	Tree     change.TreeName  `json:"tree"`
+	Node     hierarchy.NodeID `json:"node"`
+	Problems []string         `json:"problems"`
+}
+
+// rules is what a change would newly break at the folders it sets, and at
+// the folders below them, which inherit what it sets (0424): each one's own
+// rules, as its page says them. An AP's check sees only what an AP runs, so
+// a network no AP runs yet, a test network switched off or a folder no
+// location takes, was saved broken: a VLAN transport with no VLAN. Only
+// what the change brings is said, so a folder broken already does not hold
+// back a change that leaves it as it was. APs are left to their own check.
+func (s *Server) rules(before, after *change.State, op change.Op) []ruleBreak {
+	type at struct {
+		tree change.TreeName
+		node hierarchy.NodeID
+	}
+	var nodes []at
+	seen := map[at]bool{}
+	var walk func(change.Op)
+	walk = func(o change.Op) {
+		if o.Kind == change.Batch {
+			for _, sub := range o.Ops {
+				walk(sub)
+			}
+			return
+		}
+		if o.Tree == "" || o.Node == "" || after == nil {
+			return
+		}
+		_, t, err := treeOf(after, string(o.Tree))
+		if err != nil {
+			return
+		}
+		for _, id := range append([]hierarchy.NodeID{o.Node}, t.Descendants(o.Node)...) {
+			n, ok := t.Node(id)
+			if k := (at{o.Tree, id}); ok && n.Kind != hierarchy.KindAP && !seen[k] {
+				seen[k] = true
+				nodes = append(nodes, k)
+			}
+		}
+	}
+	walk(op)
+	out := []ruleBreak{}
+	for _, k := range nodes {
+		was := map[string]bool{}
+		if before != nil {
+			if name, t, err := treeOf(before, string(k.tree)); err == nil {
+				if _, ok := t.Node(k.node); ok {
+					for _, p := range compose.Node(before, s.schema, name, t, k.node, s.reveal) {
+						was[p] = true
+					}
+				}
+			}
+		}
+		name, t, _ := treeOf(after, string(k.tree))
+		var fresh []string
+		for _, p := range compose.Node(after, s.schema, name, t, k.node, s.reveal) {
+			if !was[p] {
+				fresh = append(fresh, p)
+			}
+		}
+		if len(fresh) > 0 {
+			out = append(out, ruleBreak{k.tree, k.node, fresh})
+		}
+	}
+	return out
 }
 
 // resolvedAfter shows how the fields a set or unset touches would resolve

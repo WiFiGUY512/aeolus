@@ -986,8 +986,14 @@ function form(d, net, fields, folder, lib, names) {
 	// can't: a VXLAN one without its tunnel or VNI, or the two to one far
 	// end.
 	const clash = () => {
+		// A network travels some way: none picked leaves its clients
+		// nowhere (0424).
+		if (rows.get(`${prefix}transport.primary.type`) && !typeOf('primary')) return 'Pick how its traffic travels: a VLAN, or a VXLAN tunnel.';
 		for (const slot of ['primary', 'fallback'])
-			if (typeOf(slot) === 'vxlan') {
+			// A VLAN transport needs its VLAN, as a VXLAN one its tunnel
+			// (Griff, 2026-11-30: one was saved without it).
+			if (typeOf(slot) === 'vlan' && rows.get(`${prefix}transport.${slot}.vlan`)?.it.read() == null) return `Give the ${slot} its VLAN: a VLAN transport needs one.`;
+			else if (typeOf(slot) === 'vxlan') {
 				if (!tunnelOf(slot))
 					return lib.length ? `Pick the ${slot}'s tunnel: a VXLAN transport needs one.` : 'No tunnel is set here: set one in Wired › Tunnels first.';
 				if (rows.get(`${prefix}transport.${slot}.vni`)?.it.read() == null) return `Give the ${slot} a VNI: a VXLAN transport needs one.`;

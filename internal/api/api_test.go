@@ -350,6 +350,44 @@ func TestPreviewRecordsNothing(t *testing.T) {
 	}
 }
 
+// A preview says what a change newly breaks at the folders it sets, by
+// their own rules, which no AP's check sees for a network no AP runs (0424):
+// here a test network, off, with a VLAN transport and no VLAN.
+func TestPreviewRules(t *testing.T) {
+	f := newFixture(t)
+	net := func(extra map[string]any) map[string]any {
+		values := map[string]any{"network.x.ssid": "X", "network.x.security": "wpa2-psk", "network.x.passphrase": "fixture-passphrase-9",
+			"network.x.test": true, "network.x.transport.primary.type": "vlan"}
+		for k, v := range extra {
+			values[k] = v
+		}
+		return map[string]any{"op": map[string]any{"kind": "set", "tree": "services", "node": "household", "values": values}}
+	}
+	rules := func(body map[string]any) []any {
+		r, _ := body["rules"].([]any)
+		return r
+	}
+	code, body := f.do("POST", "/v1/preview", "griff", net(nil))
+	if code != 200 {
+		t.Fatalf("%d %v", code, body)
+	}
+	r := rules(body)
+	if len(r) != 1 || r[0].(map[string]any)["node"] != "household" || r[0].(map[string]any)["tree"] != "services" {
+		t.Fatalf("a VLAN transport with no VLAN: rules = %v", r)
+	}
+	if p, _ := json.Marshal(r[0].(map[string]any)["problems"]); !strings.Contains(string(p), "network.x") {
+		t.Errorf("the problem names another network: %s", p)
+	}
+	if code, body = f.do("POST", "/v1/preview", "griff", net(map[string]any{"network.x.transport.primary.vlan": 30})); code != 200 || len(rules(body)) != 0 {
+		t.Fatalf("with its VLAN: %d rules = %v", code, rules(body))
+	}
+	// The guest folder's network has no transport already: a change that
+	// leaves it so is not held back by it.
+	if code, body = f.do("POST", "/v1/preview", "griff", map[string]any{"op": map[string]any{"kind": "set", "tree": "services", "node": "guest", "path": "network.guest.ssid", "value": "Guests"}}); code != 200 || len(rules(body)) != 0 {
+		t.Fatalf("an old problem: %d rules = %v", code, rules(body))
+	}
+}
+
 func TestTokens(t *testing.T) {
 	f := newFixture(t)
 	code, body := f.do("POST", "/v1/tokens", "claude", map[string]any{"reason": "MCP adapter"})
