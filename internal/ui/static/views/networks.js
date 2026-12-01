@@ -314,6 +314,30 @@ const SIX_GHZ = new Set(['wpa3-sae', 'wpa2-wpa3', 'owe', 'wpa3-enterprise', 'wpa
 // a sign-in made, so it has no place on them, and APs are given none.
 const SIGNS_NONE_IN = new Set(['open', 'owe']);
 
+// holdable greys out a switch of a network's form that its other settings
+// leave no use for, and says why beside it, so the person sees what it is
+// for (Griff, 2026-11-30): held, it shows off and sends no change of its
+// own; let go, it is as it was, the person's or the folder's. It returns
+// hold(on). A switch locked above stays so.
+function holdable(r, why) {
+	if (!r) return () => {};
+	const el = r.it.el, locked = el.disabled, changed = r.it.changed;
+	const note = h('span', { class: 'sub warn', hidden: true }, why);
+	el.after(note);
+	let held = false, was = el.checked;
+	r.it.changed = () => !held && changed();
+	return (on) => {
+		if (on === held) return;
+		held = on;
+		if (on) {
+			was = el.checked;
+			el.checked = false;
+		} else el.checked = was;
+		el.disabled = on || locked;
+		note.hidden = !on;
+	};
+}
+
 // tunnelName names a tunnel with its far end, where it is set here.
 export function tunnelName(lib, id) {
 	const t = lib.find((c) => c.id === id);
@@ -1031,17 +1055,21 @@ function form(d, net, fields, folder, lib, names) {
 			};
 		}
 	}
-	// What a network's security or bands leave no use for is not shown
-	// (Griff, 2026-11-30, 0423): fast roaming on a network that signs no
-	// client in, and Keep on 6 GHz on one not on 6 GHz, with Keep from and
-	// Let go under shown only while it keeps there. A field not shown
-	// sends no change: what is set stays as it was, and shows again with
-	// the security or band that has a use for it.
-	const keep = rows.get(`${prefix}steering.keep_6g`)?.it.el;
+	// What a network's security or bands leave no use for is greyed out,
+	// saying why, so people see what it is for (Griff, 2026-11-30, 0423):
+	// fast roaming on a network that signs no client in, and Keep on 6 GHz
+	// on one not on 6 GHz. Keep from and Let go under show only while it
+	// keeps there. Neither sends a change while so: what is set stays as
+	// it was, and comes back with the security or band that has a use for
+	// it.
+	const ft = holdable(rows.get(`${prefix}roaming.ft`), 'Fast roaming needs WPA2, WPA3 or WPA Enterprise');
+	const keepRow = rows.get(`${prefix}steering.keep_6g`);
+	const hold6 = holdable(keepRow, 'Only for a network on 6 GHz');
+	const keep = keepRow?.it.el;
 	const uses = () => {
-		show('roaming.ft', !security || !SIGNS_NONE_IN.has(security.value));
+		ft(!!security && SIGNS_NONE_IN.has(security.value));
 		const onSix = !six || six.checked;
-		show('steering.keep_6g', onSix);
+		hold6(!onSix);
 		for (const k of ['steering.keep_6g_from', 'steering.keep_6g_under']) show(k, onSix && !!keep?.checked);
 	};
 	security?.addEventListener('change', uses);

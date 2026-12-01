@@ -23,7 +23,7 @@
   - An open or OWE network gets none of it: no `ieee80211r` and no key holder (`aeolus_ft`). Its NAS-Identifier is the one it has without 802.11r.
   - The renderer has this as `SIGNS_NONE_IN`, and the manager's check as `SignsNoneIn`, with one meaning.
 - **`roaming.ft` stays as it is set.** It is not refused, and nothing takes it away. A network that goes back to WPA has it again.
-- **The form does not show the switch for Open or OWE** (0422). A network's card says 11r only where it is given.
+- **The form greys the switch out for Open and OWE, saying it needs WPA2, WPA3 or WPA Enterprise** (0422). A network's card says 11r only where it is given.
 
 ## Consequences
 
@@ -37,4 +37,4 @@
   - The WPA2 one has `ieee80211r`, `ft_over_ds`, `ft_psk_generate_local`, its own `nasid` and `aeolus_ft`.
   - The open and OWE ones have none of them.
   - The manager's check passes it. All the render tests pass under CI's ucode, in WSL.
-- **The form, in the UI harness:** Open hides 11r, OWE hides it, and WPA2 or WPA3 shows it again (0422).
+- **The form, in the UI harness:** Open greys out 11r, OWE greys it out, and WPA2 or WPA3 gives it back (0422).
