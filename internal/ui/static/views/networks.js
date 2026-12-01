@@ -262,7 +262,8 @@ function view(ctx, n, bandsHere, live, lib, reports = [], isAP = false) {
 	const switching = f('transport.switching') === 'automatic'
 		? `switches automatically${f('transport.failback') === 'equal' ? '' : `, back after ${f('transport.holddown') ?? 300} s`}${f('transport.ha') ? ', HA' : ''}`
 		: 'report only';
-	const roaming = [f('roaming.ft') && '11r', f('roaming.rrm') && '11k', f('roaming.btm') && '11v'].filter(Boolean);
+	// 802.11r where the network signs its clients in: elsewhere APs are given none (0423).
+	const roaming = [f('roaming.ft') && !SIGNS_NONE_IN.has(f('security')) && '11r', f('roaming.rrm') && '11k', f('roaming.btm') && '11v'].filter(Boolean);
 	// Set before they were hidden (0360): shown, and said to do nothing.
 	// What each client is held to, and all of them on an AP together (0373).
 	const kbps = (n) => (n >= 1000 ? `${n / 1000} Mbit/s` : `${n} kbit/s`);
@@ -307,6 +308,11 @@ const ssidOf = (n) => n.fields.ssid?.value || n.id;
 // The security modes 6 GHz takes (0086): WPA3, alone or in transition, and
 // OWE. A WPA2 or open network is not offered there.
 const SIX_GHZ = new Set(['wpa3-sae', 'wpa2-wpa3', 'owe', 'wpa3-enterprise', 'wpa2-wpa3-enterprise']);
+
+// The security modes that sign no client in (0423): open, and OWE, which
+// encrypts without asking who joins. Fast roaming (802.11r) roams the keys
+// a sign-in made, so it has no place on them, and APs are given none.
+const SIGNS_NONE_IN = new Set(['open', 'owe']);
 
 // tunnelName names a tunnel with its far end, where it is set here.
 export function tunnelName(lib, id) {
@@ -380,10 +386,13 @@ function switches(ctx, n, save) {
 			for (const k of Object.keys(want)) delete want[k];
 			live.paint();
 		},
-		// What the network's form sets of them, shown here too.
+		// What the network's form sets of them, shown here too: only what
+		// the card shows, so it holds no draft of another steering field
+		// unseen, as one the form no longer sends (one greyed out, or the
+		// form cancelled), which its summary cannot say.
 		take: (values) => {
 			for (const [path, v] of Object.entries(values))
-				if (path === mcPath || path.startsWith(`${prefix}steering.`)) live.set(path, v);
+				if (path === mcPath || WAYS.some(([key]) => path === `${prefix}steering.${key}`)) live.set(path, v);
 			live.paint();
 		},
 		summary: (values, seen) => [
@@ -1022,6 +1031,23 @@ function form(d, net, fields, folder, lib, names) {
 			};
 		}
 	}
+	// What a network's security or bands leave no use for is not shown
+	// (Griff, 2026-11-30, 0423): fast roaming on a network that signs no
+	// client in, and Keep on 6 GHz on one not on 6 GHz, with Keep from and
+	// Let go under shown only while it keeps there. A field not shown
+	// sends no change: what is set stays as it was, and shows again with
+	// the security or band that has a use for it.
+	const keep = rows.get(`${prefix}steering.keep_6g`)?.it.el;
+	const uses = () => {
+		show('roaming.ft', !security || !SIGNS_NONE_IN.has(security.value));
+		const onSix = !six || six.checked;
+		show('steering.keep_6g', onSix);
+		for (const k of ['steering.keep_6g_from', 'steering.keep_6g_under']) show(k, onSix && !!keep?.checked);
+	};
+	security?.addEventListener('change', uses);
+	six?.addEventListener('change', uses);
+	keep?.addEventListener('change', uses);
+	uses();
 	// A passphrase for the PSK modes; a RADIUS server for the enterprise ones
 	// (0098), and for another network once MAC authentication is ticked
 	// (0112), which only such a network offers. A server's disconnects are

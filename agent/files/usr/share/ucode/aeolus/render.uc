@@ -101,6 +101,10 @@ const ENCRYPTION = {
 const NEEDS_KEY = { 'wpa2-psk': true, 'wpa3-sae': true, 'wpa2-wpa3': true };
 // 802.1X, against a RADIUS server (0098).
 const ENTERPRISE = { 'wpa2-enterprise': true, 'wpa3-enterprise': true, 'wpa2-wpa3-enterprise': true };
+// 802.11r roams the keys a client's sign-in made (0423): a network that
+// signs no client in, open or OWE, has none, so none is rendered for it,
+// whatever roaming.ft says.
+const SIGNS_NONE_IN = { 'open': true, 'owe': true };
 // 6 GHz takes WPA3 and OWE only (0086): a network in WPA2/WPA3 transition is
 // WPA3 alone there, and one that is WPA2 or open is not offered there.
 const SIX_GHZ = { 'wpa3-sae': 'sae', 'wpa2-wpa3': 'sae', 'owe': 'owe', 'wpa3-enterprise': 'wpa3', 'wpa2-wpa3-enterprise': 'wpa3' };
@@ -1027,7 +1031,7 @@ function iface_options(net, radio, band, network, btm, id, ap) {
 		o.okc = '1';
 		o.rsn_preauth = '1';
 	}
-	if (net.roaming?.ft) {
+	if (net.roaming?.ft && !SIGNS_NONE_IN[net.security]) {
 		o.ieee80211r = '1';
 		o.ft_over_ds = '0';
 		// A passphrase's keys are made on each AP. Those of WPA3 and of WPA

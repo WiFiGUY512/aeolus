@@ -311,7 +311,10 @@ func (k *checker) iface(id string, n map[string]any, r device, s *uci.Section) {
 		}
 	}
 	roaming := obj(n, "roaming")
+	// 802.11r roams the keys a client's sign-in made (0423): an open or
+	// OWE network signs none in, and has none, whatever roaming.ft says.
 	ft, _ := roaming["ft"].(bool)
+	ft = ft && !SignsNoneIn(security)
 	k.radius(where, security, obj(n, "radius"), s, ft)
 	k.ft(where, id, security, n, r.s.Name, s, ft)
 	rrm, _ := roaming["rrm"].(bool)
@@ -325,7 +328,7 @@ func (k *checker) iface(id string, n map[string]any, r device, s *uci.Section) {
 	for opt, v := range map[string]any{
 		"hidden":         n["hidden"],
 		"isolate":        isolation || internet == "internet",
-		"ieee80211r":     roaming["ft"],
+		"ieee80211r":     ft,
 		"ieee80211k":     rrm || asks, // steering asks through 11k and 11v (0050, 0138)
 		"bss_transition": btm || asks,
 	} {
@@ -464,6 +467,13 @@ const FTDir = "/etc/aeolus-ft"
 // is a key holder of its own by it.
 func FTNASID(ap, radio, network string) string {
 	return ap + "/" + radio + "/" + NetHash(network)
+}
+
+// SignsNoneIn says whether a network's security signs no client in (0423):
+// open, and OWE, which encrypts without asking who joins. 802.11r, which
+// roams the keys a sign-in made, has nothing to roam there.
+func SignsNoneIn(security string) bool {
+	return security == "open" || security == "owe"
 }
 
 // ft checks 802.11r's key holders and key caching on a network's Wi-Fi

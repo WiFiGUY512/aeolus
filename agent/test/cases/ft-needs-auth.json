@@ -1,0 +1,75 @@
+{
+	"about": "ShedAP with 802.11r set on three networks (0423): the WPA2 one has it, with its key holders' options; the open one and the OWE one, which sign no client in, have none of it, nor any key holder.",
+	"current": "shed-current.json",
+	"facts": {
+		"uplink": "wan",
+		"radios": {
+			"radio0": {
+				"htmodes": [
+					"HT20",
+					"HT40",
+					"VHT20",
+					"VHT40",
+					"VHT80",
+					"VHT80+80",
+					"VHT160"
+				]
+			},
+			"radio1": {
+				"htmodes": [
+					"HT20",
+					"HT40"
+				]
+			}
+		}
+	},
+	"intent": {
+		"system": {
+			"country": "US",
+			"poll": 60
+		},
+		"network": {
+			"lab": {
+				"ssid": "Aeolus Lab",
+				"security": "wpa2-psk",
+				"passphrase": "fixture-passphrase-1",
+				"roaming": {
+					"ft": true
+				},
+				"transport": {
+					"primary": {
+						"type": "vlan",
+						"vlan": 20
+					}
+				}
+			},
+			"lobby": {
+				"ssid": "Aeolus Lobby",
+				"security": "open",
+				"roaming": {
+					"ft": true
+				},
+				"transport": {
+					"primary": {
+						"type": "vlan",
+						"vlan": 30
+					}
+				}
+			},
+			"guest": {
+				"ssid": "Aeolus Guest",
+				"security": "owe",
+				"roaming": {
+					"ft": true
+				},
+				"transport": {
+					"primary": {
+						"type": "vlan",
+						"vlan": 31
+					}
+				}
+			}
+		}
+	},
+	"errors": []
+}

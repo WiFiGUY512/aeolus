@@ -36,6 +36,19 @@
 - **A folder below that broke hierarchy keeps its own copy of the network,** with what is below it, as a branch of its own.
 - **The preview names the folders whose settings go.**
 
+## And what a network has no use for is not shown (2026-11-30)
+
+Griff, of the Add a network form: "802.11r has no place in a open security network, it wont work and should be greyed out"; "keep on 6ghz should also be grey if not a 6ghz capable network"; and of Keep from and Let go under, "these should fold up until 6 ghz AND keep on 6ghz is selected". v0.386.0 greyed the two switches. Then: "802.11r is an auth roaming aspect, if no auth is set 802.11r is not valid", and "do we grey it, or make it disappear". Claude said disappear, as the passphrase and the RADIUS server do for a security that has no use for them.
+
+- **Fast roaming (11r) is not shown for Open and OWE,** which sign no client in (0423).
+- **Keep on 6 GHz is not shown while the network is not on 6 GHz.** That is while 6 GHz is unticked, or the security is one 6 GHz does not take (0086).
+- **Keep from and Let go under are shown only while 6 GHz is ticked and Keep on 6 GHz is on.**
+- **A field not shown sends no change, as before.** What is set stays as it was, here or above. It shows again with the security or band that has a use for it. A security change alone never sets or unsets 11r.
+- **The 6 GHz tick-box stays, greyed, with why** (0086). It is one of the network's bands, not a setting of its own.
+- **A network card's steering switches take from the form only what they show:** Suggest, Hold back, Sticky, and multicast.
+  - Before, the card took any steering field the form set, and kept it after the form stopped sending it: a switch greyed out, or the form cancelled.
+  - The page's save then gave it to the card, whose summary could not say it, so Save stayed at Checking…, and the card would have sent it.
+
 ## Consequences
 
 - **The form opens short:** a network's basics, how it travels, two switches, and the titles of what else it may have.
@@ -58,6 +71,14 @@
 - **Delete, in the harness:**
   - A network that a folder below turns off is deleted in one change.
   - Its preview names that folder.
+- **What is not shown, in the harness (2026-11-30):**
+  - **On Add a network:**
+    - Open hides 11r and the three Keep on 6 GHz rows. OWE hides 11r only. WPA2 hides the Keep on 6 GHz rows.
+    - WPA2/WPA3 shows them all again, as they were.
+    - With 6 GHz unticked, the Keep on 6 GHz rows are hidden.
+    - Keep from / Let go under show only with 6 GHz ticked and Keep on.
+  - **An existing network's Edit:** it opens with Save off.
+  - **A test of what Save sends:** on the OWE guest network, 11r was ticked under WPA3, then the security put back to OWE. Keep on 6 GHz was ticked, then 6 GHz unticked. Save's preview said only `Bands: 2.4 GHz, 5 GHz`. Before the card's fix, it stayed at Checking…, with a TypeError in the card's summary.
 - **The same change, made on the lab by hand (change 1179):**
   - It deleted Home Wi-Fi Guest with the Gate's off, and no config was held.
   - Each AP took away the network's two interfaces, and no radio restarted.
