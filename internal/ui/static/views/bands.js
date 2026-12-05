@@ -15,7 +15,7 @@
 
 import { otherRadios } from './otherradios.js';
 import { h } from '../dom.js';
-import { bandName, ago } from '../format.js';
+import { bandName, ago, tip } from '../format.js';
 import { followButton } from './follow.js';
 import { inheritsBar } from './inherits.js';
 import { pageSave } from './pagesave.js';
@@ -194,6 +194,10 @@ export function bandsSection(ctx, node, page, report, rows = []) {
 		bar,
 		box,
 		isAP && h('div', { class: 'sub lead' }, report ? `Reported ${ago(report.at)}.` : 'No report yet.'),
+		// Less is more (Griff, 2026-12-01, 0428): what suits nearly every
+		// site, and what a change costs. A setting says what it is for,
+		// pointed at.
+		h('div', { class: 'sub lead' }, 'Automatic channel and power, and the rest as they are, suit nearly every site. Change one for a problem you have seen, one at a time: a change restarts that band’s radio, and its devices drop for a few seconds. Point at a setting to see what it is for.'),
 		hw.unknown.length > 0 && h('div', { class: 'banner info' },
 			`${hw.unknown.map((a) => a.name).join(', ')} never said what its radios can do, so ${hw.unknown.length === 1 ? 'it is' : 'they are'} not counted.`),
 		panels,
@@ -211,6 +215,8 @@ function bandPanel(at, band, b) {
 	const unset = isAP ? 'Its own' : '—';
 	const f = (k) => page.fields?.[`radio.${band}.${k}`];
 	const editable = (k) => canEdit && !(f(k)?.origin === 'locked' && f(k).from !== node);
+	// says is what a setting is for, in plain words, pointed at (0428).
+	const says = (k) => tip(`radio.${band}.${k}`);
 	// whence says where a value comes from: nothing where it is set here,
 	// or on a folder where nothing sets it.
 	const whence = (k) => {
@@ -281,13 +287,13 @@ function bandPanel(at, band, b) {
 
 	// The radio's on/off, top left.
 	const radioOn = h('input', { type: 'checkbox', class: 'switch', disabled: !editable('enabled'),
-		title: `Radio on${f('enabled') ? ` · ${whence('enabled') || 'set here'}` : ''}` });
+		title: `${says('enabled')}${f('enabled') ? ` · ${whence('enabled') || 'set here'}` : ''}` });
 	radioOn.checked = d.enabled ?? (reported(rows, band, 'enabled') !== 'off');
 	radioOn.addEventListener('change', () => { d.enabled = radioOn.checked; draw(); });
 
 	// The width, top right.
 	const widthSel = h('select', { 'aria-label': `${bandName(band)} width`, disabled: !editable('width'),
-		title: `Width${f('width') ? ` · ${whence('width') || 'set here'}` : ''}` },
+		title: `${says('width')}${f('width') ? ` · ${whence('width') || 'set here'}` : ''}` },
 		saved.width === undefined && h('option', { value: '' }, isAP ? `${apsWidth} MHz, its own` : '—'),
 		b.widths.map((w) => h('option', { value: String(w.width), disabled: !w.ok, selected: w.width === saved.width },
 			`${w.width} MHz`, !w.ok ? ` (${w.why})` : '')));
@@ -307,7 +313,7 @@ function bandPanel(at, band, b) {
 		const el = h('input', { type: 'checkbox', class: 'switch', role: 'switch', disabled: !editable(k) });
 		el.checked = isOn();
 		el.addEventListener('change', () => { set(el.checked); draw(); });
-		const row = h('label', { class: 'tick', title: about }, el, ' ', label, whence(k) && h('span', { class: 'whence' }, whence(k)));
+		const row = h('label', { class: 'tick', title: says(k) || about }, el, ' ', label, whence(k) && h('span', { class: 'whence' }, whence(k)));
 		return { row, reset: () => { el.checked = isOn(); } };
 	};
 	// One of several, where a tick box would not do: a segmented choice,
@@ -319,7 +325,7 @@ function bandPanel(at, band, b) {
 			onclick: () => { set(v); paint(); draw(); },
 		}, name)));
 		paint();
-		const row = h('span', { class: 'tick choice', title: about }, label, ' ', seg, whence(k) && h('span', { class: 'whence' }, whence(k)));
+		const row = h('span', { class: 'tick choice', title: says(k) || about }, label, ' ', seg, whence(k) && h('span', { class: 'whence' }, whence(k)));
 		return { row, reset: paint };
 	};
 	const ticks = [
@@ -680,16 +686,16 @@ function bandPanel(at, band, b) {
 
 	const own = ['enabled', 'width', 'channel', 'channels', 'dfs', 'compatible', 'psc', 'non_overlapping', 'power', 'modes', 'short_gi', 'he_gi', 'min_signal', 'beacon_interval', 'twt', 'bss_color', 'beamformer', 'beamformee', 'mu_mimo']
 		.filter((k) => f(k)?.from === node && f(k)?.origin === 'self').map((k) => `radio.${band}.${k}`);
-	const label = (text, k) => h('div', { class: 'label' }, text, whence(k) && h('span', { class: 'whence' }, whence(k)));
+	const label = (text, k) => h('div', { class: says(k) ? 'label described' : 'label', title: says(k) }, text, whence(k) && h('span', { class: 'whence' }, whence(k)));
 	const twtRow = h('div', { class: 'row' }, label('Target wake time', 'twt'),
 		h('div', { class: 'value gis' }, twtSw));
 	const colorRow = h('div', { class: 'row' }, label('BSS color', 'bss_color'),
 		h('div', { class: 'value gis' }, colorSw, randomPart, pickPart));
-	const bfRow = h('div', { class: 'row' }, label('Beamforming', 'beamformer'),
+	const bfRow = h('div', { class: 'row' }, h('div', { class: 'label described', title: 'Aims what is sent at each device, for a stronger signal: from the radio to devices, from devices to the radio, and to several devices at once (MU-MIMO). Leave all three on; point at each for more.' }, 'Beamforming', whence('beamformer') && h('span', { class: 'whence' }, whence('beamformer'))),
 		h('div', { class: 'value gis' },
-			h('label', { class: 'gi' }, formerSw, h('span', { class: 'switchsays' }, 'To clients')),
-			h('label', { class: 'gi' }, formeeSw, h('span', { class: 'switchsays' }, 'From clients')),
-			h('label', { class: 'gi' }, muSw, h('span', { class: 'switchsays' }, 'MU-MIMO'))));
+			h('label', { class: 'gi', title: says('beamformer') }, formerSw, h('span', { class: 'switchsays' }, 'To clients')),
+			h('label', { class: 'gi', title: says('beamformee') }, formeeSw, h('span', { class: 'switchsays' }, 'From clients')),
+			h('label', { class: 'gi', title: says('mu_mimo') }, muSw, h('span', { class: 'switchsays' }, 'MU-MIMO'))));
 
 	draw();
 	panel.append(...[

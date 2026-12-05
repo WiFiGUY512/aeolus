@@ -253,6 +253,70 @@ func TestReleasesAndFit(t *testing.T) {
 	}
 }
 
+// Two builds of a port on one revision are two releases, by their tags
+// (0427): a name with a build fits that build alone, one without fits any
+// build of its release, the newest; and a revision's own "+" is no build.
+func TestBuildsApart(t *testing.T) {
+	s, now := open(t)
+	add := func(body, name string) Image {
+		t.Helper()
+		*now = now.Add(time.Minute)
+		img, _, err := s.Add(bytes.NewReader(made(body, w318, false)), name, "griff")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return img
+	}
+	const rel, b159, b208 = "SNAPSHOT-r0+1192-a5e96c837ea", "v2026.10.17.1-159-ge6a703e", "v2026.10.17.1-208-g52922ac"
+	old := add("159", b159+"-openwrt-qualcommax-ipq60xx-arista_w-318-squashfs-sysupgrade.bin")
+	newer := add("208", b208+"-openwrt-qualcommax-ipq60xx-arista_w-318-squashfs-sysupgrade.bin")
+	plain := add("no tag", "sysupgrade.bin")
+	if old.Release() != rel+"+"+b159 || newer.Release() != rel+"+"+b208 || plain.Release() != rel {
+		t.Fatalf("names: %q %q %q", old.Release(), newer.Release(), plain.Release())
+	}
+	list, _ := s.List()
+	got := Releases(list)
+	if len(got) != 3 || got[0].ID != rel || got[1].ID != rel+"+"+b208 || got[1].Build != b208 || got[2].ID != rel+"+"+b159 || len(got[2].Images) != 1 {
+		t.Fatalf("releases: %+v", got)
+	}
+	for _, c := range []struct{ name, want string }{{rel + "+" + b159, old.SHA256}, {rel + "+" + b208, newer.SHA256}, {rel, plain.SHA256}} {
+		if img, ok := Fit(list, c.name, "arista,w-318"); !ok || img.SHA256 != c.want {
+			t.Errorf("fit %s: %s %v", c.name, img.Name, ok)
+		}
+	}
+	if _, ok := Fit(list, rel+"+v2026.10.17.1-239-g0123456", "arista,w-318"); ok {
+		t.Error("a build not kept fits")
+	}
+	if r, b := SplitName(rel); r != rel || b != "" {
+		t.Errorf("a revision's own + split: %q %q", r, b)
+	}
+	if r, b := SplitName(rel + "+" + b159); r != rel || b != b159 {
+		t.Errorf("split: %q %q", r, b)
+	}
+	if NameOf("SNAPSHOT", "r1-a", "not a tag") != "SNAPSHOT-r1-a" || NameOf("", "r1-a", b159) != "" {
+		t.Error("a build that is no tag, or a release named by half, is named")
+	}
+	for _, c := range []struct {
+		name, id    string
+		names, runs bool
+	}{
+		{rel + "+" + b159, rel + "+" + b159, true, true},
+		{rel + "+" + b159, rel + "+" + b208, false, false},
+		{rel, rel + "+" + b208, true, true},  // named before 0427: any build of it
+		{rel + "+" + b159, rel, false, true}, // an AP that says no build: not told apart
+		{rel, "SNAPSHOT-r38195-7edc67adad", false, false},
+		{"", rel, false, false},
+		{rel + "+" + b159, "", false, false},
+	} {
+		if got := Names(c.name, c.id); got != c.names {
+			t.Errorf("Names(%q, %q) = %v", c.name, c.id, got)
+		}
+		if got := Runs(c.name, c.id); got != c.runs {
+			t.Errorf("Runs(%q, %q) = %v", c.name, c.id, got)
+		}
+	}
+}
+
 // A file over the limit is refused, and leaves nothing behind.
 func TestStoreRefusesTooLarge(t *testing.T) {
 	s, _ := open(t)
@@ -269,4 +333,20 @@ type zeros struct{}
 func (zeros) Read(p []byte) (int, error) {
 	clear(p)
 	return len(p), nil
+}
+
+// An image is for a board by the name OpenWrt gives it now (0174, 0425):
+// one that names a board as it was before a rename is for it still, and
+// one that names it as it is now is for an AP that said the old name.
+func TestImageForRenamedBoard(t *testing.T) {
+	old, now := Image{Boards: []string{"arista,c360"}}, Image{Boards: []string{"arista,c-360"}}
+	for _, c := range []struct {
+		i     Image
+		board string
+		want  bool
+	}{{old, "arista,c-360", true}, {old, "arista,c360", true}, {now, "arista,c360", true}, {now, "arista,w-318", false}, {now, "", false}} {
+		if got := c.i.For(c.board); got != c.want {
+			t.Errorf("%v for %q: %v, want %v", c.i.Boards, c.board, got, c.want)
+		}
+	}
 }

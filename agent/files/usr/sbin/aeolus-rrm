@@ -696,9 +696,11 @@ let mover = { at: null, wanted: null };
 
 // one_mover sees that one thing alone moves this AP's channels (0261):
 // where RRM moves them, the port's dfs-look is stopped, and it runs again
-// where RRM no longer does.
+// where RRM no longer does. In a test window it is stopped too, with RRM on
+// or off (0431): the window holds the channels still, and a look of
+// dfs-look's scans every channel. It runs again when the window is over.
 function one_mover(at) {
-	let wanted = cfg.on && cfg.moves;
+	let wanted = rrm.dfs_look_off(cfg.on, cfg.moves, still());
 	if (wanted === mover.wanted && mover.at != null && at - mover.at < MOVER_EVERY)
 		return;
 	mover.at = at;
@@ -710,11 +712,14 @@ function one_mover(at) {
 			return;
 		system(DFS_LOOK + ' disable >/dev/null 2>&1; ' + DFS_LOOK + ' stop >/dev/null 2>&1');
 		fs.writefile(DFS_LOOK_OFF, sprintf('%d\n', time()));
-		log("the port's dfs-look is stopped: RRM moves this AP's channels, and only one moves them (0261)");
+		if (cfg.on && cfg.moves)
+			log("the port's dfs-look is stopped: RRM moves this AP's channels, and only one moves them (0261)");
+		else
+			log("the port's dfs-look is stopped: a test window holds this AP's channels still (0431)");
 	} else if (fs.access(DFS_LOOK_OFF)) {
 		system(DFS_LOOK + ' enable >/dev/null 2>&1; ' + DFS_LOOK + ' start >/dev/null 2>&1');
 		fs.unlink(DFS_LOOK_OFF);
-		log("the port's dfs-look runs again: RRM moves no channels here (0261)");
+		log("the port's dfs-look runs again: RRM moves no channels here, and no test window holds them (0261, 0431)");
 	}
 }
 
@@ -2670,10 +2675,13 @@ function main() {
 			next_look = at + LOOK_EVERY;
 		}
 		if (cfg.on) {
-			if (listening) {
+			if (!rrm.scans(listening, still())) {
 				// With a scan radio in service, the serving radios never scan
 				// (0081, 0173): each only reads its own channel's counts, and
-				// what the scan radio heard is taken in (0116).
+				// what the scan radio heard is taken in (0116). Nor in a test
+				// window, on an AP without one (0430): a visit's scan takes the
+				// radio from the clients the test measures. A visit begun as the
+				// window began is let go unread.
 				for (let name, r in radios)
 					if (at >= r.due) {
 						let l = watch(r);
@@ -2683,7 +2691,7 @@ function main() {
 						r.deaf = null;
 						r.due = at + VISIT_EVERY;
 					}
-				if (at >= next_sweep) {
+				if (listening && at >= next_sweep) {
 					sweep(at);
 					next_sweep = at + SWEEP_EVERY;
 				}

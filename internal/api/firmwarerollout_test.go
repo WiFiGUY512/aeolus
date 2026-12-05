@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/WiFiGUY512/aeolus/internal/conditions"
 	"github.com/WiFiGUY512/aeolus/internal/firmware"
+	"github.com/WiFiGUY512/aeolus/internal/hierarchy"
 )
 
 // A folder names the releases its APs run, and the manager flashes them in
@@ -213,7 +215,7 @@ func TestRolloutStanding(t *testing.T) {
 	}
 	base := func() *rolloutAP {
 		return &rolloutAP{Name: "AP", Want: firmwareWant{From: "office", Releases: []string{"25.12.6-r2"}, Windows: []string{"02:00-05:00"}, Zone: "America/Chicago"},
-			Runs: runs("r1"), Image: img, Seen: now.Add(-30 * time.Second), Reported: now.Add(-30 * time.Second), Up: time.Hour, Well: true}
+			Runs: runs("r1"), Named: "25.12.6-r2", Image: img, Seen: now.Add(-30 * time.Second), Reported: now.Add(-30 * time.Second), Up: time.Hour, Well: true}
 	}
 	for _, c := range []struct {
 		name  string
@@ -224,6 +226,19 @@ func TestRolloutStanding(t *testing.T) {
 	}{
 		{"behind, in its hours", func(a *rolloutAP) {}, fwWaiting, "", true},
 		{"runs the release", func(a *rolloutAP) { a.Runs = runs("r2") }, fwCurrent, "", false},
+		// A port's builds on one revision, told apart by their tags (0427).
+		{"a build named, another build of it runs", func(a *rolloutAP) {
+			a.Named, a.Runs = "SNAPSHOT-r9-aa+v2026.10.17.1-159-ge6a703e", &firmwareState{Version: "SNAPSHOT", Revision: "r9-aa", Build: "v2026.10.17.1-208-g52922ac", Board: "b,1"}
+		}, fwWaiting, "", true},
+		{"a build named, it runs", func(a *rolloutAP) {
+			a.Named, a.Runs = "SNAPSHOT-r9-aa+v2026.10.17.1-159-ge6a703e", &firmwareState{Version: "SNAPSHOT", Revision: "r9-aa", Build: "v2026.10.17.1-159-ge6a703e", Board: "b,1"}
+		}, fwCurrent, "", false},
+		{"a release named without a build, a build of it runs", func(a *rolloutAP) {
+			a.Named, a.Runs = "SNAPSHOT-r9-aa", &firmwareState{Version: "SNAPSHOT", Revision: "r9-aa", Build: "v2026.10.17.1-208-g52922ac", Board: "b,1"}
+		}, fwCurrent, "", false},
+		{"a build named, its AP says none", func(a *rolloutAP) {
+			a.Named, a.Runs = "SNAPSHOT-r9-aa+v2026.10.17.1-159-ge6a703e", &firmwareState{Version: "SNAPSHOT", Revision: "r9-aa", Board: "b,1"}
+		}, fwCurrent, "", false},
 		{"an older agent", func(a *rolloutAP) { a.Runs = nil }, fwUnknown, "its agent does not say which image it runs", false},
 		{"no image for its board", func(a *rolloutAP) { a.Image = nil }, fwNoImage, "none of the releases has an image for its board, b,1", false},
 		{"out of its hours", func(a *rolloutAP) { a.Want.Windows = []string{"04:00-05:00"} }, fwWaiting, "its hours: 04:00-05:00", false},
@@ -276,5 +291,205 @@ func TestRolloutStanding(t *testing.T) {
 		if a.State != c.state || a.Why != c.why || a.ready() != c.ready {
 			t.Errorf("%s: %s %q ready %v, want %s %q ready %v", c.name, a.State, a.Why, a.ready(), c.state, c.why, c.ready)
 		}
+	}
+}
+
+// A kind of AP's firmware (0425): the release named for its board goes in
+// place of what is named for every kind on the same folder or above; one
+// named on an AP itself is its own; a release with no image for the board
+// is refused; and the kinds at a folder say what each runs, what it would
+// with its own unset, and what there is to choose from.
+func TestFirmwareByKind(t *testing.T) {
+	f := newFixture(t)
+	store, err := firmware.Open(filepath.Join(f.dir, "firmware"))
+	must(t, err)
+	f.api.WithFirmware(store)
+	one, _, _ := f.adopted() // a netgear,r7800
+	code, _, body := f.apDo("POST", "/v1/enroll", "", map[string]any{"mac": "02:00:00:00:00:02", "hostname": "Second", "board": "openwrt,one"}, nil)
+	if code != 201 {
+		t.Fatalf("enroll: %d %v", code, body)
+	}
+	two := body["ap"].(string)
+	if code, b := f.change("griff", map[string]any{"kind": "move", "tree": "locations", "node": two, "parent": "office"}); code != 200 {
+		t.Fatalf("adopt: %d %v", code, b)
+	}
+	// Release a has images for both kinds; b, for the R7800 alone.
+	const a, b = "25.12.5-r33051-f5dae5ece4", "25.12.6-r33100-0123456789"
+	for _, img := range [][3]string{{"25.12.5", "r33051-f5dae5ece4", "netgear,r7800"}, {"25.12.5", "r33051-f5dae5ece4", "openwrt,one"}, {"25.12.6", "r33100-0123456789", "netgear,r7800"}} {
+		if code, got, _ := f.sendBytes("POST", "/v1/firmware?name=image.bin", "griff", sysupgradeImage("image "+img[0]+img[2], img[0], img[1], img[2]), nil); code != 200 {
+			t.Fatalf("image: %d %v", code, got)
+		}
+	}
+	r7800, oneKind := FirmwareKindPath("netgear,r7800"), FirmwareKindPath("openwrt,one")
+	set := func(node string, values map[string]any) (int, map[string]any) {
+		return f.change("griff", map[string]any{"kind": "set", "tree": "locations", "node": node, "values": values})
+	}
+	wants := func(ap string) (firmwareWant, bool) {
+		t.Helper()
+		return firmwareWants(f.api.log.Snapshot(), hierarchy.NodeID(ap))
+	}
+
+	// A release with no image for the kind is refused, saying what there is.
+	if code, got := set("office", map[string]any{string(oneKind): []string{b}}); code != 400 || !strings.Contains(got["error"].(string), "for openwrt,one; for it, it has "+a) {
+		t.Errorf("a release with no image for the kind: %d %v", code, got)
+	}
+	// Every kind runs a; the R7800s run b, named for them on the same folder.
+	if code, got := set("office", map[string]any{"system.firmware.releases": []string{a}, string(r7800): []string{b}}); code != 200 {
+		t.Fatalf("set: %d %v", code, got)
+	}
+	if w, ok := wants(one); !ok || len(w.Releases) != 1 || w.Releases[0] != b || w.From != "office" {
+		t.Errorf("the R7800 wants %v %v, not %s from office", w, ok, b)
+	}
+	if w, ok := wants(two); !ok || len(w.Releases) != 1 || w.Releases[0] != a {
+		t.Errorf("the One wants %v %v, not %s", w, ok, a)
+	}
+	// The kinds at the office: each with its APs, what it runs there, what
+	// it would with its own unset, and what there is for its board.
+	kinds := func(at string) map[string]map[string]any {
+		t.Helper()
+		code, got := f.do("GET", "/v1/firmware/kinds?at="+at, "griff", nil)
+		if code != 200 {
+			t.Fatalf("kinds: %d %v", code, got)
+		}
+		out := map[string]map[string]any{}
+		for _, k := range got["kinds"].([]any) {
+			out[k.(map[string]any)["board"].(string)] = k.(map[string]any)
+		}
+		return out
+	}
+	rel := func(v any) string {
+		if v == nil {
+			return "none"
+		}
+		m := v.(map[string]any)
+		return strings.Trim(strings.Join(strings.Fields(strings.Trim(fmt.Sprint(m["releases"]), "[]")), ",")+"@"+m["from"].(string), "@")
+	}
+	k := kinds("office")
+	if r := k["netgear,r7800"]; r == nil || r["aps"] != 1.0 || rel(r["now"]) != b+"@office" || rel(r["above"]) != a+"@office" || len(r["offers"].([]any)) != 2 || r["path"] != string(r7800) {
+		t.Errorf("the R7800s at the office: %v", r)
+	}
+	if r := k["openwrt,one"]; r == nil || r["here"] != nil || rel(r["now"]) != a+"@office" || r["now"].(map[string]any)["release"] != a || len(r["offers"].([]any)) != 1 {
+		t.Errorf("the Ones at the office: %v", r)
+	}
+	// One AP's own: named on the AP itself, it is its own, ahead of its
+	// kind's; and the kinds at the AP say so.
+	if code, got := set(one, map[string]any{string(r7800): []string{a}}); code != 200 {
+		t.Fatalf("set on the AP: %d %v", code, got)
+	}
+	if w, ok := wants(one); !ok || w.Releases[0] != a || w.From != hierarchy.NodeID(one) {
+		t.Errorf("the AP's own: %v %v", w, ok)
+	}
+	if r := kinds(one)["netgear,r7800"]; r == nil || rel(r["now"]) != a+"@"+one || rel(r["above"]) != b+"@office" || len(kinds(one)) != 1 {
+		t.Errorf("the kinds at the AP: %v", kinds(one))
+	}
+	// Kept as it runs: an empty list named for the kind on the AP.
+	if code, got := set(one, map[string]any{string(r7800): []string{}}); code != 200 {
+		t.Fatalf("keep: %d %v", code, got)
+	}
+	if _, ok := wants(one); ok {
+		t.Errorf("an AP set to keep what it runs still wants a release")
+	}
+	if r := kinds(one)["netgear,r7800"]; fmt.Sprint(r["here"]) != "[]" {
+		t.Errorf("kept, here is %v", r["here"])
+	}
+}
+
+// Two builds of a port on one revision are two releases (0427): each kept
+// and listed apart, with the APs on each; each offered for its kind and
+// named by its build; a release named without its build stands, as names
+// did before, for any build of it; and an AP on another build of the
+// revision named waits to be flashed with the build named.
+func TestFirmwareBuildsApart(t *testing.T) {
+	f := newFixture(t)
+	store, err := firmware.Open(filepath.Join(f.dir, "firmware"))
+	must(t, err)
+	f.api.WithFirmware(store)
+	one, token, version := f.adopted() // a netgear,r7800
+	const rel, b159, b208 = "SNAPSHOT-r38195-7edc67adad", "v2026.10.17.1-159-ge6a703e", "v2026.10.17.1-208-g52922ac"
+	sums := map[string]string{}
+	for _, b := range []string{b159, b208} {
+		code, got, _ := f.sendBytes("POST", "/v1/firmware?name="+b+"-openwrt-ipq806x-generic-netgear_r7800-squashfs-sysupgrade.bin", "griff",
+			sysupgradeImage("build "+b, "SNAPSHOT", "r38195-7edc67adad", "netgear,r7800"), nil)
+		if code != 200 || got["release"] != rel+"+"+b {
+			t.Fatalf("image %s: %d %v", b, code, got)
+		}
+		sums[b] = got["image"].(map[string]any)["sha256"].(string)
+	}
+	// The AP runs build -159.
+	if code, _, b := f.apDo("POST", "/v1/ap/state", token, map[string]any{"version": version, "uptime": 5000, "openwrt": "SNAPSHOT",
+		"firmware": map[string]any{"dist": "OpenWrt", "version": "SNAPSHOT", "revision": "r38195-7edc67adad", "target": "ipq806x/generic", "board": "netgear,r7800", "build": b159},
+		"radios":   []any{map[string]any{"radio": "radio0", "band": "5g", "channel": 36, "width": 80, "clients": 0, "up": true, "bss": 1, "bss_want": 1}}}, nil); code != 200 {
+		t.Fatalf("state: %d %v", code, b)
+	}
+	code, got := f.do("GET", "/v1/firmware", "griff", nil)
+	by := map[string]map[string]any{}
+	for _, r := range got["releases"].([]any) {
+		by[r.(map[string]any)["id"].(string)] = r.(map[string]any)
+	}
+	if code != 200 || len(by) != 2 || by[rel+"+"+b159]["aps"] != 1.0 || by[rel+"+"+b208]["aps"] != 0.0 || by[rel+"+"+b208]["build"] != b208 || len(got["running_only"].([]any)) != 0 {
+		t.Fatalf("releases: %d %v", code, got)
+	}
+	// Its page: what it runs, by build, and each build there is an image of.
+	_, cfg := f.do("GET", "/v1/aps/"+one+"/config", "griff", nil)
+	fw := cfg["firmware"].(map[string]any)
+	if fw["release"] != rel+"+"+b159 || len(fw["fits"].([]any)) != 2 {
+		t.Fatalf("its firmware: %v", fw)
+	}
+	for _, x := range fw["fits"].([]any) {
+		if x := x.(map[string]any); (x["release"] == rel+"+"+b159) != (x["runs"] == true) {
+			t.Errorf("fit: %v", x)
+		}
+	}
+	// Both builds are offered for its kind.
+	_, kinds := f.do("GET", "/v1/firmware/kinds?at=office", "griff", nil)
+	offers := map[string]bool{}
+	for _, o := range kinds["kinds"].([]any)[0].(map[string]any)["offers"].([]any) {
+		offers[o.(map[string]any)["id"].(string)] = true
+	}
+	if !offers[rel+"+"+b159] || !offers[rel+"+"+b208] || len(offers) != 2 {
+		t.Errorf("offers: %v", offers)
+	}
+	set := func(releases ...string) (int, map[string]any) {
+		return f.change("griff", map[string]any{"kind": "set", "tree": "locations", "node": "office", "path": string(FirmwareKindPath("netgear,r7800")), "value": releases})
+	}
+	stands := func() map[string]any {
+		t.Helper()
+		_, got := f.do("GET", "/v1/firmware/rollout?under=office", "griff", nil)
+		return got["aps"].([]any)[0].(map[string]any)
+	}
+	// A build not kept is refused, saying what there is.
+	if code, got := set(rel + "+v2026.10.17.1-239-g0123456"); code != 400 || !strings.Contains(got["error"].(string), rel+"+"+b208) {
+		t.Errorf("a build not kept: %d %v", code, got)
+	}
+	// Named without its build, any build of it: the AP runs it.
+	if code, got := set(rel); code != 200 {
+		t.Fatalf("named without a build: %d %v", code, got)
+	}
+	if a := stands(); a["state"] != "current" || a["runs"] != rel+"+"+b159 {
+		t.Errorf("named without a build: %v", a)
+	}
+	// Build -208 named: the AP on -159 waits, to be flashed with -208.
+	if code, got := set(rel + "+" + b208); code != 200 {
+		t.Fatalf("named by build: %d %v", code, got)
+	}
+	if a := stands(); a["state"] != "waiting" || a["release"] != rel+"+"+b208 {
+		t.Errorf("named by build: %v", a)
+	}
+	// Flashed from its page with -208: asked by the build, of that image;
+	// -159, which it runs, only asked again.
+	if code, got := f.do("POST", "/v1/aps/"+one+"/firmware", "griff", map[string]any{"release": rel + "+" + b159}); code != 409 {
+		t.Errorf("the build it runs: %d %v", code, got)
+	}
+	if code, got := f.do("POST", "/v1/aps/"+one+"/firmware", "griff", map[string]any{"release": rel + "+" + b208}); code != 200 {
+		t.Fatalf("flash: %d %v", code, got)
+	}
+	_, _, body := f.apDo("GET", "/v1/ap/actions", token, nil, nil)
+	acts, _ := body["actions"].([]any)
+	if len(acts) != 1 {
+		t.Fatalf("actions: %v", body["actions"])
+	}
+	p := acts[0].(map[string]any)["params"].(map[string]any)
+	if p["release"] != rel+"+"+b208 || p["sha256"] != sums[b208] {
+		t.Errorf("asked: %v", p)
 	}
 }

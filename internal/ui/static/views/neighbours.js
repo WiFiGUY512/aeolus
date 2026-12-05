@@ -7,7 +7,7 @@
 // switch and policy rows.
 
 import { h, link } from '../dom.js';
-import { bandName, origin, group, value, ago, quiet } from '../format.js';
+import { bandName, origin, group, value, ago, quiet, tip } from '../format.js';
 import { schema } from '../api.js';
 import { followButton } from './follow.js';
 import { fieldsForm, changedValues } from './edit.js';
@@ -161,7 +161,7 @@ export function onOff(ctx, at, path, policy, edits) {
 		draw();
 	}
 	const row = h('div', { class: 'row' },
-		h('div', { class: 'label' }, what),
+		h('div', { class: tip(path) ? 'label described' : 'label', title: tip(path) }, what),
 		h('div', { class: 'value' }, may ? [sw, !field && h('span', { class: 'sealed' }, ' not set')] : field ? (on ? 'on' : 'off') : h('span', { class: 'sealed' }, 'off (not set)'),
 			path === 'apc.enabled' && !rrmWas && on && h('span', { class: 'sub' }, ' (needs neighbours on)')),
 		field && origin('locations', node, field, (id) => ctx.name('locations', id)),

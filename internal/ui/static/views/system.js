@@ -53,7 +53,7 @@ const SECTIONS = [
 		'The APs here are off or being worked on, on purpose: their alerts are still listed and kept, said to be in maintenance, but none is sent or counted. One that outlasts the maintenance is sent once it ends.'],
 	// The firmware the manager flashes the APs here with (0367).
 	['Firmware', ['system.firmware.releases', 'system.firmware.windows'],
-		'Of the images the manager keeps, which are added on the Org’s Settings, under Firmware.'],
+		'For every kind of AP here, in order: each AP runs the first with an image for its board. A kind’s own, named under Firmware by kind of AP, goes ahead of these. Of the images the manager keeps, which are added on the Org’s Settings, under Firmware.'],
 	// The manager's own releases, set at the Org (0183).
 	['Updates', ['system.updates.channel', 'system.updates.automatic', 'system.updates.window'],
 		'The manager’s own releases. It looks for a newer one once a day; the APs then update their agents from it by themselves.'],

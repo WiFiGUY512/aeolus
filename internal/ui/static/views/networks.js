@@ -55,7 +55,7 @@ const SECTIONS = [
 	// clients in (0070, 0098, 0112).
 	['AAA', ['radius.mac_auth', 'radius.passphrases', 'radius.auth_server', 'radius.auth_port', 'radius.auth_secret', 'radius.acct_server', 'radius.acct_port', 'radius.acct_secret', 'radius.nas_id',
 		// A second server, for when the first does not answer (0376).
-		'radius.backup.auth_server', 'radius.backup.auth_port', 'radius.backup.auth_secret', 'radius.backup.acct_server', 'radius.backup.acct_port', 'radius.backup.acct_secret', 'radius.retry_primary',
+		'radius.backup.auth_server', 'radius.backup.auth_port', 'radius.backup.auth_secret', 'radius.retry_primary', 'radius.backup.acct_server', 'radius.backup.acct_port', 'radius.backup.acct_secret',
 		'radius.vlans', 'radius.vlan_required', 'radius.das.client', 'radius.das.secret', 'radius.das.port',
 		// The user a client test signs in as (0124).
 		'radius.test.user', 'radius.test.password', 'radius.test.method',
@@ -66,17 +66,108 @@ const SECTIONS = [
 	['Captive portal', ['portal', 'portal_title', 'portal_text', 'portal_session', 'portal_garden'],
 		'A page each AP serves, which guests agree at or type a voucher’s code at before they are let on. For any network whose clients are all on its own segment: not one whose keys or RADIUS server put some in VLANs of their own. Switching it on or off restarts the network’s Wi-Fi on each AP, once.', 'switch'],
 	// What its clients may reach, held by each AP's firewall (0370).
-	['What its clients reach', ['reach', 'reach_also'], null, 'fold'],
+	['What its clients reach', ['reach', 'reach_also'], 'Everything its network reaches, unless this is a network for guests.', 'fold'],
 	// How fast its clients go, and what class their traffic rides (0373).
-	['How fast its clients go', ['rate_limit.down_kbps', 'rate_limit.up_kbps', 'rate_limit.total_down_kbps', 'rate_limit.total_up_kbps', 'traffic_class'], null, 'fold'],
-	['Roaming and steering', ['roaming.ft', 'roaming.rrm', 'roaming.btm', 'steering.suggest', 'steering.community', 'steering.keep_6g', 'steering.keep_6g_from', 'steering.keep_6g_under', 'steering.hold_back', 'steering.sticky', 'steering.sticky_signal', 'steering.sticky_margin', 'steering.sticky_floor', 'steering.sticky_hold_down',
+	['How fast its clients go', ['rate_limit.down_kbps', 'rate_limit.up_kbps', 'rate_limit.total_down_kbps', 'rate_limit.total_up_kbps', 'traffic_class'], 'No limit and no class, unless a network must be held back, as one for guests.', 'fold'],
+	// Roaming, which the device decides, apart from steering, which Aeolus
+	// does (Griff, 2026-12-01, 0429). 802.11k and 802.11v are roaming's:
+	// the ways of steering that ask devices to move turn them on.
+	['Roaming', ['roaming.ft', 'roaming.ft_required', 'roaming.rrm', 'roaming.btm'],
+		'Devices choose their own AP, and move when they will: these help them move well. Neighbor reports and AP suggestions suit nearly every network. Fast roaming keeps calls going as people walk, though some older devices cannot join with it.', 'fold'],
+	// Less is more (0428): each way of steering is for a problem seen, not
+	// to be turned on because it is there. By what it moves a device to: a
+	// band, or an AP.
+	['Steering', ['§Which band', 'steering.suggest', 'steering.hold_back', 'steering.keep_6g', 'steering.keep_6g_from', 'steering.keep_6g_under', 'steering.community',
+		'§Which AP', 'steering.sticky', 'steering.sticky_signal', 'steering.sticky_margin', 'steering.sticky_floor', 'steering.sticky_hold_down', 'steering.sticky_scan',
 		// A full radio shares its clients (0381).
-		'steering.balance', 'steering.balance_clients', 'steering.balance_by'], null, 'fold'],
+		'steering.balance', 'steering.balance_clients', 'steering.balance_by'],
+	'Aeolus asks devices to move, or holds them off. Each way is for a problem you have seen on this network: turn on the one for it, and watch the network’s steering record to see that it helps. More of them is not better: they can work against each other, and against the devices’ own roaming.', 'fold'],
 	// How many failures running of a client test make an alert (0182).
 	['Client tests', ['alert_after'], null, 'fold'],
 	// The DHCP servers it has: another is a rogue (0160).
 	['DHCP', ['dhcp_servers'], null, 'fold'],
 ];
+
+// UNDER is what belongs under what (Griff, 2026-12-01, 0428): a setting
+// that means something only with another is drawn indented under it, as in
+// an outline, so it is plain what it is of. One under a switch shows only
+// while the switch is on. Each list follows its parent in SECTIONS.
+const UNDER = {
+	'roaming.ft': ['roaming.ft_required'],
+	'transport.primary.type': ['transport.primary.vlan', 'transport.primary.concentrator', 'transport.primary.vni', 'transport.primary.probe'],
+	'transport.fallback.type': ['transport.fallback.vlan', 'transport.fallback.concentrator', 'transport.fallback.vni', 'transport.fallback.probe', 'transport.switching'],
+	'transport.switching': ['transport.ha', 'transport.failback', 'transport.holddown'],
+	'radius.mac_auth': ['radius.passphrases'],
+	'radius.auth_server': ['radius.auth_port', 'radius.auth_secret'],
+	'radius.acct_server': ['radius.acct_port', 'radius.acct_secret'],
+	'radius.backup.auth_server': ['radius.backup.auth_port', 'radius.backup.auth_secret', 'radius.retry_primary'],
+	'radius.backup.acct_server': ['radius.backup.acct_port', 'radius.backup.acct_secret'],
+	'radius.vlans': ['radius.vlan_required'],
+	'radius.das.client': ['radius.das.secret', 'radius.das.port'],
+	'radius.test.user': ['radius.test.password', 'radius.test.method'],
+	'reach': ['reach_also'],
+	'steering.keep_6g': ['steering.keep_6g_from', 'steering.keep_6g_under'],
+	'steering.sticky': ['steering.sticky_signal', 'steering.sticky_margin', 'steering.sticky_floor', 'steering.sticky_hold_down', 'steering.sticky_scan'],
+	'steering.balance': ['steering.balance_clients', 'steering.balance_by'],
+};
+
+// outline draws each setting of a network's form under the one it is of,
+// a level deeper for each (UNDER), and shows those under a switch only
+// while it is on, keep_6g's as its own rule says. It returns how to show
+// them again, for a rule that changes what is on without a change event,
+// as a switch held off.
+function outline(prefix, rows) {
+	const depth = (k) => {
+		for (const [p, kids] of Object.entries(UNDER)) if (kids.includes(k)) return 1 + depth(p);
+		return 0;
+	};
+	for (const [path, r] of rows) {
+		const d = path.startsWith(prefix) ? depth(path.slice(prefix.length)) : 0;
+		if (d) r.row.classList.add('under', `under${Math.min(d, 2)}`);
+	}
+	const switches = ['roaming.ft', 'steering.sticky', 'steering.balance'];
+	const sync = () => {
+		for (const p of switches) {
+			const on = !!rows.get(prefix + p)?.it.el.checked;
+			for (const k of UNDER[p]) {
+				const r = rows.get(prefix + k)?.row;
+				if (r) r.hidden = !on;
+			}
+		}
+	};
+	for (const p of switches) rows.get(prefix + p)?.it.el.addEventListener('change', sync);
+	sync();
+	return sync;
+}
+
+// ASKS are the ways of steering that ask devices to move, through 802.11k
+// and 802.11v (0429), by what each is called.
+const ASKS = [['steering.suggest', 'Suggest a higher band'], ['steering.sticky', 'Move sticky clients'], ['steering.balance', 'Balance clients between APs']];
+
+// heldOn is holdable's other half (0429): a switch held on, as 802.11k and
+// 802.11v are while a way of steering uses them, saying why beside it.
+// Held, it sends what the person made of it, and nothing for its being held:
+// turned on from off by hand, it is set on. Let go, it is as it was.
+function heldOn(r) {
+	if (!r) return () => {};
+	const el = r.it.el, locked = el.disabled, changed = r.it.changed, read = r.it.read, initial = el.checked;
+	const note = h('span', { class: 'sub', hidden: true });
+	el.after(note);
+	let held = false, was = el.checked;
+	r.it.read = () => (held ? was : read());
+	r.it.changed = () => (held ? was !== initial : changed());
+	return (on, why) => {
+		note.textContent = why || '';
+		if (on === held) return;
+		held = on;
+		if (on) {
+			was = el.checked;
+			el.checked = true;
+		} else el.checked = was;
+		el.disabled = on || locked;
+		note.hidden = !on;
+	};
+}
 
 // What a captive portal's kinds are called in its list (0371, 0372).
 const PORTAL_KINDS = { click: 'Click-through: guests agree on a page', voucher: 'Voucher: guests type a code' };
@@ -906,10 +997,11 @@ function form(d, net, fields, folder, lib, names) {
 	const keys = Object.keys(d.fields).filter((k) => k.startsWith('network.*.')).map((k) => k.slice('network.*.'.length));
 	const placed = new Set(SECTIONS.flatMap(([, ks]) => ks));
 	const sections = [...SECTIONS, [MORE, keys.filter((k) => !placed.has(k)).sort()]]
-		.map(([title, ks, intro, how]) => [title, ks.map((k) => prefix + k), intro, how]);
+		.map(([title, ks, intro, how]) => [title, ks.map((k) => (k.startsWith('§') ? k : prefix + k)), intro, how]);
 	const byPath = Object.fromEntries(Object.entries(fields).map(([k, r]) => [prefix + k, r]));
 	const { body, inputs, rows, parts } = fieldsForm(d, sections, byPath, folder, MORE);
 	pickers(prefix, rows, inputs, lib);
+	const reoutline = outline(prefix, rows);
 	const typeOf = (slot) => rows.get(`${prefix}transport.${slot}.type`)?.it.el.value;
 	// A network may have no fallback: None, beside VLAN and VXLAN (Griff,
 	// 2026-10-11). The list had it only for a network that had none yet, as
@@ -1077,11 +1169,32 @@ function form(d, net, fields, folder, lib, names) {
 		const onSix = !six || six.checked;
 		hold6(!onSix);
 		for (const k of ['steering.keep_6g_from', 'steering.keep_6g_under']) show(k, onSix && !!keep?.checked);
+		reoutline();
 	};
 	security?.addEventListener('change', uses);
 	six?.addEventListener('change', uses);
 	keep?.addEventListener('change', uses);
 	uses();
+	// 802.11k and 802.11v (0429). The ways of steering that ask devices to
+	// move use both: while one is on, they show on, held, saying which;
+	// either set off by hand, as for a device that misbehaves with it, stays
+	// off, and those ways are held off, saying why. Unset, they follow.
+	const kv = ['roaming.rrm', 'roaming.btm'].map((k) => [k, rows.get(prefix + k)]).filter(([, r]) => r);
+	const holdOn = kv.map(([, r]) => heldOn(r));
+	const holdAsk = ASKS.map(([k]) => holdable(rows.get(prefix + k), 'Needs neighbor reports (11k) and AP suggestions (11v), set off here'));
+	// What the draft makes of each: what the person changed it to, else what
+	// is in force, set or unset.
+	const draft = (k, r) => (r.it.changed() ? r.it.read() : fields[k]?.value);
+	const asks = () => {
+		const off = kv.some(([k, r]) => draft(k, r) === false);
+		for (const hold of holdAsk) hold(off);
+		const using = ASKS.filter(([k]) => rows.get(prefix + k)?.it.el.checked).map(([, name]) => name);
+		for (const hold of holdOn) hold(!off && using.length > 0, `on: ${using.join(', ')} ${using.length === 1 ? 'uses' : 'use'} it`);
+		reoutline();
+	};
+	for (const k of [...ASKS.map(([x]) => x), 'roaming.rrm', 'roaming.btm'])
+		rows.get(prefix + k)?.it.el.addEventListener('change', asks);
+	asks();
 	// A passphrase for the PSK modes; a RADIUS server for the enterprise ones
 	// (0098), and for another network once MAC authentication is ticked
 	// (0112), which only such a network offers. A server's disconnects are

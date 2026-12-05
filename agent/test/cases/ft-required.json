@@ -1,0 +1,119 @@
+{
+	"about": "802.11r required (0429), and 802.11v set off by hand (0429), on the C-360. The Enterprise network and the WPA2/WPA3 one require 802.11r: each BSS offers its fast-roaming key management alone, after the line OpenWrt writes, FT-EAP for the one and FT-SAE FT-PSK for the other (FT-SAE alone on 6 GHz), with RSN overriding (25.12's) and SAE-EXT-KEY (the port's) off. The IoT network, WPA2, requires it too: FT-PSK. The lab network has 802.11v set off and asks for suggest, sticky and hold back: 802.11v stays off and so does 802.11k, suggest and sticky are held off, and hold back, which asks nothing through them, is steered.",
+	"current": "c360-current.json",
+	"facts": {
+		"uplink": "eth0",
+		"radios": {
+			"radio0": {
+				"htmodes": [
+					"HE20",
+					"HE40",
+					"HE80",
+					"HE160"
+				]
+			},
+			"radio1": {
+				"htmodes": [
+					"HE20",
+					"HE40"
+				]
+			},
+			"radio3": {
+				"htmodes": [
+					"HE20",
+					"HE40",
+					"HE80",
+					"HE160"
+				]
+			}
+		},
+		"eap": true,
+		"ap": "ap-30862def2fff"
+	},
+	"intent": {
+		"system": {
+			"country": "US",
+			"poll": 60
+		},
+		"network": {
+			"corp": {
+				"ssid": "Aeolus Corp",
+				"security": "wpa2-wpa3-enterprise",
+				"radius": {
+					"auth_server": "192.168.20.5",
+					"auth_secret": "fixture-radius-secret",
+					"acct_server": "192.168.20.5",
+					"nas_id": "aeolus-c360"
+				},
+				"transport": {
+					"primary": {
+						"type": "vlan",
+						"vlan": 20
+					}
+				},
+				"roaming": {
+					"ft": true,
+					"ft_required": true
+				}
+			},
+			"home": {
+				"ssid": "Home Wi-Fi",
+				"security": "wpa2-wpa3",
+				"passphrase": "fixture-passphrase-1",
+				"roaming": {
+					"ft": true,
+					"ft_required": true,
+					"rrm": true,
+					"btm": true
+				},
+				"transport": {
+					"primary": {
+						"type": "vlan",
+						"vlan": 20
+					}
+				}
+			},
+			"iot": {
+				"ssid": "Home_Wi-Fi_IoT",
+				"security": "wpa2-psk",
+				"passphrase": "fixture-passphrase-2",
+				"bands": [
+					"2g"
+				],
+				"roaming": {
+					"ft": true,
+					"ft_required": true
+				},
+				"transport": {
+					"primary": {
+						"type": "vlan",
+						"vlan": 10
+					}
+				}
+			},
+			"lab": {
+				"ssid": "Aeolus Lab",
+				"security": "wpa2-psk",
+				"passphrase": "fixture-passphrase-3",
+				"bands": [
+					"5g"
+				],
+				"roaming": {
+					"btm": false
+				},
+				"steering": {
+					"suggest": true,
+					"sticky": true,
+					"hold_back": true
+				},
+				"transport": {
+					"primary": {
+						"type": "vlan",
+						"vlan": 20
+					}
+				}
+			}
+		}
+	},
+	"errors": []
+}

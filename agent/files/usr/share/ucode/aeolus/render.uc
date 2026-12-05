@@ -99,6 +99,10 @@ const ENCRYPTION = {
 	'wpa2-enterprise': 'wpa2', 'wpa3-enterprise': 'wpa3', 'wpa2-wpa3-enterprise': 'wpa3-mixed',
 };
 const NEEDS_KEY = { 'wpa2-psk': true, 'wpa3-sae': true, 'wpa2-wpa3': true };
+// The fast-roaming key management alone of each encryption (0429), for a
+// network whose 802.11r is required: OpenWrt offers it beside the usual,
+// and has no option to offer it alone.
+const FT_ONLY = { 'psk2': 'FT-PSK', 'sae': 'FT-SAE', 'sae-mixed': 'FT-SAE FT-PSK', 'wpa2': 'FT-EAP', 'wpa3': 'FT-EAP', 'wpa3-mixed': 'FT-EAP' };
 // 802.1X, against a RADIUS server (0098).
 const ENTERPRISE = { 'wpa2-enterprise': true, 'wpa3-enterprise': true, 'wpa2-wpa3-enterprise': true };
 // 802.11r roams the keys a client's sign-in made (0423): a network that
@@ -165,14 +169,17 @@ function interface_name(network) {
 // how long one put off is kept off (0289).
 function steered(net) {
 	let s = net.steering ?? {};
+	// 802.11k or 802.11v set off by hand stays off, and holds off the ways
+	// that ask clients to move through them (0429): unset, they follow.
+	let held = net.roaming?.rrm === false || net.roaming?.btm === false;
 	return {
-		suggest: !!(s.suggest ?? net.band_steering), hold: !!s.hold_back, sticky: !!s.sticky, community: !!s.community, keep: !!s.keep_6g, weak: s.sticky_signal ?? -80,
+		suggest: !held && !!(s.suggest ?? net.band_steering), hold: !!s.hold_back, sticky: !held && !!s.sticky, community: !!s.community, keep: !!s.keep_6g, weak: s.sticky_signal ?? -80,
 		margin: s.sticky_margin ?? 5, floor: s.sticky_floor ?? -65, hold_down: s.sticky_hold_down ?? 10,
 		scan: !!s.sticky_scan,
 		// Keep on 6 GHz's own lines (0421), each as unset where it is not set.
 		keep_from: s.keep_6g_from, keep_under: s.keep_6g_under,
 		// Balance (0381): a full radio asks clients to a less full AP.
-		balance: !!s.balance, balance_clients: s.balance_clients ?? 30, balance_by: s.balance_by ?? 5,
+		balance: !held && !!s.balance, balance_clients: s.balance_clients ?? 30, balance_by: s.balance_by ?? 5,
 	};
 }
 
@@ -1055,6 +1062,18 @@ function iface_options(net, radio, band, network, btm, id, ap) {
 		if (ENTERPRISE[net.security])
 			o.sae_pwe = '0';
 		o.hostapd_bss_options = ['pmk_r1_push=1', `rxkh_file=${FT_DIR}/${iface_name(id, radio)}`];
+		// Required (0429): its fast-roaming key management alone, said last,
+		// so it is hostapd's over the line OpenWrt writes. The usual is kept
+		// out of the elements beside it too: 25.12's RSN overriding copies it
+		// into one of its own (rsn_override), and the port's Wi-Fi 7 offers
+		// SAE-EXT-KEY in another (sae_ext_key). Each option is the one build's
+		// alone; the other logs it as unknown, and does nothing with it.
+		let only = net.roaming.ft_required ? FT_ONLY[o.encryption] : null;
+		if (only) {
+			push(o.hostapd_bss_options, `wpa_key_mgmt=${only}`);
+			o.rsn_override = '0';
+			o.sae_ext_key = '0';
+		}
 	}
 	// Transition Disable where the network says (0297): hostapd's own
 	// option, as OpenWrt 25.12's wifi-scripts have none, so every AP sends it.

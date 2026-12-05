@@ -131,7 +131,13 @@ func (s *Server) prepareValue(tree change.TreeName, p hierarchy.Path, raw json.R
 	// The releases a folder's APs run (0367), each one the manager keeps
 	// an image of, checked here for the same reason.
 	if tree == change.Locations && p == FirmwareReleasesPath {
-		if err := s.checkFirmwareReleases(raw); err != nil {
+		if err := s.checkFirmwareReleases(raw, ""); err != nil {
+			return raw, err
+		}
+	}
+	// And those a kind of AP runs (0425), each with an image for its board.
+	if board, ok := firmwareKindOf(p); tree == change.Locations && ok {
+		if err := s.checkFirmwareReleases(raw, board); err != nil {
 			return raw, err
 		}
 	}

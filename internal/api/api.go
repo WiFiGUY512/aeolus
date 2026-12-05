@@ -52,6 +52,7 @@ type Server struct {
 	agents    *bundle.Store     // the agent bundles it offers its APs (0079); nil if none
 	agent     bundle.Bundle     // its own release's bundle
 	firmware  *firmware.Store   // the sysupgrade images it keeps for its APs (0361); nil if none
+	catalog   *firmware.Catalog // where it may fetch them from by model (0426); nil if nowhere
 	updates   string            // where the updater takes requests and says what came of them (0183); "" if none
 	files     []string          // the manager's database files, whose sizes its health says (0219)
 	version   string            // its own release, as whoami says it; "" unless told
@@ -263,6 +264,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/firmware/files/{sha256}", s.firmwareFile)
 	mux.Handle("POST /v1/aps/{ap}/firmware", s.auth(s.flash))
 	mux.Handle("GET /v1/firmware/rollout", s.auth(s.firmwareRollout))
+	mux.Handle("GET /v1/firmware/kinds", s.auth(s.firmwareKinds))
+	mux.Handle("GET /v1/firmware/catalog", s.auth(s.firmwareCatalog))
+	mux.Handle("POST /v1/firmware/fetch", s.auth(s.firmwareFetch))
 	mux.Handle("GET /v1/firmware/soak", s.auth(s.firmwareSoak))
 	// How alerts are handled (0369): the kinds there are, a person's word
 	// that they have one in hand, and a test of where a node's go.

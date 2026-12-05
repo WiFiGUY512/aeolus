@@ -14,7 +14,7 @@ import { moveButton } from './move.js';
 import { healthBrief } from './health.js';
 import { OTHER_RADIO_PATHS } from './otherradios.js';
 import { updatesPanel, managerPanel } from './updates.js';
-import { firmwarePanel, soakPanel, rolloutChip } from './firmware.js';
+import { firmwarePanel, soakPanel, rolloutChip, kindsPanel, kindFirmware } from './firmware.js';
 import { backupsPanel } from './backups.js';
 import { certificatePanel } from './certificate.js';
 import { gone } from './onnow.js';
@@ -236,7 +236,7 @@ export async function systemSection(ctx, here, page, edit, live, shared) {
 		: h('div', { class: 'banner info' }, 'No system settings here.'));
 	// Where it is, and all below it, on the map (0169), after the settings
 	// (0284).
-	if (!edit) return [updates, health, backups, certificate, images, soak, panels(), placeMap(ctx, here, page, null)];
+	if (!edit) return [updates, health, backups, certificate, images, soak, await kindsPanel(ctx, here, page), panels(), placeMap(ctx, here, page, null)];
 	const d = await schema();
 	const isAP = page.node.kind === 'ap';
 	const says = {
@@ -248,7 +248,7 @@ export async function systemSection(ctx, here, page, edit, live, shared) {
 		notes: (values) => [systemNote(Object.keys(values))],
 	};
 	let save = shared;
-	if (save) save.also((p) => p.startsWith('system.') || p.startsWith('notify.') || p.startsWith('maintenance.') || p.startsWith('health.'), says);
+	if (save) save.also((p) => p.startsWith('system.') || p.startsWith('notify.') || p.startsWith('maintenance.') || p.startsWith('health.') || kindFirmware(p), says);
 	else save = pageSave(ctx, 'locations', here, says);
 	const box = h('div', { class: 'edit flush' });
 	return [
@@ -258,6 +258,7 @@ export async function systemSection(ctx, here, page, edit, live, shared) {
 		certificate,
 		images,
 		soak,
+		await kindsPanel(ctx, here, page, save),
 		h('div', { class: 'below' },
 			h('button', { type: 'button', class: 'button', title: 'Every system setting, set here or not, in one form', onclick: () => box.firstChild || systemEditor(ctx, d, here, page.node.name, page.fields, box, { save }) }, 'More settings…')),
 		box,

@@ -487,6 +487,16 @@ printf('widen: none %J %J\n', rrm.widen(blk(36, 30, []), [], close, 20), rrm.wid
 printf('switch to 36/160 %s\n', rrm.chan_switch(rrm.switch_args('5g', 36, 160, 'HE80', 5)));
 printf('switch back to 36/80 %s\n', rrm.chan_switch(rrm.switch_args('5g', 36, 80, 'HE160', 5)));
 
+// The serving radios scan to visit channels only on an AP without a scan
+// radio in service, and outside a test window (0430).
+printf('scans: alone %J, scan radio %J, window %J, both %J\n', rrm.scans(false, false), rrm.scans(true, false), rrm.scans(false, true), rrm.scans(true, true));
+
+// The port's dfs-look is kept stopped where RRM moves channels (0261), and
+// in a test window with RRM on or off (0431).
+printf('dfs-look off: moving %J, moves off %J, rrm off %J, window rrm off %J, window moving %J\n',
+	rrm.dfs_look_off(true, true, false), rrm.dfs_look_off(true, false, false), rrm.dfs_look_off(false, true, false),
+	rrm.dfs_look_off(false, false, true), rrm.dfs_look_off(true, true, true));
+
 // A channel kept for a client that keeps to one (0411): this AP's, read
 // from RRM's section, the first of each band, 2.4 GHz alone; every such
 // client's; and what a keep asks of a radio: to move to the channel kept

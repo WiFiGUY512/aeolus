@@ -17,6 +17,10 @@ import (
 
 // encryption is the UCI encryption for each security mode. A cipher suffix
 // ("psk2+ccmp") is accepted.
+// ftOnly is the fast-roaming key management alone of each encryption
+// (0429), for a network whose 802.11r is required.
+var ftOnly = map[string]string{"psk2": "FT-PSK", "sae": "FT-SAE", "sae-mixed": "FT-SAE FT-PSK", "wpa2": "FT-EAP", "wpa3": "FT-EAP", "wpa3-mixed": "FT-EAP"}
+
 var encryption = map[string]string{
 	"open":      "none",
 	"owe":       "owe",
@@ -288,6 +292,7 @@ func (k *checker) iface(id string, n map[string]any, r device, s *uci.Section) {
 			k.add("%s: encryption is %q, want %q for %s", where, got, want, security)
 		}
 	}
+	enc := want
 	// Passphrases from the RADIUS server (0115): OpenWrt's ppsk, and no key
 	// of the network's own, which hostapd would not use. Anywhere else, no
 	// ppsk: it would refuse every device the server gives no passphrase.
@@ -418,8 +423,25 @@ func (k *checker) iface(id string, n map[string]any, r device, s *uci.Section) {
 	// whom it reads from the agent's file (0224); with transition_disable,
 	// Transition Disable for the newer way the network has (0297).
 	var bss []string
+	// 802.11r required (0429): its fast-roaming key management alone, after
+	// the line OpenWrt writes, and neither 25.12's RSN overriding nor the
+	// port's SAE-EXT-KEY to offer the usual beside it.
+	only := ""
+	if req, _ := roaming["ft_required"].(bool); ft && req {
+		only = ftOnly[enc]
+	}
 	if ft {
 		bss = append(bss, "pmk_r1_push=1", "rxkh_file="+FTDir+"/"+s.Name)
+		if only != "" {
+			bss = append(bss, "wpa_key_mgmt="+only)
+		}
+	}
+	for _, opt := range []string{"rsn_override", "sae_ext_key"} {
+		if only != "" {
+			k.option(where, s, opt, "0")
+		} else if got, ok := s.Option(opt); ok {
+			k.add("%s: %s is %q, but the network's 802.11r is not required", where, opt, got)
+		}
 	}
 	if td := radio.TransitionDisable(security); td != "" && n["transition_disable"] == true {
 		bss = append(bss, "transition_disable="+td)

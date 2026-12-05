@@ -106,6 +106,7 @@ func newServer(args []string, stderr io.Writer) (*http.Server, func(), func() er
 	agentDir := fs.String("agent-bundles", envOr("AEOLUS_AGENT_BUNDLES", ""), "directory for the agent bundles APs update from, or off (0079; default: agent beside the change log)")
 	backupDir := fs.String("backups", envOr("AEOLUS_BACKUPS", ""), "directory the manager keeps backups of itself in, or off (0374; default: backups beside the change log)")
 	firmwareDir := fs.String("firmware", envOr("AEOLUS_FIRMWARE", ""), "directory for the sysupgrade images the manager keeps for its APs, or off (0361; default: firmware beside the change log)")
+	firmwareSources := fs.String("firmware-sources", envOr("AEOLUS_FIRMWARE_SOURCES", firmware.DefaultSources), "where the manager may fetch sysupgrade images from for its kinds of AP, when an admin asks: openwrt, openwrt=<base URL>, github:<owner>/<repo>, comma between; or off (0426)")
 	suggestTo := fs.String("suggest-to", envOr("AEOLUS_SUGGEST_TO", ""), "an http or https URL that suggestions made on the pages are sent on to, as JSON; empty or off keeps them on this manager (0323)")
 	if err := fs.Parse(args); err != nil {
 		return nil, nil, nil, err
@@ -254,6 +255,13 @@ func newServer(args []string, stderr io.Writer) (*http.Server, func(), func() er
 		} else {
 			slog.Info("firmware images", "dir", dir)
 			apiServer = apiServer.WithFirmware(store)
+			// Where it may fetch them from, when an admin asks (0426).
+			if sources, err := firmware.ParseSources(*firmwareSources); err != nil {
+				return nil, nil, nil, err
+			} else if len(sources) > 0 {
+				slog.Info("firmware sources", "sources", *firmwareSources)
+				apiServer = apiServer.WithFirmwareCatalog(firmware.NewCatalog(sources, nil, "aeolus-firmware"))
+			}
 		}
 	}
 	// The agent this build carries, kept with the releases before it, for

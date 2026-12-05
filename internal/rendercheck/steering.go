@@ -90,6 +90,11 @@ func steeredOf(n map[string]any) steered {
 			out.balanceWith[f.name] = int(v)
 		}
 	}
+	// 802.11k or 802.11v set off by hand holds off the ways that ask
+	// clients to move through them (0429); unset, they follow.
+	if r := obj(n, "roaming"); r["rrm"] == false || r["btm"] == false {
+		out.suggest, out.sticky, out.balance = false, false, false
+	}
 	return out
 }
 

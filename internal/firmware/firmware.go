@@ -11,8 +11,9 @@
 // A release is the images of one build: OpenWrt 25.12.5 for every board it
 // has, or one build of a port for the boards of that port. It is named by
 // what its images say, the version and the revision, as 25.12.5-r33051-
-// f5dae5ece4. An AP says the same two of what it runs, so the manager can
-// tell whether an AP runs a release without a table of its own.
+// f5dae5ece4; a port's build, by its tag too, which its image's name
+// carries (0260, 0427). An AP says the same of what it runs, so the manager
+// can tell whether an AP runs a release without a table of its own.
 package firmware
 
 import (
@@ -34,6 +35,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/WiFiGUY512/aeolus/internal/library"
 	"github.com/WiFiGUY512/aeolus/internal/wholefile"
 )
 
@@ -63,9 +65,9 @@ type Image struct {
 	Build string `json:"build,omitempty"`
 }
 
-// Release is the name of the build an image is of: its version and its
-// revision.
-func (i Image) Release() string { return ReleaseOf(i.Version, i.Revision) }
+// Release is the name of the build an image is of (0427): its version and
+// its revision, and the tag of the port build it is, where it is one.
+func (i Image) Release() string { return NameOf(i.Version, i.Revision, i.Build) }
 
 // ReleaseOf names a release by a version and a revision, as an image and an
 // AP each say them. Without both it names none.
@@ -76,8 +78,72 @@ func ReleaseOf(version, revision string) string {
 	return version + "-" + revision
 }
 
-// For says whether the image is for a board, as an AP names its own.
-func (i Image) For(board string) bool { return board != "" && slices.Contains(i.Boards, board) }
+// NameOf names a build (0427): its release, as ReleaseOf, and where it is a
+// port's build, a "+" and the build's tag, as SNAPSHOT-r38195-7edc67adad+
+// v2026.10.17.1-159-ge6a703e. A port builds many times on one revision of
+// OpenWrt; by its tag, each build is a release of its own.
+func NameOf(version, revision, build string) string {
+	r := ReleaseOf(version, revision)
+	if r == "" || !wholeTag.MatchString(build) {
+		return r
+	}
+	return r + "+" + build
+}
+
+// SplitName is a release's name as its release and its build's tag, ""
+// where it names none. A revision may hold a "+" of its own, as
+// r0+1192-a5e96c837ea of a tree with commits of its own: only a tag after
+// the last one is a build.
+func SplitName(name string) (release, build string) {
+	if m := builtRE.FindStringSubmatch(name); m != nil {
+		return m[1], m[2]
+	}
+	return name, ""
+}
+
+// Names says whether a release named for APs to run, as a folder names
+// one, names the build id (0427): the same build; or, where the name says
+// no build, as OpenWrt's own releases say none and every name did before
+// 0427, any build of its release.
+func Names(name, id string) bool {
+	if name == "" || id == "" {
+		return false
+	}
+	if name == id {
+		return true
+	}
+	rel, build := SplitName(name)
+	if build != "" {
+		return false
+	}
+	of, _ := SplitName(id)
+	return rel == of
+}
+
+// Runs says whether an AP that runs the build runs, by its name, runs the
+// release named: as Names; and also where the AP says no build, of a
+// release named by its build, as an image whose description names none:
+// what it runs cannot be told from the build named, and it is not flashed
+// again and again for it.
+func Runs(name, runs string) bool {
+	if Names(name, runs) {
+		return true
+	}
+	rel, _ := SplitName(name)
+	of, build := SplitName(runs)
+	return runs != "" && build == "" && rel == of
+}
+
+// For says whether the image is for a board, as an AP names its own: by
+// the names OpenWrt gives boards now (0174), so an image that names a
+// board as it was before a rename is for it still (0425).
+func (i Image) For(board string) bool {
+	if board == "" {
+		return false
+	}
+	board = library.Board(board)
+	return slices.ContainsFunc(i.Boards, func(b string) bool { return library.Board(b) == board })
+}
 
 // MaxImage is the largest file taken for an image.
 const MaxImage = 256 << 20
@@ -129,6 +195,10 @@ var (
 	// buildTag is a port build's tag, as its builder names its output
 	// (0260).
 	buildTag = regexp.MustCompile(`v[0-9]{4}\.[0-9]{2}\.[0-9]{2}(\.[0-9]+)?-[0-9]+-g[0-9a-f]{7,40}`)
+	// wholeTag is a build's tag and nothing else; builtRE, a release's
+	// name that ends in one (0427).
+	wholeTag = regexp.MustCompile(`^(?:` + buildTag.String() + `)$`)
+	builtRE  = regexp.MustCompile(`^(.+)\+(` + buildTag.String() + `)$`)
 )
 
 // Read reads what an image of size bytes says of itself, from its end.
@@ -251,6 +321,16 @@ var shaRE = regexp.MustCompile(`^[0-9a-f]{64}$`)
 // image it keeps already is that one, as it was first kept: kept says
 // whether this call kept it.
 func (s *Store) Add(r io.Reader, name, by string) (img Image, kept bool, err error) {
+	return s.AddChecked(r, name, by, "")
+}
+
+// ErrNotAsSaid is an image fetched whose hash is not the one its source
+// gives for it (0426): it is not kept.
+var ErrNotAsSaid = errors.New("the image fetched is not the one its source says it is: its SHA-256 differs")
+
+// AddChecked is Add, keeping the image only where its SHA-256 is want, as
+// a source gives it for an image fetched from it (0426); want empty, any.
+func (s *Store) AddChecked(r io.Reader, name, by, want string) (img Image, kept bool, err error) {
 	tmp, err := os.CreateTemp(s.dir, ".*.part")
 	if err != nil {
 		return Image{}, false, err
@@ -265,7 +345,11 @@ func (s *Store) Add(r io.Reader, name, by string) (img Image, kept bool, err err
 	if n > MaxImage {
 		return Image{}, false, ErrTooLarge
 	}
-	return s.take(tmp, n, hex.EncodeToString(h.Sum(nil)), name, by)
+	sum := hex.EncodeToString(h.Sum(nil))
+	if want != "" && !strings.EqualFold(sum, want) {
+		return Image{}, false, ErrNotAsSaid
+	}
+	return s.take(tmp, n, sum, name, by)
 }
 
 // take keeps the image in f, of n bytes and the given hash, under its hash.
@@ -470,11 +554,11 @@ func (s *Store) Remove(sum string) error {
 
 // Release is the images of one build, by the boards they are for.
 type Release struct {
-	ID       string    `json:"id"` // version-revision
+	ID       string    `json:"id"` // version-revision, then +build where it is a port's (0427)
 	Dist     string    `json:"dist"`
 	Version  string    `json:"version"`
 	Revision string    `json:"revision"`
-	Build    string    `json:"build,omitempty"` // a port build's tag, where an image's name carried one
+	Build    string    `json:"build,omitempty"` // a port build's tag, where its images' names carried one
 	Added    time.Time `json:"added"`           // when its newest image was taken
 	Images   []Image   `json:"images"`
 }
@@ -524,13 +608,14 @@ func Releases(images []Image) []Release {
 	return out
 }
 
-// Fit is the image of a release for a board: where two are, as after a
-// build made again under one revision, the one taken last.
+// Fit is the image of a release named for a board (0427): where two are,
+// as after a build made again under one tag, or of a release named without
+// its build, the one taken last.
 func Fit(images []Image, release, board string) (Image, bool) {
 	var best Image
 	found := false
 	for _, i := range images {
-		if i.Release() == release && i.For(board) && (!found || i.Added.After(best.Added)) {
+		if Names(release, i.Release()) && i.For(board) && (!found || i.Added.After(best.Added)) {
 			best, found = i, true
 		}
 	}

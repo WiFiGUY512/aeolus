@@ -120,7 +120,7 @@ Gathered on 2026-10-24 by reading decisions 0040–0214 and the agent.
     - Stopgap: takes the larger of the two. *Works around.*
 27. **ath11k never fills nl80211 tx retries;** `ext_tx_stats` is off by default and resets with the driver. Seen on C360-AP, 2026-10-15. (0164)
     - Stopgap: turns it on and reads it. *Works around.*
-    - **Fixed in port 0062 (B62), in -93 (68fb6e8):** ath11k adds each frame's transmit count past its first, from the TQM completion, to the client's `tx retries`. On C360-AP on -93, 2026-11-01 09:50 CST, 12 clients' nl80211 retries summed to 415, as their debugfs counts did, though client by client they differ. **Stopgap retired where the driver fills them, in v0.215.0 (0270):** a radio where any client reads retries in nl80211 is read there, and the prober doesn't turn its stats on.
+    - **Fixed in port 0062 (B62), in -93 (68fb6e8):** ath11k adds each frame's transmit count past its first, from the TQM completion, to the client's `tx retries`. On C360-AP on -93, 2026-11-01 09:50 CST, 12 clients' nl80211 retries summed to 415, as their debugfs counts did, though client by client they differ. **Stopgap retired where the driver fills them, in v0.215.0 (0270):** a radio where any client reads retries in nl80211 is read there, and the prober doesn't turn its stats on. **From 0430** it also turns off again the stats it turned on before such a client came, as at boot.
 28. **ath11k monitor receive corrupts qca-nss-dp memory** (B4). (0146, 0163)
     - Stopgap: no monitor interfaces on a C-360. *Works around.*
 29. **The ath11k scan radio goes deaf after being a client on a DFS channel,** and a rebind renames its phy. Seen on a C-360 QCN9072, 2026-10-11 and 2026-10-15. (0121, 0126, 0167)

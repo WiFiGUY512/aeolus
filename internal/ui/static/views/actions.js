@@ -4,7 +4,7 @@
 
 import { h } from '../dom.js';
 import { get, post } from '../api.js';
-import { ago } from '../format.js';
+import { ago, releaseName } from '../format.js';
 import { flash } from '../refresh.js';
 
 const KINDS = [
@@ -82,7 +82,7 @@ export async function actionsPanel(id) {
 					// One of its own networks, not Aeolus's, taken out (0137).
 					: a.kind === 'remove-network' ? `Take out its own network ${a.params?.ssid ? `“${a.params.ssid}”` : 'with no name'}`
 						// A flash with an image the manager keeps (0361).
-						: a.kind === 'firmware' ? `Flash ${(a.params?.release || '').replace(/-(r[0-9])/, ' $1')}`
+						: a.kind === 'firmware' ? `Flash ${releaseName(a.params?.release || '')}`
 						: KINDS.find(([k]) => k === a.kind)?.[1] ?? a.kind),
 				h('td', { class: 'sub' }, `${ago(a.at)} · ${a.actor}`),
 				h('td', null, h('span', { class: `chip ${STATE[a.state]?.[0] ?? ''}` }, STATE[a.state]?.[1] ?? a.state),

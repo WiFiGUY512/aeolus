@@ -4,9 +4,10 @@
 
 import { h, link } from '../dom.js';
 import { get, del, post, sendFile } from '../api.js';
-import { ago, when, byteSize, releaseName, lasts, bandName, dateTime } from '../format.js';
+import { ago, when, byteSize, releaseName, releaseNames, lasts, bandName, dateTime } from '../format.js';
 import { flash, hurry, redrawNow } from '../refresh.js';
 import { mayAt } from '../rights.js';
+import { UNSET } from './pagesave.js';
 
 // releaseSaid is a release as a person reads it: its version, and its
 // revision where the version alone does not tell one build from the next.
@@ -14,6 +15,10 @@ function releaseSaid(version, revision) {
 	if (!version) return '';
 	return /^[0-9]+\.[0-9]+(\.[0-9]+)?$/.test(version) ? version : `${version} ${revision || ''}`.trim();
 }
+
+// imageSaid is an image or a build as a person reads it: a port's build by
+// its tag (0427), else its release.
+const imageSaid = (i) => i.build ? `build ${i.build}` : releaseSaid(i.version, i.revision);
 
 // runsSaid is the image an AP runs, for the line under its name: OpenWrt
 // 25.12.5, or OpenWrt SNAPSHOT r38195-7edc67adad.
@@ -49,7 +54,7 @@ export async function firmwarePanel() {
 		try {
 			const res = await sendFile(`/v1/firmware?name=${encodeURIComponent(file.name)}`, file);
 			const i = res.image;
-			flash(res.kept ? `Kept: ${releaseSaid(i.version, i.revision)} for ${i.boards.join(', ')}.` : `The manager keeps that image already: ${releaseSaid(i.version, i.revision)} for ${i.boards.join(', ')}.`);
+			flash(res.kept ? `Kept: ${imageSaid(i)} for ${i.boards.join(', ')}.` : `The manager keeps that image already: ${imageSaid(i)} for ${i.boards.join(', ')}.`);
 			redrawNow();
 		} catch (e) {
 			add.disabled = false;
@@ -62,7 +67,7 @@ export async function firmwarePanel() {
 				e.currentTarget.disabled = true;
 				try {
 					await del(`/v1/firmware/${i.sha256}`);
-					flash(`Let go: ${releaseSaid(i.version, i.revision)} for ${i.boards.join(', ')}.`);
+					flash(`Let go: ${imageSaid(i)} for ${i.boards.join(', ')}.`);
 					redrawNow();
 				} catch (err) {
 					cell.replaceChildren(h('span', { class: 'error' }, err.message));
@@ -74,8 +79,10 @@ export async function firmwarePanel() {
 		const cell = h('td', { class: 'nowrap' });
 		if (f.may_add) cell.append(h('button', { type: 'button', class: 'button small', title: 'Let go of this image', onclick: () => letGo(i, cell) }, '✕'));
 		return h('tr', null,
-			h('td', null, n === 0 && [h('strong', null, releaseSaid(r.version, r.revision)),
-				h('div', { class: 'sub' }, [r.dist, /^[0-9]/.test(r.version) && r.revision, r.build && `build ${r.build}`].filter(Boolean).join(' · '))]),
+			// A port's build by its tag, each build a release of its own
+			// (0427), with the OpenWrt it is built on under it.
+			h('td', null, n === 0 && [h('strong', null, imageSaid(r)),
+				h('div', { class: 'sub' }, [r.dist, r.build ? releaseSaid(r.version, r.revision) : /^[0-9]/.test(r.version) && r.revision].filter(Boolean).join(' · '))]),
 			h('td', { class: 'mono' }, i.boards.join(', '), i.compat && h('div', { class: 'sub warn', title: i.compat_message || null }, `config form ${i.compat}: an AP of an older form refuses it`)),
 			h('td', { class: 'num' }, byteSize(i.size)),
 			h('td', { class: 'sub', title: when(i.added) }, `${ago(i.added)}${i.by ? ` · ${i.by}` : ' · put on its disk'}`),
@@ -84,7 +91,7 @@ export async function firmwarePanel() {
 	}));
 	const elsewhere = (f.running_only || []).sort((a, b) => b.aps - a.aps);
 	return h('section', { class: 'panel' },
-		h('h2', { class: 'withcontrols' }, 'Firmware', h('span', { class: 'note' }, 'Images the manager keeps. An AP is flashed with one from its own page, under About.'),
+		h('h2', { class: 'withcontrols' }, 'Firmware', h('span', { class: 'note' }, 'Images the manager keeps: added here, or fetched from a kind’s list under Firmware by kind of AP. An AP is flashed with one from its own page, under About.'),
 			f.may_add && h('span', { class: 'controls' }, add, pick)),
 		rows.length ? h('table', { class: 'list' },
 			h('tr', null, ['Release', 'For', 'Size', 'Added', 'APs on it', ''].map((c, n) => h('th', { class: n === 2 || n === 4 ? 'num' : null }, c))),
@@ -92,7 +99,7 @@ export async function firmwarePanel() {
 			: h('div', { class: 'edit' }, h('div', { class: 'sub' }, f.may_add ? 'None yet. Add a build’s sysupgrade image: which boards it is for and what release it is, it says itself.' : 'None yet.')),
 		h('div', { class: 'edit' },
 			elsewhere.length > 0 && h('div', { class: 'sub' },
-				'APs also run, with no image of it here: ', elsewhere.map((o) => `${o.id.replace(/-(r[0-9])/, ' $1')} (${o.aps})`).join(', '), '.'),
+				'APs also run, with no image of it here: ', elsewhere.map((o) => `${releaseName(o.id)} (${o.aps})`).join(', '), '.'),
 			msg));
 }
 
@@ -275,7 +282,7 @@ const ASKED = {
 function asked(a, runs) {
 	if (!a) return null;
 	const [cls, word] = ASKED[a.state] || ['', a.state];
-	const rel = (a.release || '').replace(/-(r[0-9])/, ' $1');
+	const rel = releaseName(a.release || '');
 	const more = a.state === 'refused' ? a.result
 		: a.state === 'expired' ? 'the AP did not take it up within ten minutes'
 			: a.state === 'flashing' ? 'it said it flashes; it is back in a few minutes'
@@ -291,7 +298,7 @@ function flashAsk(box, id, name, fw, clients) {
 	const fits = fw.fits || [];
 	const first = fits.find((x) => !x.runs) || fits[0];
 	const pick = h('select', { 'aria-label': 'The release to flash' }, fits.map((x) => h('option', { value: x.release, selected: x === first },
-		`${releaseSaid(x.version, x.revision)}${x.build ? ` · build ${x.build}` : ''}${x.runs ? ' · it runs this now' : ''}`)));
+		`${imageSaid(x)}${x.build ? ` · ${releaseSaid(x.version, x.revision)}` : ''}${x.runs ? ' · it runs this now' : ''}`)));
 	const note = h('div', { class: 'sub warn' });
 	const sync = () => {
 		const x = fits.find((y) => y.release === pick.value);
@@ -323,6 +330,154 @@ function flashAsk(box, id, name, fw, clients) {
 			h('button', { type: 'button', class: 'button', onclick: () => box.replaceChildren() }, 'Cancel'))));
 }
 
+// kindFirmware says whether a path names the releases one kind of AP runs
+// (0425): boards.<board>.system.firmware.releases.
+export const kindFirmware = (p) => /^boards\.[^.]+\.system\.firmware\.releases$/.test(p);
+
+// kindsPanel is the firmware of each kind of AP at a Locations node (0425),
+// on its Settings tab: a line a kind, with its APs, what they run now, and
+// a pulldown of the releases the manager keeps an image of for its board,
+// to name the one they run here. On an AP's page it is the AP's own: one
+// named there is its alone. What is picked is a draft of the page's save.
+// Null where the manager keeps no firmware, or no kind of AP is here.
+export async function kindsPanel(ctx, here, page, save) {
+	let k;
+	try {
+		k = await get(`/v1/firmware/kinds?at=${encodeURIComponent(here)}`);
+	} catch {
+		return null;
+	}
+	const kinds = k.kinds || [];
+	if (!kinds.length) return null;
+	const isAP = page.node.kind === 'ap';
+	const root = here === ctx.trees.locations.root;
+	const name = (id) => ctx.name('locations', id);
+	// What a kind runs by what is named: the first of the releases with an
+	// image for its board, which the manager says.
+	// A port's build is said by its tag.
+	const said = (r, kind) => {
+		const build = kind.offers.find((o) => o.id === r?.release)?.build;
+		return r?.release ? (build ? `build ${build}` : releaseName(r.release))
+			: r?.releases?.length ? `${r.releases.map(releaseName).join(', ')}, none with an image for it`
+				: isAP ? 'keeps what it runs' : 'each keeps what it runs';
+	};
+	const KEEP = '\u0000keep', FETCH = '\u0000fetch:';
+	// A kept release, as an option: a port's build by its tag, which says
+	// it; a release by its version.
+	const keptOption = (o) => h('option', { value: o.id, title: `${o.dist || 'OpenWrt'} ${releaseSaid(o.version, o.revision)}` }, o.build ? `build ${o.build}` : releaseSaid(o.version, o.revision));
+	const rows = kinds.map((kind) => {
+		const set = kind.here; // null, unset; [], keep what it runs; or the releases
+		const initial = set == null ? '' : set.length === 0 ? KEEP : set.length === 1 ? set[0] : JSON.stringify(set);
+		const offered = new Set(kind.offers.map((o) => o.id));
+		const sel = h('select', { 'aria-label': `The firmware ${kind.model || kind.board} runs here`, style: { maxWidth: '100%' } },
+			h('option', { value: '' }, root ? 'Keep what each runs' : `As ${kind.above ? name(kind.above.from) : 'above'}: ${said(kind.above, kind)}`),
+			!root && h('option', { value: KEEP }, isAP ? 'Keep what it runs' : 'Keep what each runs'),
+			kind.offers.map(keptOption),
+			// One named that the manager no longer keeps, one named without
+			// its build (any build of it, 0427), or a list named by hand,
+			// is shown as it is, to be changed.
+			set?.length === 1 && !offered.has(set[0]) && h('option', { value: set[0] }, kind.offers.some((o) => releaseNames(set[0], o.id))
+				? `${releaseName(set[0])}, any build of it`
+				: `${releaseName(set[0])} (no image of it for this kind now)`),
+			set?.length > 1 && h('option', { value: initial }, `${set.map(releaseName).join(', ')} (the first with an image)`));
+		sel.value = initial;
+		sel.disabled = !save || !!kind.held;
+		const read = () => {
+			if (sel.value === initial) return {};
+			const v = sel.value === '' ? UNSET : sel.value === KEEP ? [] : sel.value.startsWith('[') ? JSON.parse(sel.value) : [sel.value];
+			return { [kind.path]: v };
+		};
+		const runs = Object.entries(kind.runs || {}).sort((a, b) => b[1] - a[1]);
+		const note = h('div', { class: 'sub' }, !kind.offers.length && (k.may_fetch
+			? 'No image kept for it yet: fetch one from the list.'
+			: 'No image for it yet: add one on the Org’s Settings, under Firmware.'));
+		const tr = h('tr', null,
+			h('td', null, kind.model || kind.board, kind.model && h('div', { class: 'sub mono' }, kind.board)),
+			!isAP && h('td', { class: 'num' }, String(kind.aps)),
+			h('td', null, runs.length ? runs.map(([rel, n], i) => [i > 0 && ', ', h('span', { class: 'mono' }, releaseName(rel)), !isAP && ` (${n})`]) : h('span', { class: 'sub' }, 'not said')),
+			h('td', null, sel,
+				kind.held && h('div', { class: 'sub' }, `Locked at ${name(kind.held)}`),
+				note));
+		return { kind, sel, read, initial, tr, note, offered, last: initial };
+	});
+	const part = save && {
+		changes: () => Object.assign({}, ...rows.map((r) => r.read())),
+		dirty: () => rows.some((r) => r.sel.value !== r.initial),
+		blocked: () => false,
+		undo: () => { for (const r of rows) r.sel.value = r.last = r.initial; },
+		summary: () => [],
+	};
+	if (save) save.register(part);
+	// What the manager's sources offer for each kind and it does not keep
+	// (0426), for an admin at the Org: picked, it is fetched, and is then
+	// the release picked.
+	const fetchOne = async (r, o) => {
+		const label = o.build ? `build ${o.build}` : releaseSaid(o.version, o.revision);
+		r.sel.value = r.last;
+		r.sel.disabled = true;
+		// The page is not drawn again under it while it fetches.
+		r.note.setAttribute('data-editing', '');
+		r.note.replaceChildren(`Fetching ${label}${o.size ? `, ${byteSize(o.size)},` : ''} from ${o.source}…`);
+		try {
+			const res = await post('/v1/firmware/fetch', { board: r.kind.board, target: r.kind.target || '', sha256: o.sha256 });
+			const i = res.image;
+			// Its release's name, a port's by its build (0427).
+			const id = res.release || `${i.version}-${i.revision}`;
+			r.fetchable.delete(o.sha256);
+			[...r.sel.options].find((x) => x.value === FETCH + o.sha256)?.remove();
+			const group = r.sel.querySelector('optgroup');
+			if (group && !group.children.length) group.remove();
+			if (!r.offered.has(id)) {
+				const opt = keptOption({ id, dist: i.dist, version: i.version, revision: i.revision, build: i.build });
+				if (group?.isConnected) r.sel.insertBefore(opt, group);
+				else r.sel.append(opt);
+				r.offered.add(id);
+				r.kind.offers.push({ id, build: i.build });
+			}
+			r.sel.value = r.last = id;
+			r.note.replaceChildren(`Fetched ${label}: picked, not saved yet.`);
+			save?.changed(part);
+		} catch (e) {
+			r.note.replaceChildren(h('span', { class: 'error' }, e.message));
+		} finally {
+			r.note.removeAttribute('data-editing');
+			r.sel.disabled = !save || !!r.kind.held;
+		}
+	};
+	for (const r of rows) {
+		r.sel.addEventListener('change', () => {
+			if (r.sel.value.startsWith(FETCH)) {
+				const o = r.fetchable?.get(r.sel.value.slice(FETCH.length));
+				if (o) fetchOne(r, o);
+				else r.sel.value = r.last;
+				return;
+			}
+			r.last = r.sel.value;
+			save?.changed(part);
+		});
+		if (!k.may_fetch || !save || r.kind.held) continue;
+		get(`/v1/firmware/catalog?board=${encodeURIComponent(r.kind.board)}&target=${encodeURIComponent(r.kind.target || '')}`).then((c) => {
+			// Each release once: the newest image of it a source offers.
+			const fresh = new Map();
+			for (const o of c.offers || [])
+				if (!o.kept && !r.offered.has(o.release) && ![...fresh.values()].some((x) => x.release === o.release)) fresh.set(o.sha256, o);
+			r.fetchable = fresh;
+			if (fresh.size) r.sel.append(h('optgroup', { label: 'Fetch, then run' }, [...fresh.values()].map((o) =>
+				h('option', { value: FETCH + o.sha256, title: `${o.source}: ${o.name}` },
+					// OpenWrt's older releases say no size.
+					`${o.build ? `build ${o.build}` : releaseSaid(o.version, o.revision)}${o.testing ? ' · testing' : ''}${o.size ? ` · ${byteSize(o.size)}` : ''}`))));
+			if ((c.failed || []).length) r.note.append(h('div', { class: 'warn', title: c.failed.join('\n') }, `A source could not be asked: ${c.failed[0]}`));
+		}).catch(() => {});
+	}
+	return h('section', { class: 'panel' },
+		h('h2', null, isAP ? 'Its firmware' : 'Firmware by kind of AP', h('span', { class: 'note' }, isAP
+			? 'The release it runs. Named here, it is its own, whatever its folders name for its kind; the manager flashes it in its hours.'
+			: 'The release each kind of AP here runs. The manager flashes an AP that runs another in its hours, one at a time; an AP may name its own on its page.')),
+		h('table', { class: 'list' },
+			h('tr', null, ['Kind', !isAP && 'APs', 'Runs now', 'Runs here'].filter(Boolean).map((c) => h('th', { class: c === 'APs' ? 'num' : null }, c))),
+			rows.map((r) => r.tr)));
+}
+
 const ROLLOUT = {
 	unknown: ['idle', 'not known'], 'no-image': ['idle', 'no image'], current: ['ok', 'current'], waiting: ['warn', 'waits'], asked: ['warn', 'asked'],
 	flashing: ['warn', 'flashing'], settling: ['warn', 'settling'], refused: ['bad', 'refused'], 'not-taken': ['bad', 'did not take'], 'not-back': ['bad', 'not back'],
@@ -351,11 +506,11 @@ export function rolloutChip(fw) {
 
 // rolloutLine is the same on the AP's own page, said in full, with where
 // the releases are named.
-function rolloutLine(ro, nameOf) {
+function rolloutLine(ro, nameOf, id) {
 	if (!ro) return null;
 	const [cls, word] = ROLLOUT[ro.state] || ['', ro.state];
 	return h('div', { class: 'sub' }, h('span', { class: `chip ${cls}` }, word), ` ${rolloutSays(ro)}`,
-		ro.from && ` · named at ${nameOf(ro.from)}`);
+		ro.from && (ro.from === id ? ' · its own, named on its Settings' : ` · named at ${nameOf(ro.from)}`));
 }
 
 // firmwareRows are an AP's firmware in its About: the image it runs, with
@@ -365,12 +520,12 @@ function rolloutLine(ro, nameOf) {
 // it has not said which image it runs and its folders name none.
 export function firmwareRows(id, name, fw, clients, box, nameOf) {
 	const r = fw?.runs;
-	if (!r) return fw?.rollout ? [h('dt', null, 'Firmware'), h('dd', null, 'not said by its agent', rolloutLine(fw.rollout, nameOf))] : null;
+	if (!r) return fw?.rollout ? [h('dt', null, 'Firmware'), h('dd', null, 'not said by its agent', rolloutLine(fw.rollout, nameOf, id))] : null;
 	const can = (fw.fits || []).length > 0 && mayAt('locations', id, 'aps');
 	return [h('dt', null, 'Firmware'), h('dd', null,
 		`${r.dist || 'OpenWrt'} ${r.version}`, h('span', { class: 'mono' }, ` ${r.revision}`),
 		can && [' ', h('button', { type: 'button', class: 'button small', title: 'Flash it with an image the manager keeps for its board', onclick: () => flashAsk(box, id, name, fw, clients) }, 'Flash…')],
 		(r.build || r.kernel) && h('div', { class: 'sub' }, [r.build && `build ${r.build}`, r.kernel && `kernel ${r.kernel}`].filter(Boolean).join(' · ')),
-		rolloutLine(fw.rollout, nameOf),
-		asked(fw.asked, releaseSaid(r.version, r.revision)))];
+		rolloutLine(fw.rollout, nameOf, id),
+		asked(fw.asked, imageSaid(r)))];
 }

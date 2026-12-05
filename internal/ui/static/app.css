@@ -597,13 +597,27 @@ nav.subtabs a.on { background: var(--accent-bg); border-color: var(--accent); co
 label.field[hidden] { display: none; }
 label.field { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 label.field > .label { width: 170px; flex-shrink: 0; color: var(--muted); font-size: 14px; }
+/* A setting of another's, drawn under it as in an outline (0428): the row
+   indented behind a rule, its name narrower so its input stays where the
+   others' are; on a narrow page its input goes under its name, inside the
+   rule. */
+label.field.under { border-left: 2px solid var(--line-2); padding-left: 12px; }
+label.field.under1 { margin-left: 8px; }
+label.field.under2 { margin-left: 24px; }
+label.field.under1 > .label { width: 148px; }
+label.field.under2 > .label { width: 132px; }
+label.field.under1 > .hint { padding-left: 160px; }
+/* A heading among a section's fields (0429), as Which band. */
+.fieldform .fields > .subhead { display: block; margin: 8px 0 0; padding: 0; border: 0; font-size: 13px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--ink); }
+label.field.under2 > .hint { padding-left: 144px; }
 /* A field's whole description, pointed at; its hint under it; a section's
    intro under its title (Griff, 2026-10-23). */
-label.field > .label.described { cursor: help; text-decoration: underline dotted var(--line-2); text-underline-offset: 3px; }
+label.field > .label.described, .row > .label.described { cursor: help; text-decoration: underline dotted var(--line-2); text-underline-offset: 3px; }
+.row > .label.described > .whence { display: inline-block; text-decoration: none; }
 label.field > .hint { flex-basis: 100%; box-sizing: border-box; margin: -4px 0 2px; padding-left: 182px; color: var(--muted); font-size: 12.5px; line-height: 1.4; }
 label.field > .hint > span { display: block; max-width: 560px; }
 .fieldform p.intro { margin: -2px 0 8px; max-width: 740px; color: var(--muted); font-size: 13px; line-height: 1.45; }
-@media (max-width: 640px) { label.field > .hint { padding-left: 0; } }
+@media (max-width: 640px) { label.field > .hint, label.field.under > .hint { padding-left: 0; } }
 label.field textarea { min-width: 320px; padding: 6px 10px; border: 1px solid var(--line-strong); border-radius: 8px; font: inherit; font-family: var(--mono); font-size: 13px; }
 label.field input[type=text], label.field input[type=password], label.field input[type=number] { height: 34px; min-width: 220px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 8px; font: inherit; }
 /* Where a tunnel starts (0063): the management VLAN, or a VLAN by number. */

@@ -67,7 +67,7 @@ const NETWORK = {
 	'reach': 'Clients reach', 'reach_also': 'And besides',
 	'keys.vlans': 'VLANs per-user keys may put clients in',
 	'portal': 'Portal', 'portal_title': 'Its heading', 'portal_text': 'What it says', 'portal_session': 'Let on for (minutes)', 'portal_garden': 'Reached before agreeing',
-	'bands': 'Bands', 'isolation': 'Client isolation', 'enabled': 'Broadcast', 'test': 'Test network: on only when switched on, for a while (0179)', 'alert_after': 'Alert after failures running', 'dhcp_servers': 'Its DHCP servers', 'max_clients': 'Most clients a band', 'dtim': 'DTIM period', 'blocked': 'Blocked clients',
+	'bands': 'Bands', 'isolation': 'Client isolation', 'enabled': 'Broadcast', 'test': 'Test network', 'alert_after': 'Alert after failures running', 'dhcp_servers': 'Its DHCP servers', 'max_clients': 'Most clients a band', 'dtim': 'DTIM period', 'blocked': 'Blocked clients',
 	'replace_own': 'Replaces the APs’ own',
 	'radius.auth_server': 'RADIUS server', 'radius.auth_port': 'RADIUS port', 'radius.auth_secret': 'RADIUS secret',
 	'radius.acct_server': 'Accounting server', 'radius.acct_port': 'Accounting port', 'radius.acct_secret': 'Accounting secret', 'radius.nas_id': 'NAS-Identifier',
@@ -79,10 +79,10 @@ const NETWORK = {
 	'radius.test.user': 'Test user', 'radius.test.password': 'Test user’s password', 'radius.test.method': 'Test user signs in by',
 
 	'multicast_to_unicast': 'Multicast to unicast', 'disassoc_low_ack': 'Send off clients that stop acknowledging', 'transition_disable': 'Keep WPA3 clients on WPA3 (Transition Disable)', 'pmf': 'Protected management frames (11w)', 'band_steering': 'Band steering (older name of Suggest a higher band)',
-	'steering.suggest': 'Suggest a higher band', 'steering.community': 'Community sharing', 'steering.keep_6g': 'Keep on 6 GHz', 'steering.keep_6g_from': 'Keep from (dBm, as at 80 MHz)', 'steering.keep_6g_under': 'Let go under (dBm, as at 80 MHz)', 'steering.hold_back': 'Hold back 2.4 GHz', 'steering.sticky': 'Move sticky clients', 'steering.sticky_signal': 'Weak is under (dBm)',
+	'steering.suggest': 'Suggest a higher band', 'steering.community': 'Community sharing', 'steering.keep_6g': 'Keep on 6 GHz', 'steering.keep_6g_from': 'Keep while stronger than (dBm)', 'steering.keep_6g_under': 'Let go when weaker than (dBm)', 'steering.hold_back': 'Hold back 2.4 GHz', 'steering.sticky': 'Move sticky clients', 'steering.sticky_signal': 'Weak is under (dBm)',
 	'steering.sticky_margin': 'Heard better elsewhere by (dB)', 'steering.sticky_floor': 'And here under (dBm)', 'steering.sticky_hold_down': 'Hold down (s)', 'steering.sticky_scan': 'Weigh the scan radios too',
 	'steering.balance': 'Balance clients between APs', 'steering.balance_clients': 'Balance from (clients on a radio)', 'steering.balance_by': 'Balance by (clients more than the other AP)',
-	'roaming.ft': 'Fast roaming (11r)', 'roaming.rrm': 'Neighbor reports (11k)', 'roaming.btm': 'Steering (11v)',
+	'roaming.ft': 'Fast roaming (11r)', 'roaming.ft_required': 'Mandatory', 'roaming.rrm': 'Neighbor reports (11k)', 'roaming.btm': 'AP suggestions (11v)',
 	'rate_limit.down_kbps': 'Each client, down (kbit/s)', 'rate_limit.up_kbps': 'Each client, up (kbit/s)',
 	'rate_limit.total_down_kbps': 'All on an AP, down (kbit/s)', 'rate_limit.total_up_kbps': 'All on an AP, up (kbit/s)',
 	'traffic_class': 'Traffic class', 'min_rate': 'Slowest rate (Mbit/s)',
@@ -163,6 +163,153 @@ export function hint(path) {
 	return HINTS[path] || HINTS[path.replace(/^network\.[^.]+\./, 'network.*.')] || null;
 }
 
+// TIPS say what a setting is for, in a few plain words, shown when its name
+// is pointed at (Griff, 2026-12-01, 0428: "just stating the protocol isnt
+// enough"): what it does for the network, and when to leave it alone, as
+// people otherwise turn everything on, "which is never good for a network,
+// less is generally more". The schema's description, the whole of it, is
+// for the API; a field with no tip shows that.
+const TIPS = {
+	'network.*.ssid': 'The name people pick from their device’s list of Wi-Fi networks.',
+	'network.*.security': 'How a device proves it may join. WPA2/WPA3 suits most places: newer devices use WPA3, older ones WPA2. 6 GHz takes WPA3 or OWE only. Enterprise signs each person in with an account of their own, through a RADIUS server.',
+	'network.*.passphrase': 'The password every device types to join. Twelve characters or more is wise. Changed, every device must be given the new one.',
+	'network.*.pmf': 'Protects the network’s control messages, so nobody can fake one to knock devices off. Leave it unset: it is used with every device that can. Required turns away older WPA2 devices that cannot. WPA3 and 6 GHz always use it.',
+	'network.*.bands': 'The radio bands the network is on. 2.4 GHz reaches farthest and suits small gadgets; 5 and 6 GHz are faster, over a shorter range. Leave a band out only for a reason.',
+	'network.*.enabled': 'Whether the network is on the air here. Off takes a network that comes from above off the air in this place alone.',
+	'network.*.test': 'A network that stays off the air until someone switches it on to test with, for up to four hours, and then goes off by itself.',
+	'network.*.hidden': 'Leaves the name out of the AP’s announcements, so it must be typed in to join. It hides nothing from anyone who looks, and some devices join a hidden network less reliably. Leave off unless you have a reason.',
+	'network.*.isolation': 'Devices on this network cannot reach one another, only the way out. For guests. Leave off where devices need each other, as a phone casting to a TV or a laptop printing.',
+	'network.*.multicast_to_unicast': 'Sends each broadcast, such as an address handed out or a device finding another, to each device on its own, at its own speed. Fixes devices that miss their address or cannot find each other, mostly on 2.4 GHz.',
+	'network.*.blocked': 'Devices turned away from this network, by their hardware address. A phone with a private address has a different one for each network, and may change it.',
+	'network.*.alert_after': 'How many client tests of this network in a row must fail before you are alerted. Unset, as the tests’ own settings say.',
+	'network.*.dhcp_servers': 'The servers that should hand out addresses on this network. Any other that answers is said to be a rogue.',
+	'network.*.max_clients': 'The most devices at once on each band of this network on one AP. Leave it empty: the limit is far above what an AP serves well.',
+	'network.*.dtim': 'How often sleeping devices wake for broadcasts, in beacons. Higher saves their batteries, and makes broadcasts later. 2 unless set: leave it.',
+	'network.*.disassoc_low_ack': 'Lets a device go as soon as its radio stops answering. On unless set. Turn off for devices whose radios sleep deeply, and are dropped for it.',
+	'network.*.transition_disable': 'Tells each device that joins with WPA3 never to use WPA2 on this network again, which stops an attacker from forcing it back. Only once WPA2 alone is never coming back: a device told so cannot join if it does.',
+	'network.*.band_steering': 'The older name of Suggest a higher band.',
+	'network.*.replace_own': 'Takes over a network set on an AP by hand that is this one over again, so Aeolus runs it once rather than twice.',
+	// Where its traffic goes.
+	'network.*.transport.primary.type': 'How the network’s traffic leaves the AP: on a VLAN of the wired network, or through a VXLAN tunnel to a network elsewhere.',
+	'network.*.transport.primary.vlan': 'The VLAN the network’s traffic is tagged with on the AP’s wire. The switch port the AP is on must carry it.',
+	'network.*.transport.primary.concentrator': 'The tunnel the network travels over, as set up under Locations.',
+	'network.*.transport.primary.vni': 'Which network at the tunnel’s far end this one joins. Both ends must agree on it.',
+	'network.*.transport.primary.probe': 'An address the AP asks, to know the way works: normally the gateway. Leave empty and the AP finds one by itself.',
+	'network.*.transport.fallback.type': 'A second way out, for when the first fails. None, as most networks have.',
+	'network.*.transport.fallback.vlan': 'The VLAN of the second way.',
+	'network.*.transport.fallback.concentrator': 'The tunnel of the second way.',
+	'network.*.transport.fallback.vni': 'Which network at the second tunnel’s far end this one joins.',
+	'network.*.transport.fallback.probe': 'An address the AP asks, to know the second way works: normally its gateway.',
+	'network.*.transport.switching': 'Report watches both ways and says when one fails, and moves nothing. Automatic moves the network to the second way while the first is down.',
+	'network.*.transport.ha': 'Keeps the second way’s tunnel up all the time, so a move to it is quicker.',
+	'network.*.transport.failback': 'Revertive goes back to the first way once it has worked for the hold-down. Equal stays on the second until that one fails.',
+	'network.*.transport.holddown': 'How long the first way must work again, in seconds, before the network goes back to it. Longer keeps it from flapping between the two.',
+	'network.*.transport.down_when_lost': 'Takes the network off the air on an AP that has lost its way out, so its devices join another AP or network rather than one that goes nowhere. Off, it stays on the air whatever happens beyond the AP.',
+	// Who may join.
+	'network.*.radius.mac_auth': 'Asks the RADIUS server whether each device may join, by its hardware address, before it is let on. For devices that cannot sign in themselves, as printers and sensors.',
+	'network.*.radius.passphrases': 'Each device joins with a password of its own, which the RADIUS server gives for its hardware address. The network’s passphrase is then not used.',
+	'network.*.radius.auth_server': 'The RADIUS server that says who may join.',
+	'network.*.radius.auth_port': 'The port it listens on: 1812 unless yours uses another.',
+	'network.*.radius.auth_secret': 'A password the APs and the server share, so each knows the other. It must be the one the server has for the APs.',
+	'network.*.radius.acct_server': 'Where the APs say who was on and for how long, where such records are kept. Leave empty if they are not.',
+	'network.*.radius.acct_port': 'Its port: 1813 unless yours uses another.',
+	'network.*.radius.acct_secret': 'Its shared password: the sign-in one unless set.',
+	'network.*.radius.nas_id': 'A name the APs give the server, which its rules can match. Leave empty unless the server asks for one.',
+	'network.*.radius.backup.auth_server': 'A second RADIUS server, asked when the first does not answer.',
+	'network.*.radius.backup.auth_port': 'Its port: the first server’s unless set.',
+	'network.*.radius.backup.auth_secret': 'Its shared password: the first server’s unless set.',
+	'network.*.radius.backup.acct_server': 'A second accounting server, for when the first does not answer.',
+	'network.*.radius.backup.acct_port': 'Its port: the first accounting server’s unless set.',
+	'network.*.radius.backup.acct_secret': 'Its shared password.',
+	'network.*.radius.retry_primary': 'How often an AP on the second server tries the first again, in seconds. Each try costs some 45 seconds of failed sign-ins while the first is down: an hour or more, or 0 to stay on the second.',
+	'network.*.radius.vlans': 'The VLANs the server may put a device in, so people or devices of different kinds land on different networks. One the server names that is not listed is refused.',
+	'network.*.radius.vlan_required': 'Turns away a device the server puts in no VLAN. Off, such a device joins this network’s own.',
+	'network.*.radius.das.client': 'The address of a server that may disconnect a device, as a NAC does when it takes a device’s access away. Leave empty where none does.',
+	'network.*.radius.das.secret': 'The shared password for those disconnects: the sign-in one unless set.',
+	'network.*.radius.das.port': 'Where the AP listens for disconnects: 3799 unless yours uses another.',
+	'network.*.radius.test.user': 'An account the client tests sign in as, to check that the server lets people on.',
+	'network.*.radius.test.password': 'That account’s password.',
+	'network.*.radius.test.method': 'How the test account signs in: PEAP, as Windows accounts do, or TTLS with a plain password.',
+	'network.*.keys.vlans': 'The VLANs a per-user key may put its device in.',
+	// Guests.
+	'network.*.portal': 'Click-through: guests agree to your terms on a page before they get on. Voucher: they type a code you gave them.',
+	'network.*.portal_title': 'The heading of the portal’s page, as the place’s name.',
+	'network.*.portal_text': 'What guests read before they agree: your terms, in plain text.',
+	'network.*.portal_session': 'How long a guest stays on, in minutes, before seeing the page again. A day unless set.',
+	'network.*.portal_garden': 'Addresses guests reach before they agree, as a page of yours they must see first.',
+	'network.*.reach': 'All: its devices reach whatever the network reaches. Internet: the internet and nothing local, not even one another, as for guests.',
+	'network.*.reach_also': 'With Internet alone: local addresses its devices reach as well, as a printer.',
+	'network.*.rate_limit.down_kbps': 'The fastest each device downloads, in kbit/s: 10000 is 10 Mbit/s. Empty, no limit, as for most networks.',
+	'network.*.rate_limit.up_kbps': 'The fastest each device uploads, in kbit/s. Empty, no limit.',
+	'network.*.rate_limit.total_down_kbps': 'The fastest all the network’s devices on one AP download together. Each AP holds its own: four APs pass four times it.',
+	'network.*.rate_limit.total_up_kbps': 'The fastest all the network’s devices on one AP upload together.',
+	'network.*.traffic_class': 'What goes first on the air. As marked, the usual: as each app asks. Background: after everything else, for guests or devices that only move bulk. Best effort: no app goes first. Voice: all of it first, for a network of handsets alone.',
+	// Roaming and steering: what each is for, and when to leave it off.
+	'network.*.roaming.ft': 'Lets a device move to the next AP without signing in again, so calls and video carry on as you walk. Some older devices cannot join a network with it: turn it off if one fails to.',
+	'network.*.roaming.ft_required': 'Only devices that can fast roam may join; the rest are turned away, a Windows 11 laptop among them in testing. Leave it off unless every device on this network is known to fast roam, as on a network of handsets alone.',
+	'network.*.roaming.rrm': 'The AP tells devices which APs of this network are near, so they find the next one sooner as they move. Safe on nearly every network. A way of steering that asks devices to move turns it on; set off, it stays off, and those ways are held off.',
+	'network.*.roaming.btm': 'Lets a device ask this AP where to roam, and lets the AP suggest a better AP or band, which the device may refuse. Aeolus suggests nothing of its own unless a way of steering is on, which turns this on; set off, it stays off, and those ways are held off.',
+	'network.*.steering.suggest': 'Asks a device that can use a faster band, and is near enough for it, to move up to it. It may say no, and is asked three times at most. For devices that sit on 2.4 GHz when they could go faster.',
+	'network.*.steering.community': 'The APs share which bands each device said it can use, so the ways above know what a device can do before it first joins an AP. Of use only with one of them on.',
+	'network.*.steering.keep_6g': 'Keeps a device that is on 6 GHz with a good signal from drifting back to 5 GHz on the same AP, as phones tend to. It is let go once its 6 GHz signal gets weak. A device that cannot use 6 GHz is never held.',
+	'network.*.steering.keep_6g_from': 'A device on 6 GHz is kept there while it is heard stronger than this, in dBm: nearer 0 is stronger, -70 is good. Said as on an 80 MHz channel: the AP moves it 3 dB for each doubling or halving of its width.',
+	'network.*.steering.keep_6g_under': 'Once heard weaker than this, in dBm, twice running, a kept device is let go to choose for itself. -72 unless set; -80 is weak.',
+	'network.*.steering.hold_back': 'Makes a device that can use a faster band wait a moment before 2.4 GHz answers it, so it finds the faster band first. Leave off unless devices keep choosing 2.4 GHz where 5 GHz is good.',
+	'network.*.steering.sticky': 'Moves a device that holds on to a far AP when a nearer one hears it much better, as a phone carried to another room. It is asked first, and put off only if it will not go. Leave off unless you see devices stuck on a distant AP.',
+	'network.*.steering.sticky_signal': 'Under this signal, in dBm, a device counts as weak here, and may be moved. -80 unless set.',
+	'network.*.steering.sticky_margin': 'How much better another AP must hear the device, in dB, before it is moved there. 5 unless set: higher moves fewer.',
+	'network.*.steering.sticky_floor': 'A device heard here better than this, in dBm, is never moved, however well another AP hears it. -65 unless set.',
+	'network.*.steering.sticky_hold_down': 'How long, in seconds, a device that was moved is kept off this AP, so it settles on the other. 10 unless set.',
+	'network.*.steering.sticky_scan': 'Counts what the APs’ scan radios hear too, so a device that never looks around, as a TV, can still be moved.',
+	'network.*.steering.balance': 'When one AP’s radio is crowded and another AP near it has room, asks some devices to go there. They may say no. Leave off unless an AP is overloaded; not for a network of voice or video calls.',
+	'network.*.steering.balance_clients': 'How many devices a radio must have before any is asked to go. 30 unless set.',
+	'network.*.steering.balance_by': 'How many more devices it must have than the other AP’s radio. 5 unless set.',
+	// A band's radio, on every band unless a band says its own.
+	'radio.*.enabled': 'Turns this band’s radio on or off on the APs here. Off, none of the networks is on this band here.',
+	'radio.*.width': 'How wide a slice of the band each radio uses. Wider is faster for a device close by, but takes in more interference and leaves fewer channels for APs near each other.',
+	'radio.2g.width': 'How wide a slice of the band each radio uses. Keep 20 MHz: 2.4 GHz has room for only three channels that do not overlap, and 40 MHz takes two of them.',
+	'radio.5g.width': 'How wide a slice of the band each radio uses. Wider is faster close by, but leaves fewer channels for APs near each other: 40 MHz where there are many, 80 MHz where there are few.',
+	'radio.6g.width': 'How wide a slice of the band each radio uses. 6 GHz has room: 80 or 160 MHz suits most sites, 320 MHz only Wi-Fi 7 devices close by.',
+	'radio.*.channel': 'Automatic lets each AP pick, and move to, the quietest channel; it suits nearly every site. Manual holds one channel, for a reason, as a neighbour to keep clear of.',
+	'radio.*.channels': 'The channels an automatic channel may be. Leave them all but any you must keep clear of: fewer give the APs less room to stay apart.',
+	'radio.*.power': 'How loud each radio sends. Automatic suits nearly every site, and power control can set it by the neighbouring APs. Louder is not better: devices cling to a far AP, and the APs drown each other out.',
+	'radio.*.modes': 'The Wi-Fi generations devices may use here. Leave them all ticked: taking off the oldest turns away devices that speak only it.',
+	'radio.2g.modes': 'The Wi-Fi generations devices may use here. Leave them as they are: taking off the oldest turns away devices that speak only it. 802.11b is off unless ticked, as it slows the air for everyone.',
+	'radio.*.short_gi': 'The pause between pieces of what is sent. Short is faster; long copes better with echoes, as in a large hall or a metal building. Leave it unless such a site struggles.',
+	'radio.*.he_gi': 'The pause between pieces of what is sent, for Wi-Fi 6 and newer. Automatic lets the radio choose; longer copes better with echoes. Leave it automatic.',
+	'radio.*.min_signal': 'Turns away a device heard weaker than this, so it joins a nearer AP rather than slow this one down. -75 suits an office, -80 a house. Set it too high and devices at the edge cannot join at all: leave it off where coverage is thin.',
+	'radio.*.min_rate': 'The slowest speed the radio offers. Higher keeps slow, far devices off the air in rooms with many APs. 6 suits most sites; 12 or 24 only where APs are close together.',
+	'radio.*.beacon_interval': 'How often the radio announces its networks. 100 suits nearly everything: longer saves a little air where there are many networks, and devices find the AP more slowly.',
+	'radio.*.twt': 'Lets phones and smart devices agree with the AP when to wake, so they sleep longer and save battery. Leave it on; turn it off only for a device that misbehaves with it.',
+	'radio.*.bss_color': 'A mark on Wi-Fi 6 frames, so a radio tells its own from a neighbour’s on the same channel and can talk over a far one. Leave it on, and random.',
+	'radio.*.beamformer': 'The radio aims what it sends at each device, for a stronger signal. Leave it on.',
+	'radio.*.beamformee': 'Lets a device aim what it sends at the radio. Leave it on.',
+	'radio.*.mu_mimo': 'Sends to several devices at once, a stream aimed at each. Leave it on; turn it off only for a device that misbehaves with it. It needs beamforming to clients.',
+	'radio.5g.dfs': 'Channels 52 to 144 are shared with radar. Allow gives the APs more channels to keep apart on, but a radio that hears radar must leave at once, and listens a minute before it uses one. Avoid where radar is heard often, as near an airport.',
+	'radio.5g.compatible': 'Keeps radios off channels 165 to 177, which some devices handle badly or cannot use at all. Leave it on.',
+	'radio.6g.psc': 'Keeps automatic channels to those devices search for 6 GHz networks on by themselves. For a network on 6 GHz alone; where it is on 5 GHz too, its beacons there point devices to 6 GHz anyway.',
+	'radio.6g.non_overlapping': 'One channel a block, so APs that pick different channels never share air.',
+	'radio.2g.non_overlapping': 'Keeps automatic channels far enough apart not to overlap, as 1, 6 and 11 are. Channels that overlap interfere with each other more than sharing one does: leave it on.',
+	// Neighbours and power control.
+	'rrm.enabled': 'The APs find each other, on the air and over the wire, so they can keep their channels apart, share what they know of devices, and set their power. Turn it on where there are two APs or more.',
+	'rrm.moves': 'Lets the APs move an automatic channel to a better one. Off, they only rate the channels.',
+	'rrm.window': 'When planned channel moves may happen, in the AP’s local time, as 02:00-05:00, when few use the network: a move drops its devices for a moment.',
+	'rrm.margin': 'How much better a channel must rate before a radio moves to it. Higher, fewer moves.',
+	'rrm.apart': 'How far apart, in MHz, each AP keeps its own 5 and 6 GHz channels, so one does not deafen the other. 250 unless set: leave it.',
+	'apc.enabled': 'Each AP sets its own power so the APs near it hear it at the target: louder where APs are far apart, quieter where they are close. It needs Neighbours on. A power set by hand is left alone.',
+	'apc.neighbours': 'How many of the APs near it each AP should reach at the target. 3 unless set.',
+	'apc.target': 'How strongly those APs should hear it, in dBm: nearer 0 is louder. -70 unless set.',
+	'apc.clients': 'Guard: a device only this AP reaches keeps its power up for it. Ignore: its power follows the APs near it alone. Unset, it warns, and asks which.',
+	'apc.client_floor': 'How strongly a device only one AP reaches should hear it, in dBm. -80 unless set.',
+	'apc.hold': 'Hours a radio stays up after a step down upset its devices. 24 unless set.',
+};
+
+// tip is what a setting is for, said when its name is pointed at, or null.
+export function tip(path) {
+	// A band's own, else every band's: radio.5g.dfs, radio.*.width.
+	return TIPS[path] || TIPS[path.replace(/^network\.[^.]+\./, 'network.*.')] || TIPS[path.replace(/^radio\.[^.]+\./, 'radio.*.')] || null;
+}
+
 // LINKS are pages a person may open beside a field, where its value is made:
 // [what the button says, where it goes]. The page fetches nothing from them
 // (0069); a person's browser opens them in a tab of their own.
@@ -222,10 +369,26 @@ export function group(path) {
 
 // value writes a field's value for people. Secrets are never readable
 // (0027); the API sends them as {sealed: true}.
-// releaseName is a firmware release's ID as a person reads it (0361): its
-// version, and its revision where the version alone does not tell one build
-// from the next.
+// buildRE is a release's name that ends in a port build's tag (0427), as
+// SNAPSHOT-r38195-7edc67adad+v2026.10.17.1-159-ge6a703e: a revision may
+// hold a "+" of its own, so only a tag after the last one is a build.
+const buildRE = /^(.+)\+(v[0-9]{4}\.[0-9]{2}\.[0-9]{2}(\.[0-9]+)?-[0-9]+-g[0-9a-f]{7,40})$/;
+
+// releaseNames says whether a release named for APs names the build id, as
+// the manager's firmware.Names: the same build, or where the name says no
+// build, any build of its release.
+export function releaseNames(name, id) {
+	if (!name || !id) return false;
+	if (name === id) return true;
+	return !buildRE.test(name) && (buildRE.exec(id)?.[1] ?? id) === name;
+}
+
+// releaseName is a firmware release's ID as a person reads it (0361): a
+// port's build by its tag (0427); else its version, and its revision where
+// the version alone does not tell one build from the next.
 export function releaseName(id) {
+	const b = buildRE.exec(id || '');
+	if (b) return `build ${b[2]}`;
 	const m = /^(.*?)-(r[0-9].*)$/.exec(id || '');
 	if (!m) return id || '';
 	return /^[0-9]+\.[0-9]+(\.[0-9]+)?$/.test(m[1]) ? m[1] : `${m[1]} ${m[2]}`;
@@ -241,7 +404,7 @@ export function value(path, v, names) {
 	// A line the clients' Wi-Fi is judged by, with its unit (0368).
 	if (path.startsWith('health.') && typeof v === 'number') return `${v}${HEALTH_UNIT[last] || ''}`;
 	// Releases, each by its version and revision (0367).
-	if (path === 'system.firmware.releases' && Array.isArray(v)) return v.map(releaseName).join(', ') || 'none: each AP keeps what it runs';
+	if (/(^|\.)system\.firmware\.releases$/.test(path) && Array.isArray(v)) return v.map(releaseName).join(', ') || (path.startsWith('boards.') ? 'none: what runs now is kept' : 'none: each AP keeps what it runs');
 	if (/^homes\.[^.]+\.aps$/.test(path) && Array.isArray(v)) return v.map((id) => names(id)).join(', ');
 	if (Array.isArray(v)) return v.map((x) => (last === 'bands' ? BANDS[x] || x : String(x))).join(', ');
 	if (last === 'security') return SECURITY[v] || v;

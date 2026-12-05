@@ -17,7 +17,7 @@ import (
 // reaching another's ports of the same name. It inherits like any field.
 // An AP of the board takes it in place of the plain one set on the same
 // node or above; a plain one set closer to the AP, or locked above, stays.
-// Ports only, for now.
+// Ports and the uplink, and the firmware a kind of AP runs (0425).
 
 // BoardsPrefix starts the Locations fields for one kind of AP.
 const BoardsPrefix = "boards."
@@ -93,6 +93,40 @@ func currentBoardPath(p hierarchy.Path) hierarchy.Path {
 		return hierarchy.Path(prefix + now)
 	}
 	return p
+}
+
+// ResolveKind resolves the Locations field p at node as an AP of board
+// takes it there (0092, 0425): the kind's own, boards.<board>.p, in place of
+// the plain p set on the same node or above; a plain p set closer, or
+// locked above, stays. above leaves out the kind's own set at node itself:
+// what node has with that unset. Templates are not looked at: it is for the
+// manager's own fields, such as the firmware an AP runs, which no template
+// sets.
+func (s *State) ResolveKind(node hierarchy.NodeID, board string, p hierarchy.Path, above bool) (hierarchy.Resolved, bool) {
+	t := s.Org.Locations
+	chain := t.Chain(node)
+	cfg := hierarchy.APConfig{Location: map[hierarchy.Path]hierarchy.Resolved{}}
+	if r, ok := t.Resolve(node, p); ok {
+		cfg.Location[p] = r
+	}
+	if board != "" {
+		at := node
+		if above {
+			// What node inherits of the kind's own: none past a break.
+			at = ""
+			if len(chain) > 1 {
+				at = chain[1]
+			}
+		}
+		if at != "" {
+			if r, ok := t.Resolve(at, BoardPath(board, p)); ok {
+				cfg.Location[BoardPath(board, p)] = r
+			}
+		}
+	}
+	foldBoards(&cfg, board, chain)
+	r, ok := cfg.Location[p]
+	return r, ok
 }
 
 // foldBoards puts the board's fields in place of the plain ones they

@@ -116,17 +116,30 @@ function fail(fmt, ...args) {
 // what nl80211 says of a client, and counts them in debugfs only while
 // those are on, for each client that joins after. null on another radio,
 // and on one whose driver fills them (0270), as stations, a dump of
-// nl80211's, show: its stats are not turned on.
+// nl80211's, show: its stats are not turned on, and those it turned on go
+// off again (0430), as they cost the driver work on each frame sent. Which
+// it turned on is kept in a file of its own, a radio's while the AP runs,
+// so the prober that runs after an update knows them too; a stats file
+// turned on by anyone else is left as it is.
 const ATH11K = '/sys/kernel/debug/ieee80211/';
+const STATS_ON = '/var/run/aeolus/ext_tx_stats.';   // + phy: the prober turned its stats on
 let own_retries = {};
 function ath11k_phy(ifname, stations) {
 	let phy = read(`/sys/class/net/${ifname}/phy80211/name`);
 	if (!phy || !match(phy, /^phy[0-9]+$/) || !fs.access(`${ATH11K}${phy}/ath11k/ext_tx_stats`))
 		return null;
-	if (probe.counts_retries(own_retries, phy, stations))
+	if (probe.counts_retries(own_retries, phy, stations)) {
+		if (fs.access(STATS_ON + phy)) {
+			fs.writefile(`${ATH11K}${phy}/ath11k/ext_tx_stats`, '0');
+			fs.unlink(STATS_ON + phy);
+		}
 		return null;
-	if (+(read(`${ATH11K}${phy}/ath11k/ext_tx_stats`) ?? '0') == 0)
+	}
+	if (+(read(`${ATH11K}${phy}/ath11k/ext_tx_stats`) ?? '0') == 0) {
+		fs.mkdir('/var/run/aeolus');
+		fs.writefile(STATS_ON + phy, '');
 		fs.writefile(`${ATH11K}${phy}/ath11k/ext_tx_stats`, '1');
+	}
 	return phy;
 }
 

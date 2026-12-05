@@ -1949,3 +1949,51 @@ func TestSecondRADIUSSaidWithoutItsSecret(t *testing.T) {
 		t.Errorf("with MAC authentication: %q", l)
 	}
 }
+
+// 802.11v set off by hand holds off the ways that ask clients to move
+// through it (0429): no 11k, no 11v and no steering section is wanted then.
+// And 802.11r required: its fast-roaming key management alone, after
+// OpenWrt's, with neither RSN overriding nor SAE-EXT-KEY beside it.
+func TestRoamingHeldAndFTRequired(t *testing.T) {
+	checkWith := func(in, text string) string {
+		t.Helper()
+		var doc map[string]any
+		if err := json.Unmarshal([]byte(in), &doc); err != nil {
+			t.Fatal(err)
+		}
+		c, err := uci.Parse(text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(Check(doc, c), "\n")
+	}
+	held := strings.Replace(intent, `"roaming": {"ft": true},`, `"roaming": {"ft": true, "btm": false}, "steering": {"suggest": true, "sticky": true},`, 1)
+	if got := checkWith(held, rendered); strings.Contains(got, "steer") || strings.Contains(got, "ieee80211k") || strings.Contains(got, "bss_transition") {
+		t.Errorf("held off by 802.11v set off, yet: %s", got)
+	}
+	// Unset, they follow the steering, as before.
+	follows := strings.Replace(intent, `"roaming": {"ft": true},`, `"roaming": {"ft": true}, "steering": {"suggest": true},`, 1)
+	if got := checkWith(follows, rendered); !strings.Contains(got, "bss_transition is \"\", want on") {
+		t.Errorf("802.11v unset and suggest on, yet not wanted: %s", got)
+	}
+
+	required := strings.Replace(intent, `"roaming": {"ft": true},`, `"roaming": {"ft": true, "ft_required": true},`, 1)
+	got := checkWith(required, rendered)
+	for _, want := range []string{"wpa_key_mgmt=FT-PSK", "rsn_override", "sae_ext_key"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("required, without its lines: missing %q in:\n%s", want, got)
+		}
+	}
+	fixed := rendered
+	for _, r := range []string{"radio0", "radio1"} {
+		fixed = strings.Replace(fixed, "\tlist hostapd_bss_options 'rxkh_file=/etc/aeolus-ft/aeolus_sweet_"+r+"'\n",
+			"\tlist hostapd_bss_options 'rxkh_file=/etc/aeolus-ft/aeolus_sweet_"+r+"'\n\tlist hostapd_bss_options 'wpa_key_mgmt=FT-PSK'\n\toption rsn_override '0'\n\toption sae_ext_key '0'\n", 1)
+	}
+	if got := checkWith(required, fixed); strings.Contains(got, "wpa_key_mgmt") || strings.Contains(got, "rsn_override") || strings.Contains(got, "sae_ext_key") {
+		t.Errorf("required, with its lines, yet: %s", got)
+	}
+	// Not required, the lines are wrong.
+	if got := checkWith(intent, fixed); !strings.Contains(got, "rsn_override is \"0\", but the network's 802.11r is not required") || !strings.Contains(got, "wpa_key_mgmt=FT-PSK") {
+		t.Errorf("not required, its lines not said: %s", got)
+	}
+}

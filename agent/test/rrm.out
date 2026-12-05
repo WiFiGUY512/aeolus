@@ -195,6 +195,8 @@ widen: the best of two 100
 widen: none null null
 switch to 36/160 CHAN_SWITCH 5 5180 sec_channel_offset=1 center_freq1=5250 bandwidth=160 ht vht he
 switch back to 36/80 CHAN_SWITCH 5 5180 sec_channel_offset=1 center_freq1=5210 bandwidth=80 ht vht he
+scans: alone true, scan radio false, window false, both false
+dfs-look off: moving true, moves off false, rrm off false, window rrm off true, window moving true
 keeps: { "2g": 1 } { "2g": 11 } { } { "2g": 6 }
 keeps_for: { "02:00:00:00:00:0d": { "band": "2g", "channel": 1 }, "02:00:00:00:00:0e": { "band": "2g", "channel": 6 } }
 kept: move here { "to": 1 }, stay { "hold": true, "why": "here" }, another band null

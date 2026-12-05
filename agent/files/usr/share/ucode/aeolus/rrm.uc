@@ -315,6 +315,23 @@ function band_of(f) {
 	return f >= 5955 && f <= 7115 ? '6g' : null;
 }
 
+// scans says whether the serving radios scan to visit channels. They don't
+// where a scan radio is in service: they only read their own channel's
+// counts (0081, 0173). They don't in a test window either (0430): a scan,
+// even of their own channel, takes the radio from its clients, and a test
+// measures what they get.
+function scans(listening, held) {
+	return !listening && !held;
+}
+
+// dfs_look_off says whether the port's dfs-look is kept stopped (0261): where
+// RRM moves channels, as only one thing moves them, and in a test window
+// (0431), which holds the channels still whether RRM is on or not. A look of
+// dfs-look's own scans every channel, and a move it makes switches one.
+function dfs_look_off(on, moves, held) {
+	return !!((on && moves) || held);
+}
+
 // visits are the frequencies a radio listens on for other APs: on 2.4 GHz,
 // the channels automatic channels go to, its set (0075) or else 1, 6 and 11
 // (0045); on 5 GHz, every 20 MHz channel, those shared with radar (DFS) only
@@ -1079,7 +1096,7 @@ function kept(band, channel, keep, keep_for, on) {
 export {
 	OUI, PORT, NEIGHBOURS, HELLO_EVERY, DEAD, SKEW, LASTING, NOW, SUDDEN, NEAR, WINDOW, MARGIN, APART, APC_STEP, APC_FLOOR, APC_ABOVE,
 	CAC_MOST, DFS_LOOKS, BARRED_FOR, BACK_FOR, dfs_states, clear, bar, barred, fallback, radar_reason, left_lately, wanted, followed, allowed_of,
-	hexstr, unhex, hmac, same, advert, read_advert, BEACONS, radiotap_flags, beacon_advert, seal, open, fresh, choose, smooth, freq, band_of, visits,
+	hexstr, unhex, hmac, same, advert, read_advert, BEACONS, radiotap_flags, beacon_advert, seal, open, fresh, choose, smooth, freq, band_of, scans, dfs_look_off, visits,
 	printable, swept, around, weight, energy_of, floor_of, cost, blend, covers, span, too_near, nearest, best_of, pick, radar, blocks, reason, widen, first, window, in_window, switch_args, chan_switch, power_step,
 	CLIENT_POWER, LONELY_BY, SETTLED, HEARS_MAX, HELLO_MAX, fit, test_client, lonely, client_floor, distress,
 	LOAD_FRESH, load_said, load_heard, KEEP_BANDS, keep_channel, keeps, keeps_for, kept

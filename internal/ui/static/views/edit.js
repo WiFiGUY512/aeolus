@@ -3,7 +3,7 @@
 // every value again before anything is recorded.
 
 import { h } from '../dom.js';
-import { bandName, security, group, value, hint, fieldLink, speedShort, releaseName } from '../format.js';
+import { bandName, security, group, value, hint, tip, fieldLink, speedShort, releaseName } from '../format.js';
 
 // describe finds a field's description: network.lab.ssid is described as
 // network.*.ssid.
@@ -132,7 +132,8 @@ export function input(path, f, current) {
 			return list.length ? list : undefined;
 		};
 	} else if (f.type === 'integer') {
-		el = h('input', { type: 'number', step: 1, min: f.minimum, max: f.maximum, value: current ?? '' });
+		// Empty, it says what it is unless set (0428).
+		el = h('input', { type: 'number', step: 1, min: f.minimum, max: f.maximum, value: current ?? '', placeholder: f['x-aeolus-placeholder'] || '' });
 		read = () => {
 			if (el.value === '') return undefined;
 			const n = Number(el.value);
@@ -260,8 +261,11 @@ export function fieldsForm(d, sections, fields, at, more) {
 		if (locked) it.el.disabled = true;
 		else inputs.set(path, it);
 		const help = hint(path), out = fieldLink(path);
+		// Pointed at, its name says what it is for, in a few plain words,
+		// where it has a tip (0428); else the whole of its description.
+		const says = tip(path) || f.description || null;
 		const row = h('label', { class: 'field' },
-			h('span', { class: f.description ? 'label described' : 'label', title: f.description || null }, group(path).label),
+			h('span', { class: says ? 'label described' : 'label', title: says }, group(path).label),
 			it.el,
 			out && h('a', { class: 'button small', href: out[1], target: '_blank', rel: 'noopener noreferrer' }, out[0]),
 			locked && h('span', { class: 'sub' }, 'locked above'),
@@ -279,12 +283,26 @@ export function fieldsForm(d, sections, fields, at, more) {
 	// what on and off mean. Its fields are read the same, shown or not.
 	const parts = {};
 	const body = sections.map(([title, paths, intro, how]) => {
-		const list = paths.map(rowFor).filter(Boolean);
+		// A heading among a section's fields, as §Which band, heads those
+		// after it, and is left out where none of them shows (0429).
+		const list = [];
+		let head = null;
+		for (const p of paths) {
+			if (p.startsWith('§')) {
+				head = h('div', { class: 'subhead' }, p.slice(1));
+				continue;
+			}
+			const row = rowFor(p);
+			if (!row) continue;
+			if (head) list.push(head);
+			head = null;
+			list.push(row);
+		}
 		if (!list.length) return null;
 		if (title === more) return h('details', null, h('summary', null, title), h('div', { class: 'fields' }, list));
 		const inner = [intro && h('p', { class: 'intro' }, intro), h('div', { class: 'fields' }, list)];
 		if (how === 'fold')
-			return h('details', { class: 'part', open: paths.some((p) => fields[p]?.value !== undefined) }, h('summary', null, title), inner);
+			return h('details', { class: 'part', open: paths.some((p) => !p.startsWith('§') && fields[p]?.value !== undefined) }, h('summary', null, title), inner);
 		if (how === 'switch') {
 			const sw = h('button', { type: 'button', class: 'switch', role: 'switch', 'aria-checked': 'false', 'aria-label': title });
 			const box = h('div', { class: 'switched', hidden: true }, inner);

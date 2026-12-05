@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -58,12 +59,21 @@ func (f *firmwareState) read() bool {
 	return true
 }
 
-// release names the build an AP runs, as an image names its own, or "".
+// release names the release an AP runs, its version and revision, or "".
 func (f *firmwareState) release() string {
 	if f == nil {
 		return ""
 	}
 	return firmware.ReleaseOf(f.Version, f.Revision)
+}
+
+// name names the build an AP runs, as an image names its own (0427): its
+// release, and the tag of the port build it is where it says one; or "".
+func (f *firmwareState) name() string {
+	if f == nil {
+		return ""
+	}
+	return firmware.NameOf(f.Version, f.Revision, f.Build)
 }
 
 // firmwareOf is what an AP's state report says of its image, or nil: an
@@ -126,7 +136,7 @@ func (s *Server) firmwareView(ap hierarchy.NodeID, report json.RawMessage, repor
 		}
 		return nil
 	}
-	out := map[string]any{"runs": runs, "release": runs.release()}
+	out := map[string]any{"runs": runs, "release": runs.name()}
 	if v := rolloutView(roll); v != nil {
 		out["rollout"] = v
 	}
@@ -136,7 +146,7 @@ func (s *Server) firmwareView(ap hierarchy.NodeID, report json.RawMessage, repor
 	list := []firmwareFit{}
 	for _, r := range firmware.Releases(images) {
 		if img, ok := firmware.Fit(r.Images, r.ID, runs.Board); ok {
-			list = append(list, firmwareFit{Release: r.ID, Version: r.Version, Revision: r.Revision, Build: img.Build, SHA256: img.SHA256, Size: img.Size, Added: img.Added, Compat: img.Compat, Runs: r.ID == runs.release()})
+			list = append(list, firmwareFit{Release: r.ID, Version: r.Version, Revision: r.Revision, Build: img.Build, SHA256: img.SHA256, Size: img.Size, Added: img.Added, Compat: img.Compat, Runs: firmware.Runs(r.ID, runs.name())})
 		}
 	}
 	out["fits"] = list
@@ -176,15 +186,15 @@ func (s *Server) lastFlash(ap hierarchy.NodeID, runs *firmwareState, report json
 		if a.DoneAt != nil {
 			out["done_at"] = *a.DoneAt
 		}
-		out["state"] = flashState(a, ask.Release, runs.release(), reported, time.Duration(up.Uptime)*time.Second, time.Now())
+		out["state"] = flashState(a, ask.Release, runs.name(), reported, time.Duration(up.Uptime)*time.Second, time.Now())
 		return out
 	}
 	return nil
 }
 
 // flashState is how a flash asked of an AP stands, from the action and the
-// AP's latest report: the release it runs, when it reported, and how long
-// it had been up then.
+// AP's latest report: the build it runs, by its name (0427), when it
+// reported, and how long it had been up then.
 func flashState(a conditions.Action, asked, runs string, reported time.Time, up time.Duration, now time.Time) string {
 	// since says whether the AP has restarted since t, by its latest
 	// report. Half a minute is allowed for between its clock and the
@@ -199,7 +209,7 @@ func flashState(a conditions.Action, asked, runs string, reported time.Time, up 
 		// It took the flash up, restarted, and runs the release: it
 		// flashed, though its word that it would never came, as where
 		// it polls seldom and the flash did not wait for it.
-		if since(a.At) && runs == asked {
+		if since(a.At) && firmware.Runs(asked, runs) {
 			return "flashed"
 		}
 		if a.State == "running" {
@@ -215,7 +225,7 @@ func flashState(a conditions.Action, asked, runs string, reported time.Time, up 
 	// Restarted since it said it flashes: what it runs now is what came
 	// of it.
 	if since(*a.DoneAt) {
-		if runs == asked {
+		if firmware.Runs(asked, runs) {
 			return "flashed"
 		}
 		return "not-taken"
@@ -250,19 +260,30 @@ func slowTransfer(w http.ResponseWriter) {
 // one go.
 func (s *Server) firmwareList(w http.ResponseWriter, _ *http.Request, c call) error {
 	rel := firmware.Releases(s.images())
-	runs := map[string]int{}
+	// Each AP under the release it runs (0427): the one of its build; else
+	// one it runs as firmware.Runs says, as a release kept with no build
+	// of a build it runs.
+	runs, under := map[string]int{}, map[string]int{}
 	for _, id := range mayView(c, "") {
 		if l, err := s.conds.Latest(id); err == nil && l.State != nil {
 			if f := firmwareOf(l.State.Report); f != nil {
-				runs[f.release()]++
+				name := f.name()
+				i := slices.IndexFunc(rel, func(r firmware.Release) bool { return r.ID == name })
+				if i < 0 {
+					i = slices.IndexFunc(rel, func(r firmware.Release) bool { return firmware.Runs(r.ID, name) })
+				}
+				if i < 0 {
+					runs[name]++
+				} else {
+					under[rel[i].ID]++
+				}
 			}
 		}
 	}
 	out := make([]map[string]any, 0, len(rel))
 	for _, r := range rel {
 		out = append(out, map[string]any{"id": r.ID, "dist": r.Dist, "version": r.Version, "revision": r.Revision, "build": r.Build,
-			"added": r.Added, "images": r.Images, "aps": runs[r.ID]})
-		delete(runs, r.ID)
+			"added": r.Added, "images": r.Images, "aps": under[r.ID]})
 	}
 	// What the APs run that the manager has no image of, so the page can
 	// say of each release there is how it stands beside what runs.
@@ -306,7 +327,7 @@ func (s *Server) firmwareAdd(w http.ResponseWriter, r *http.Request, c call) err
 	if kept {
 		slog.Info("firmware image kept", "release", img.Release(), "boards", img.Boards, "sha256", img.SHA256, "by", c.actor)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"image": img, "kept": kept})
+	writeJSON(w, http.StatusOK, map[string]any{"image": img, "release": img.Release(), "kept": kept})
 	return nil
 }
 
@@ -400,10 +421,12 @@ func (s *Server) flash(w http.ResponseWriter, r *http.Request, c call) error {
 	if !ok {
 		return &apiError{http.StatusConflict, "the manager keeps no image of " + printableText(body.Release, 80) + " for this AP's board, " + runs.Board}
 	}
-	if runs.release() == body.Release && !body.Again {
+	if firmware.Runs(body.Release, runs.name()) && !body.Again {
 		return &apiError{http.StatusConflict, "this AP runs " + body.Release + " already; ask with again to flash it once more"}
 	}
-	params, err := json.Marshal(firmwareAsk{SHA256: img.SHA256, Size: img.Size, Release: body.Release, Name: img.Name})
+	// Asked by the build of the image, which a release named without its
+	// build may be any of (0427).
+	params, err := json.Marshal(firmwareAsk{SHA256: img.SHA256, Size: img.Size, Release: img.Release(), Name: img.Name})
 	if err != nil {
 		return err
 	}
@@ -419,7 +442,7 @@ func (s *Server) flash(w http.ResponseWriter, r *http.Request, c call) error {
 		return &apiError{http.StatusConflict, "a flash is asked of this AP already, and waits for it: let it be done, or wait for it to expire, before asking for another"}
 	}
 	s.tellWaits(id)
-	slog.Info("flash asked", "ap", id, "release", body.Release, "image", img.SHA256, "by", c.actor, "id", a.ID)
+	slog.Info("flash asked", "ap", id, "release", img.Release(), "image", img.SHA256, "by", c.actor, "id", a.ID)
 	writeJSON(w, http.StatusOK, map[string]any{"action": a})
 	return nil
 }
