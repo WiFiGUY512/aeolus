@@ -58,23 +58,7 @@ async function drawn(id, folder, pick) {
 	} catch {
 		return null; // an older manager has none
 	}
-	const x = u.buckets.map((b) => at(b.at));
-	const period = { xperiod: u.bucket * 1000, xperiodalignment: 'middle' };
-	const accent = token('accent');
-	// The traffic in bars, down and up stacked. The clients over the same
-	// time are the Clients chart's, above it (0363).
-	const plot = chart({
-		key: `usage:${id}`, span: hours, name: 'usage', height: 220,
-		label: `Over ${spanName(hours)}, ${size(u.down)} down and ${size(u.up)} up`,
-		traces: [
-			{ type: 'bar', name: '↓ down', x, y: u.buckets.map((b) => b.down), customdata: u.buckets.map((b) => size(b.down)), hovertemplate: '%{customdata}', marker: { color: accent }, ...period },
-			{ type: 'bar', name: '↑ up', x, y: u.buckets.map((b) => b.up), customdata: u.buckets.map((b) => size(b.up)), hovertemplate: '%{customdata}', marker: { color: token('accent-faint') }, ...period },
-		],
-		layout: {
-			barmode: 'stack', bargap: 0.15,
-			yaxis: { tickformat: '~s', ticksuffix: 'B' },
-		},
-	});
+	const plot = trafficPlot(u, id, hours);
 	const aps = folder ? u.aps.slice(0, 10) : [];
 	const me = !folder && u.aps[0];
 	const top = (u.clients || []).slice(0, folder ? 10 : 5);
@@ -105,6 +89,28 @@ async function drawn(id, folder, pick) {
 				h('td', null, link(`/aps/${encodeURIComponent(a.ap)}`, a.name)),
 				h('td', null, size(a.down)), h('td', null, size(a.up)), h('td', null, String(a.peak)),
 				h('td', null, strip(u, a)))))].filter(Boolean)));
+}
+
+// trafficPlot is the traffic of usage u over hours in bars, down and up
+// stacked, for the APs below node id. The clients over the same time are
+// the Clients chart's (0363). height is the chart's, in px; up names the
+// colour token of what was sent up, where it is not accent-faint; legend
+// false leaves out the chart's own key, where the page says it (0448).
+export function trafficPlot(u, id, hours, height = 220, up = 'accent-faint', legend = true) {
+	const x = u.buckets.map((b) => at(b.at));
+	const period = { xperiod: u.bucket * 1000, xperiodalignment: 'middle' };
+	return chart({
+		key: `usage:${id}`, span: hours, name: 'usage', height,
+		label: `Over ${spanName(hours)}, ${size(u.down)} down and ${size(u.up)} up`,
+		traces: [
+			{ type: 'bar', name: '↓ down', x, y: u.buckets.map((b) => b.down), customdata: u.buckets.map((b) => size(b.down)), hovertemplate: '%{customdata}', marker: { color: token('accent') }, ...period },
+			{ type: 'bar', name: '↑ up', x, y: u.buckets.map((b) => b.up), customdata: u.buckets.map((b) => size(b.up)), hovertemplate: '%{customdata}', marker: { color: token(up) }, ...period },
+		],
+		layout: {
+			barmode: 'stack', bargap: 0.15, showlegend: legend,
+			yaxis: { tickformat: '~s', ticksuffix: 'B' },
+		},
+	});
 }
 
 // spans names buckets of b seconds: half-hours, hours, 8-minute spans.
@@ -162,6 +168,20 @@ async function clientsDrawn(id, pick, ctx) {
 	} catch {
 		return null; // an older manager has none
 	}
+	const plot = clientsPlot(u, id, hours, ctx);
+	const failed = u.failed || 0;
+	return h('section', { class: 'panel clientsoverview' },
+		h('h2', { title: `From the APs' reports: the most clients at once on each band, and under it the attempts to come online that failed. A click on a time with failures lists them, each to be opened to how it failed. ${HOW}` },
+			h('span', { class: 'title' }, 'Clients', spanPicker(hours, pick))),
+		h('div', { class: 'sub usagekey' }, `at most ${plural(u.peak, 'client')} at once · ${plural(failed, 'attempt')} to get on failed`),
+		plot);
+}
+
+// clientsPlot is the clients of usage u over hours, a line a band of the
+// most at once, with the attempts that failed in a strip under them, for
+// the APs below node id; a click on a time with failures lists them where
+// ctx is given (0409). height is the chart's, in px.
+export function clientsPlot(u, id, hours, ctx, height = 270) {
 	const x = u.buckets.map((b) => at(b.at));
 	const period = { xperiod: u.bucket * 1000, xperiodalignment: 'middle' };
 	// A line a band, broken where a bucket has no count of it: before the
@@ -182,13 +202,13 @@ async function clientsDrawn(id, pick, ctx) {
 	};
 	// The failures in a strip of their own under the lines: a count, on no
 	// scale of the clients'.
-	const plot = chart({
+	return chart({
 		clickable: (points) => !!failedAt(points),
 		onClick: (points) => {
 			const b = failedAt(points);
 			if (b) failedIn(ctx, { under: id, from: b.at, to: new Date(Date.parse(b.at) + u.bucket * 1000).toISOString(), count: b.failed });
 		},
-		key: `clients:${id}`, span: hours, name: 'clients', height: 270,
+		key: `clients:${id}`, span: hours, name: 'clients', height,
 		label: `Over ${span}, at most ${plural(u.peak, 'client')} at once; ${plural(u.failed || 0, 'attempt')} to get on failed`,
 		traces: [
 			...lines.map((l) => ({ type: 'scatter', mode: 'lines', name: l.name, x, y: l.y, line: { color: l.colour, width: 2 }, ...period })),
@@ -201,10 +221,4 @@ async function clientsDrawn(id, pick, ctx) {
 			yaxis2: { domain: [0, 0.2], ...counts(worst, 2) },
 		},
 	});
-	const failed = u.failed || 0;
-	return h('section', { class: 'panel clientsoverview' },
-		h('h2', { title: `From the APs' reports: the most clients at once on each band, and under it the attempts to come online that failed. A click on a time with failures lists them, each to be opened to how it failed. ${HOW}` },
-			h('span', { class: 'title' }, 'Clients', spanPicker(hours, pick))),
-		h('div', { class: 'sub usagekey' }, `at most ${plural(u.peak, 'client')} at once · ${plural(failed, 'attempt')} to get on failed`),
-		plot);
 }

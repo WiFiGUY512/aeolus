@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -354,6 +355,48 @@ func TestActivityRRMStartedOnce(t *testing.T) {
 	} {
 		if got := say(c.ago, c.was, c.is); got != c.want {
 			t.Errorf("%s:\n got %q\nwant %q", label, got, c.want)
+		}
+	}
+}
+
+// Lines kept at the same millisecond, as a report that says more than one
+// thing at once keeps them, come newest kept first: past the ninth too,
+// where the IDs' numbers gain a digit.
+func TestActivitySameTimeNewestFirst(t *testing.T) {
+	f := newFixture(t)
+	ap, _, _ := f.adopted()
+	at := time.Now().Add(-30 * time.Minute).Truncate(time.Millisecond)
+	var evs []conditions.APEvent
+	for i := 1; i <= 12; i++ {
+		evs = append(evs, conditions.APEvent{At: at, Kind: "scan-radio", Text: fmt.Sprintf("said %d", i)})
+	}
+	if err := f.conds.AddEvents(hierarchy.NodeID(ap), evs); err != nil {
+		t.Fatal(err)
+	}
+	_, got := f.do("GET", "/v1/aps/"+ap+"/activity?limit=200", "griff", nil)
+	var said []string
+	for _, l := range got["lines"].([]any) {
+		if m := l.(map[string]any); strings.HasPrefix(m["text"].(string), "said ") {
+			said = append(said, m["text"].(string))
+		}
+	}
+	want := "said 12, said 11, said 10, said 9, said 8, said 7, said 6, said 5, said 4, said 3, said 2, said 1"
+	if g := strings.Join(said, ", "); g != want {
+		t.Fatalf("got  %s\nwant %s", g, want)
+	}
+	// Of two sources at one time, the order is the sources' letters'; what
+	// follows a row's number tells two of one number apart.
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{
+		{"e10", "e9", true}, {"e9", "e10", false}, {"e100", "e99", true}, {"e7", "e7", false},
+		{"e2", "c10", true}, {"c10", "e2", false},
+		{"s1700000000001.aa:bb:cc:00:00:01.sticky.left", "s999.aa:bb:cc:00:00:01.sticky.left", true},
+		{"s5.aa:bb:cc:00:00:02.hold.left", "s5.aa:bb:cc:00:00:01.hold.left", true},
+	} {
+		if got := activityNewer(c.a, c.b); got != c.want {
+			t.Errorf("activityNewer(%q, %q) = %v, want %v", c.a, c.b, got, c.want)
 		}
 	}
 }

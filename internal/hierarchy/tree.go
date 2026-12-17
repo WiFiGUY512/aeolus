@@ -57,10 +57,10 @@ var (
 	ErrBroken      = errors.New("node already breaks hierarchy")
 	ErrNotSetHere  = errors.New("field is not set at this node")
 	ErrLockOnValue = errors.New("a lock needs a value set at the same node")
-	ErrIsolated    = errors.New("inside an isolated folder: nothing can be set there, and it holds only APs")
+	ErrIsolated    = errors.New("inside New APs, outside the hierarchy: nothing can be set there, and it holds only APs")
 	ErrNotAnAP     = errors.New("node is not an AP")
-	ErrNotAFolder  = errors.New("node is not a folder that can be removed: the Org and an isolated folder stay")
-	ErrNotEmpty    = errors.New("the folder is not empty")
+	ErrNotAFolder  = errors.New("it cannot be removed: the Org and New APs stay")
+	ErrNotEmpty    = errors.New("it is not empty")
 )
 
 // Tree is one hierarchy under the Org: Locations or Services (0013).

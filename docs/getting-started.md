@@ -6,33 +6,38 @@ From a release file to Wi-Fi on your own access points. Aeolus is the manager; y
 
 - **A host for the manager:** Debian 13 or Ubuntu with systemd, on amd64 or arm64, with 2 GB of memory and 16 GB of disk. A small PC, a virtual machine or a Raspberry Pi 4 or 5 on a 64-bit OS all do. Or a **Proxmox VE** host, which makes a container for it.
 - **One or more APs on OpenWrt 24.10 or later** ([hardware](hardware.md)), wired to your network.
-- **The release file** for your host, `aeolus-<tag>-linux-amd64.tar.gz` or `-arm64`, and the `SHA256SUMS` that came with it: from the [latest release](https://github.com/WiFiGUY512/aeolus/releases/latest), or from whoever gave you Aeolus.
 - **A network** where the APs get an address by DHCP and reach the manager on TCP port 8443.
 
-## 1. Check the file
+## 1. Fetch the manager
 
-In the directory with both files:
+As root on the host, paste this. It finds the newest release at `https://github.com/WiFiGUY512/aeolus/releases/latest` and fetches its file for the host's architecture, `aeolus-<tag>-linux-amd64.tar.gz` or `-arm64`, with the `SHA256SUMS` beside it. It then checks the file and unpacks it. A fresh Debian may need `apt install -y curl` first.
 
 ```sh
-sha256sum -c --ignore-missing SHA256SUMS
+TAG=$(curl -fsSL https://api.github.com/repos/WiFiGUY512/aeolus/releases/latest | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p')
+F=aeolus-$TAG-linux-$(dpkg --print-architecture); echo "$F"
+curl -fLO https://github.com/WiFiGUY512/aeolus/releases/download/$TAG/$F.tar.gz
+curl -fLO https://github.com/WiFiGUY512/aeolus/releases/download/$TAG/SHA256SUMS
+sha256sum -c --ignore-missing SHA256SUMS && tar -xzf $F.tar.gz
 ```
 
-It says `OK` for your file. Anything else means the file is not the one that was made: get it again.
+The check says `OK` for the file. Anything else means the file is not the one that was made: run the block again.
+
+**Given the file by someone, or with no internet on the host:** put the file and its `SHA256SUMS` in one directory, run `sha256sum -c --ignore-missing SHA256SUMS` and `tar -xzf` the file there, and set `F` to its name without `.tar.gz`.
 
 ## 2. Put up the manager
 
-As root, on a Debian or Ubuntu host:
+In the same directory, as root.
+
+On a Debian or Ubuntu host:
 
 ```sh
-tar -xzf aeolus-<tag>-linux-amd64.tar.gz
-sh aeolus-<tag>-linux-amd64/deploy/install.sh
+sh $F/deploy/install.sh
 ```
 
-Or on a Proxmox VE host, which makes a Debian 13 container for it and installs it there. `--bridge` is the bridge your network is on; `--vlan` its tag, if it has one:
+Or on a Proxmox VE host, which makes a Debian 13 container for it and installs it there. `--bridge` is the bridge your network is on; add `--vlan <tag>` if that network is tagged:
 
 ```sh
-tar -xzf aeolus-<tag>-linux-amd64.tar.gz
-sh aeolus-<tag>-linux-amd64/deploy/proxmox.sh --bridge vmbr0
+sh $F/deploy/proxmox.sh --bridge vmbr0
 ```
 
 It asks for:
@@ -76,67 +81,64 @@ wget -qO- --no-check-certificate https://<manager's address>:8443/install | sh -
 - **Use the manager's IP address, not its name.** OpenWrt's DNS refuses a name that answers with a private address.
 - **"No one uplink port found"** means the AP's bridge has more than one port. Run the line again with `-u <port>` added after `-s --`, naming the port your network is plugged into. `ip link` lists them, such as `lan1` or `eth0`.
 
-The AP installs the agent and joins the manager. It waits there in the **Landing Zone**, and nothing changes on it until you adopt it.
+The AP installs the agent and joins the manager. It waits there in **New APs**, and nothing changes on it until you adopt it.
 
-## 6. Folders, and adopting the APs
+## 6. Sites, profiles, and adopting the APs
 
-Everything in the manager hangs from your Org, in two trees ([how Aeolus holds a network](concepts.md)):
+Everything in the manager hangs from your Org, in two trees ([how Aeolus holds a network](concepts.md)), each a section on the left:
 
-- **Locations:** where your APs are. It starts with your Org alone. **Landing Zone** sits above it, apart: an AP waits there, with no config, until you adopt it into a folder.
-- **Services:** the networks your APs offer. It starts empty.
+- **Sites:** where your APs are. It starts with your Org alone. **New APs** sits above it, apart: an AP waits there, with no config, until you adopt it into a site.
+- **Profiles:** the networks your APs offer. It starts empty.
 
-Make a folder for your APs, say `House`:
+Make a site for your APs, say `House`:
 
-1. Open your Org in the Locations tree.
-2. Click **New folder…**, give the name, then **Review** and **Apply**.
+1. Open your Org under **Sites**.
+2. Click **New site…**, give the name, then **Review** and **Apply**.
 
-Then adopt each AP into that folder:
+Then adopt each AP into that site:
 
-1. Open **Landing Zone**. Its list, "Waiting to be adopted", has each AP that joined.
-2. Open an AP and click **Move…** in its heading.
-3. Choose your folder, then **Review** and **Apply**.
+1. Open **New APs**. Its list, "Waiting to be adopted", has each AP that joined.
+2. Open an AP, open **⋯** in its heading, and click **Move…**.
+3. Choose your site, then **Review** and **Apply**.
 
-An adopted AP takes its settings from its folder. It installs the packages Aeolus needs through the manager, which fetches each from OpenWrt once and keeps it, and restarts its Wi-Fi once.
+An adopted AP takes its settings from its site. It installs the packages Aeolus needs through the manager, which fetches each from OpenWrt once and keeps it, and restarts its Wi-Fi once.
 
 ## 7. Your first network
 
-A network lives in a **services folder**, and an AP offers the networks of the services folders its location takes. On a new Org none is set up yet, and the first network makes one. This needs a manager of v0.267.0 or later.
+A network lives in a **profile**, and an AP offers the networks of the profiles its site uses. On a new Org none is set up yet, and the first network makes one. This needs a manager of v0.267.0 or later.
 
-Open your `House` folder and its **Networks** tab. It says "No network reaches here yet." Click **Add a network**:
+Open your `House` site and its **Networks** tab. It says "No network reaches here yet." Click **Add a network**:
 
-- **In a new services folder:** its name, "<your Org> networks" unless you change it. House takes it.
+- **In a new profile:** its name, "<your Org> networks" unless you change it. House uses it.
 - **SSID:** the name phones see.
 - **Security:** **WPA2**, or **WPA2/WPA3** where your devices are new enough.
 - **Passphrase:** 8 to 63 characters.
 - **Bands:** leave them as they are. 6 GHz carries WPA3 alone, so a WPA2 network stays off it by itself.
 - **Traffic:** **Primary type** **VLAN**. For **Primary VLAN**, use **1** for your main network as it comes untagged to the AP; else the VLAN your switch carries the network on.
 
-Then **Review**. It shows one change in three steps: the new services folder, House taking it, and the network in it. Click **Apply**. The manager says "Saved as change #N", and the APs pick it up within about a minute.
+Then **Review**. It shows one change in three steps: the new profile, House using it, and the network in it. Click **Apply**. The manager says "Saved as change #N", and the APs pick it up within about a minute.
 
 **Later networks:**
 
-- **Add a network** on the same tab puts them in the same folder.
-- **Which services folders a location takes** is the **Service folders** row at the top of its Networks tab. Click it to choose between:
-  - **As <the folder above>**, to take what that folder takes;
-  - **Set here**, a tick a folder, with the networks each offers.
-- **A services folder's page** says where it applies. **Apply at…** adds it to more locations, or takes it off.
+- **Add a network** on the same tab puts them in the same profile.
+- **Which profiles a site uses** is the **Uses** row at the top of its Networks tab. Click it to choose between:
+  - **As <the site above>**, to use what that site uses;
+  - **Set here**, a tick a profile, with the networks each offers.
+- **A profile's page** has three tabs. **Networks** shows its networks as cards, each with its **Access** (keys, portal, vouchers, guests), and **Add a network** puts one in this profile. **Used at** says where it is used; **Use at…** adds it to more sites, or takes it off. **All settings** lists every value, with where each comes from.
+- **A network that differs somewhere** says so on its card: **Differs** names each place whose profile sets it otherwise, and what it sets.
 
 ## 8. Check it
 
-- **Your folder's APs tab:** each AP's **State** is **In sync** once it runs what it was given, and **Out of sync** while it catches up.
-- **Problems:** anything wrong.
+- **Your site's APs tab:** each AP's **State** is **In sync** once it runs what it was given, and **Out of sync** while it catches up.
+- **Health:** anything wrong, rogues, and the client tests.
 - **Join the network** from a phone.
 
 ## Updates
 
 - **The APs** take their agent from the manager by themselves.
-- **The manager** is updated with a newer release file, for now. Check it as in step 1, then as root on the manager host:
-
-  ```sh
-  aeolus-install --from aeolus-<newer tag>-linux-amd64.tar.gz
-  ```
-
-  On Proxmox, unpack the newer file on the host and run its `deploy/proxmox.sh --ctid <the container's ID>`.
+- **The manager** is updated with a newer release file, for now. The manager says when one is out. Fetch it with the block in step 1, then, in the same directory:
+  - **On the manager host:** `aeolus-install --from $F.tar.gz`
+  - **On the Proxmox host:** `sh $F/deploy/proxmox.sh --ctid <the container's ID>`
 - **What is kept:** the settings, the history and the certificate the APs check the manager against.
 
 ## When something is wrong
@@ -146,7 +148,7 @@ Then **Review**. It shows one change in three steps: the new services folder, Ho
   - `aeolus fingerprint` says its certificate's SHA-256 again.
   - On Proxmox, `pct enter <id>` opens a shell in its container.
 - **On an AP:** `logread -e aeolus` shows what the agent is doing.
-- **An AP that never shows in the Landing Zone:**
+- **An AP that never shows in New APs:**
   - It cannot reach the manager on port 8443.
   - Or the manager's address in the line is a name, not an IP address.
 - **A lost password:** as root on the manager host, these print a temporary one, to change at the next sign-in. The manager is stopped meanwhile, as it holds its database while it runs:
@@ -157,4 +159,4 @@ Then **Review**. It shows one change in three steps: the new services folder, Ho
   systemctl start aeolus
   ```
 - **Backups:** the manager makes one of itself a day, on its own disk, and the Org's Settings list them. Set a passphrase there, under More settings…, Backups, and download one now and then: a disk that is lost takes the backups on it too. `aeolus restore -from <the backup>`, on the manager host with the service stopped, puts one back.
-- **More:** [install](install.md) has the installer's options, the uplink and VLANs, and updates. [How Aeolus holds a network](concepts.md) explains folders, inheritance and the change log.
+- **More:** [install](install.md) has the installer's options, the uplink and VLANs, and updates. [How Aeolus holds a network](concepts.md) explains sites, profiles, inheritance and the change log.

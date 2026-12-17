@@ -8,6 +8,7 @@
 // account is not set up, an owner sets it up here, in one step.
 
 import { h, link } from '../dom.js';
+import { titleOf } from '../words.js';
 import { get, post, APIError } from '../api.js';
 import { ago, when, prose } from '../format.js';
 import { called } from '../names.js';
@@ -74,7 +75,7 @@ export async function advisorPage(ctx) {
 	const last = a.runs[0];
 	const said = h('div', { class: 'edit' });
 	const out = h('div', { class: 'edit' });
-	const system = (node, text) => link(`/locations/${encodeURIComponent(node)}/settings`, text);
+	const system = (node, text) => link(`/sites/${encodeURIComponent(node)}/settings`, text);
 	const review = async () => {
 		said.replaceChildren();
 		try {
@@ -86,7 +87,7 @@ export async function advisorPage(ctx) {
 		}
 	};
 	// One folder's advisor at a time (0212), where there are more.
-	const picker = scopes.length > 1 && h('label', { class: 'sub scopepick' }, 'Folder ',
+	const picker = scopes.length > 1 && h('label', { class: 'sub scopepick' }, 'Site ',
 		h('select', { class: 'small', 'aria-label': 'Whose advisor', onchange: (e) => { pick = e.target.value; redrawNow(); } },
 			scopes.map((x) => h('option', { value: x.scope, selected: x.scope === a.scope }, `${x.name}${x.open ? ` · ${x.open} open` : ''}`))));
 	if (!s) {
@@ -95,7 +96,7 @@ export async function advisorPage(ctx) {
 			!a.available ? h('div', { class: 'banner info' }, 'This manager has no advisor.')
 				: h('div', { class: 'banner info setup' },
 					!a.account_set && setup(ctx, a.account),
-					h('div', null, 'No folder you see has an advisor yet. An admin of a folder sets one up in that folder’s System settings, under Advisor: with an Anthropic API key set there, the folder and everything under it are reviewed, and billed to that key. A folder below with a key of its own has its own advisor.'),
+					h('div', null, 'No site you see has an advisor yet. An admin of a site sets one up in that site’s System settings, under Advisor: with an Anthropic API key set there, the site and everything under it are reviewed, and billed to that key. A folder below with a key of its own has its own advisor.'),
 					a.may_set_up && h('div', null, 'Start at ', system(ctx.trees.locations.root, `${ctx.name('locations', ctx.trees.locations.root)}’s System settings`), ', or any folder’s.')),
 		] };
 	}
@@ -116,7 +117,7 @@ export async function advisorPage(ctx) {
 					].filter(Boolean).join(' · '), s.running && [' · ', chip('idle', answering ? 'Answering…' : 'Reviewing…')], ' · ', system(s.scope, 'its settings'))),
 				h('div', { class: 'acts' },
 					picker,
-					s.may_review && a.available && h('button', { type: 'button', class: 'button', disabled: a.running, title: a.running && !s.running ? 'Another folder’s review is under way: one runs at a time' : null, onclick: review }, 'Review now'))),
+					s.may_review && a.available && h('button', { type: 'button', class: 'button', disabled: a.running, title: a.running && !s.running ? 'Another site’s review is under way: one runs at a time' : null, onclick: review }, 'Review now'))),
 			said,
 			!a.available && h('div', { class: 'banner info' }, 'This manager has no advisor.'),
 			// What it still needs before it can review: its account.
@@ -288,15 +289,15 @@ function setup(ctx, account) {
 				return;
 			}
 			box.replaceChildren();
-			flash(`Saved as changes #${done.join(', #')}. Now set an Anthropic API key in a folder’s System settings, under Advisor.`);
+			flash(`Saved as changes #${done.join(', #')}. Now set an Anthropic API key in a site’s System settings, under Advisor.`);
 			redrawNow();
 		});
 		box.replaceChildren(h('div', { class: 'preview', 'data-editing': true },
 			h('div', null, h('strong', null, `Set up ${account}, three changes`)),
 			h('ul', { class: 'becomes' },
 				h('li', null, `Add the account ${account}, The advisor`),
-				['locations', 'services'].map((tree) => h('li', null, `Give it viewer on ${tree === 'services' ? 'Services' : 'Locations'} › ${ctx.name(tree, ctx.trees[tree].root)}`))),
-			h('div', { class: 'sub' }, 'The advisor reads as this account, from within the manager, and changes nothing. A folder’s advisor reads that folder alone, whatever the account may see. It has no password and no token. Taking its roles away stops it reading.'),
+				['locations', 'services'].map((tree) => h('li', null, `Give it viewer on ${titleOf(tree)} › ${ctx.name(tree, ctx.trees[tree].root)}`))),
+			h('div', { class: 'sub' }, 'The advisor reads as this account, from within the manager, and changes nothing. A site’s advisor reads that site alone, whatever the account may see. It has no password and no token. Taking its roles away stops it reading.'),
 			error,
 			h('div', { class: 'actions' }, apply, cancelButton(box))));
 		apply.focus();

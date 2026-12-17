@@ -2086,6 +2086,11 @@ function steer_state() {
 		events: slice(type(r.events) == 'array' ? r.events : [], -50), known: r.known ?? 0,
 		// What it does to each client now (0355).
 		clients: type(r.clients) == 'array' ? slice(r.clients, 0, 64) : null,
+		// The map of clients (0436): what each of its clients said of its
+		// bands and of the APs it hears, and the clients it hears and does
+		// not serve.
+		radios: type(r.radios) == 'array' ? slice(r.radios, 0, 128) : null,
+		heard: type(r.heard) == 'array' ? slice(r.heard, 0, 128) : null,
 	};
 }
 

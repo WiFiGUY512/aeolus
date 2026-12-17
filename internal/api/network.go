@@ -267,7 +267,7 @@ func whole(v hierarchy.Value) (int, bool) {
 	return 0, false
 }
 
-// segmentsOf says, of every network set anywhere in Services, the segment
+// segmentsOf says, of every network set in a profile or at a site (0442), the segment
 // its primary transport puts it on, a VLAN or a tunnel, and its SSID. A
 // network set differently in two folders is read as the folder first by ID
 // has it: this names what was timed, and decides nothing.
@@ -282,7 +282,7 @@ func segmentsOf(state *change.State) (seg map[string]string, ssid map[string]str
 			m[id] = said{node, v}
 		}
 	}
-	state.Org.Services.EachSet(func(node hierarchy.NodeID, p hierarchy.Path, v hierarchy.Value) {
+	state.Org.EachNetworkSet(func(node hierarchy.NodeID, p hierarchy.Path, v hierarchy.Value) {
 		rest, ok := strings.CutPrefix(string(p), "network.")
 		if !ok {
 			return

@@ -79,3 +79,17 @@ The redesign lands in parts, each a release of its own. The tree keeps its APs' 
 - **Each part is a release of its own.** The pages not yet redone keep their look until their part lands.
 - **Links and bookmarks to the old tabs keep working.**
 - **The band picker's choice is still one choice, kept across pages and visits** (`aeolus.band`).
+
+## Amended 2026-12-10: an inherited value is not marked on its row
+
+Griff, on a band's Radios panel: "get rid of the from Example, at every entry", "thats redundant from the top"; then "yes trim it everywhere".
+
+- **A value merely inherited from a folder above is no longer marked on its row, on any page.** The page's top already names the folder its settings come from ("Inherits from …", with Customize or Follow).
+  - `whence` leaves the inherited case an empty cell, which keeps a settings table's columns.
+  - `origin` gives no chip for it.
+  - The networks form, the ports, the uplink's spanning tree and bond, and the Radios panels drop their own "from …" words.
+  - A service folder's "Offered at" list drops its "set at …", which named the row's own folder again.
+- **Still marked:**
+  - **a lock** ("locked here", "locked by …"), since it is why a control cannot be changed below (Griff: "keep the lock marker");
+  - **"here"**, a value set on this folder or AP;
+  - **a branch's baseline**, and **an AP template's value**, which come from outside the folders above.

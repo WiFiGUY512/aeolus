@@ -15,7 +15,7 @@ import { spanPicker } from '../chart.js';
 import { get } from '../api.js';
 import { redrawNow } from '../refresh.js';
 import { given, called, itsName, nameClient } from '../names.js';
-import { bandName, ago, dateTime, minutesSaid } from '../format.js';
+import { bandName, ago, dateTime, minutesSaid, dhcpChip } from '../format.js';
 import { attemptsPanel, where, PAGE, kept } from './connections.js';
 import { leavingPanel } from './leaving.js';
 import { askButton } from './advisor.js';
@@ -27,6 +27,9 @@ import { mayAt, mayAnywhere } from '../rights.js';
 import { ask, confirm } from './confirm.js';
 import { tabBar, pick as pickTab } from '../layout.js';
 import { clientStrip, clientChart, lately, minutesOf } from './clientdash.js';
+import { configs } from './sections.js';
+import { onNow, unheard } from './onnow.js';
+import { unread } from '../coverage.js';
 
 // Its page's tabs (0337).
 const TABS = [['overview', 'Overview'], ['activity', 'Activity'], ['stays', 'Where it stayed']];
@@ -413,10 +416,12 @@ export async function clientPage(ctx, mac, tab, at) {
 	// Client steering (0319, 0321): Griff named it, 2026-11-05.
 	const homeButton = !j.tester && mayAt('locations', rule?.from || site, 'clients') && h('button', { type: 'button', class: 'button small', title: 'Steer this client to the nearest AP, pin it to an AP, or leave it alone, and the bands you pick',
 		onclick: () => homeForm(ctx, homeSlot, mac, name || j.host || mac, rule, site) }, 'Steering…');
-	// Where it is now, by its latest session: one the latest reports still
-	// have it in.
+	// Where it is now (0443): as a site's client list has it, by the
+	// latest reports and minutes of the APs it was on lately (onNow, 0185,
+	// 0392), so the two agree; not by how long ago its last session ended.
+	// Where none has it on now, its last session is where it was last seen.
 	const latest = sessions[0];
-	const now = latest && Date.now() - new Date(latest.to) < 15 * 60000 ? latest : null;
+	const { at: now, unknown } = await onNowAt(ctx, mac, sessions);
 	// Watched live, as it moves from AP to AP (0144). A trace is as deep as
 	// an operator goes; a capture is an admin's (0177).
 	const tools = [
@@ -450,8 +455,8 @@ export async function clientPage(ctx, mac, tab, at) {
 		// (0363).
 		!(tab === 'overview' && (now || latest)) && h('div', { class: 'sub' }, now
 			? ['Now on ', link(`/aps/${encodeURIComponent(now.ap)}/clients`, where(ctx, now.ap, now.name)), ` · ${[now.ssid || now.network, bandName(now.band), now.signal_avg != null && `${now.signal_avg} dBm`, now.address].filter(Boolean).join(' · ')}`]
-			: latest ? ['Last seen ', ago(latest.to), ' on ', link(`/aps/${encodeURIComponent(latest.ap)}/clients`, where(ctx, latest.ap, latest.name))]
-				: cl?.last_seen ? `Last seen ${ago(cl.last_seen)}` : 'Not seen by any AP you may view in this time.'),
+			: latest ? ['Last seen ', ago(latest.to), ' on ', link(`/aps/${encodeURIComponent(latest.ap)}/clients`, where(ctx, latest.ap, latest.name)), unknown ? ` · whether it is on now is not known: ${unknown}` : ' · no AP has it on now']
+				: cl?.last_seen ? `Last seen ${ago(cl.last_seen)}${unknown ? ` · whether it is on now is not known: ${unknown}` : ''}` : 'Not seen by any AP you may view in this time.'),
 		name && j.named_by && h('div', { class: 'sub' }, `Named by ${j.named_by}${j.named_at ? `, ${ago(j.named_at)}` : ''}.`),
 		j.tester && h('div', { class: 'sub' }, `${j.tester === 'an AP' ? 'An AP' : j.tester}'s scan radio, joining as a client would to test the network. Its short stays and its signal are the tests', and nothing to look into.`),
 		tools.length > 0 && h('div', { class: 'controls' }, tools),
@@ -485,7 +490,7 @@ export async function clientPage(ctx, mac, tab, at) {
 					h('td', { title: s.retries != null
 						? `Sent again, of what was sent to it, over the ${s.busy_minutes === 1 ? 'minute' : `${s.busy_minutes} minutes`} it moved a megabyte or more`
 						: 'No minute it moved a megabyte in: idle, what is sent again is mostly rate control trying faster rates' }, s.retries != null ? `${Math.round(s.retries * 100)}%` : '—'),
-					h('td', { class: 'mono' }, s.address || '—', s.dhcp && h('span', { class: 'sub' }, ` · DHCP ${s.dhcp}`))))))
+					h('td', { class: 'mono' }, s.address || '—', s.dhcp && [' ', dhcpChip(s.dhcp)])))))
 			: h('p', { class: 'sub pad' }, `No AP you can see reported it in the last ${view.hours === 168 ? 'week' : `${view.hours} hours`}.`));
 	if (tab === 'stays') return { main: [top, tabs, stays], refresh: 60 };
 	// Its dashboard (0337): the strip; over time, beside what to look at and
@@ -493,10 +498,37 @@ export async function clientPage(ctx, mac, tab, at) {
 	const chartPanel = await clientChart(mac, redrawNow);
 	return {
 		main: [top, tabs,
-			clientStrip(ctx, j, res, mins, now, latest, base),
+			clientStrip(ctx, j, res, mins, now, latest, base, unknown),
 			h('div', { class: 'overgrid' }, chartPanel,
 				h('div', { class: 'side' }, toLookAt(j), lately(ctx, mac, res, base))),
 			left],
 		refresh: 60,
 	};
+}
+
+// onNowAt is where a client is on now, confirmed by an AP's latest report or
+// minutes as a site's client list has it (0443): { at, unknown }, at being
+// { ap, name, ssid, network, band, signal_avg, address }, or null where no
+// AP it was on in the last hour, nor its last, has it now. An AP offline
+// has no client on now (0392). Where it is on none of those that were read,
+// but one could not be read just now, or one calls and has sent no report
+// lately, whether it is on now is not known (0444): unknown says why, and
+// the page says it, which is not the same as saying it is on none.
+async function onNowAt(ctx, mac, sessions) {
+	const hour = Date.now() - 3600000;
+	const aps = [...new Set(sessions.filter((s, i) => i === 0 || new Date(s.to).getTime() >= hour).map((s) => s.ap).filter(Boolean))].slice(0, 6);
+	if (!aps.length) return { at: null, unknown: null };
+	const want = mac.toLowerCase();
+	const rows = await configs(aps.map((id) => ({ id })));
+	const on = onNow(rows).find((e) => e.c.mac?.toLowerCase() === want);
+	const named = (id) => sessions.find((s) => s.ap === id)?.name || ctx.name('locations', id);
+	if (on) {
+		const c = on.c;
+		return { at: { ap: on.ap.id, name: named(on.ap.id), ssid: c.ssid, network: c.network, band: c.band, signal_avg: c.signal_avg ?? c.signal, address: c.address }, unknown: null };
+	}
+	const lost = unread(rows);
+	const quiet = unheard(rows).filter((a) => a.why === 'reports');
+	const unknown = lost.length ? `${lost.length === 1 ? 'an AP it was on' : `${lost.length} APs it was on`} could not be read just now`
+		: quiet.length ? `${named(quiet[0].ap.id)} has sent no report since ${ago(quiet[0].since)}` : null;
+	return { at: null, unknown };
 }

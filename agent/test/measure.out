@@ -13,3 +13,6 @@ hears -62, power down 6 -68, no power said -70, stale null, another BSSID null, 
 notified { "mac": "50:31:23:9d:72:62", "op_class": 115, "channel": 44, "dbm": -66, "bssid": "20:05:b6:df:64:e9" }
 notified, the signal in dBm as a signed byte { "mac": "50:31:23:9d:72:62", "op_class": 115, "channel": 44, "dbm": -62, "bssid": "20:05:b6:df:64:e9", "quirk": true }, no rep-mode said { "mac": "50:31:23:9d:72:62", "op_class": 115, "channel": 44, "dbm": -66, "bssid": "20:05:b6:df:64:e9" }
 not: refused null, incapable null, no signal null, no BSSID null, no channel null, nothing null
+request { "addr": "50:31:23:9d:72:62", "mode": 2, "op_class": 115, "channel": 44, "duration": 0, "reporting_detail": 0, "bssid": "3A:86:2D:BC:A5:C0" }
+request { "addr": "50:31:23:9d:72:62", "mode": 0, "op_class": 81, "channel": 6, "duration": 120, "reporting_detail": 0, "ssid": "Home Wi-Fi" }
+request { "addr": "50:31:23:9d:72:62", "mode": 1, "op_class": 131, "channel": 5, "duration": 120, "reporting_detail": 0 }, detail 0

@@ -75,8 +75,8 @@ func TestRolesAtTheAPI(t *testing.T) {
 // where it was not told one).
 func TestWhoamiSaysTheRelease(t *testing.T) {
 	f := newFixture(t)
-	if _, b := f.do("GET", "/v1/whoami", "tenant", nil); b["version"] != "" {
-		t.Errorf("untold, whoami says version %v", b["version"])
+	if _, b := f.do("GET", "/v1/whoami", "tenant", nil); b["version"] != "" || b["source"] != Source {
+		t.Errorf("untold, whoami says version %v, source %v", b["version"], b["source"])
 	}
 	// Told one, asked in this goroutine: the server is not changed under a
 	// request in flight.

@@ -109,6 +109,10 @@ const (
 	AddKey    Kind = "add-key"
 	SetKey    Kind = "set-key"
 	RemoveKey Kind = "remove-key"
+
+	// The library's switch logins (0440).
+	SetSwitchLogin    Kind = "set-switch-login"
+	RemoveSwitchLogin Kind = "remove-switch-login"
 )
 
 // The built-in folders' IDs (0032), and the manager's own actor name for
@@ -135,6 +139,15 @@ const (
 	Locations TreeName = "locations"
 	Services  TreeName = "services"
 )
+
+// OneOf is what one node of a tree is called where people read it (0439):
+// a site in Locations, a profile in Services.
+func OneOf(t TreeName) string {
+	if t == Services {
+		return "profile"
+	}
+	return "site"
+}
 
 // Op is one change. Only the fields its Kind uses are set.
 type Op struct {
@@ -195,6 +208,10 @@ type Op struct {
 	Template string   `json:"template,omitempty"`
 	Boards   []string `json:"boards,omitempty"`
 	Default  bool     `json:"default,omitempty"`
+
+	// A switch login's ID (0440); Value is its definition, its secrets
+	// sealed.
+	Login string `json:"login,omitempty"`
 
 	// With is the AP waiting in Landing Zone that replace-ap puts in Node's
 	// place (0223).
@@ -288,20 +305,20 @@ var (
 	ErrNoAccount   = errors.New("change needs an account")
 	ErrNoTokenID   = errors.New("change needs a token ID")
 	ErrNoFacts     = errors.New("facts needs what the AP said of itself")
-	ErrNoWith      = errors.New("replace-ap needs the AP waiting in Landing Zone to put in its place (with)")
-	ErrUseAssign   = errors.New("service folders are set with assign-services")
-	ErrNotAFolder  = errors.New("roles are granted on folders, not APs")
-	ErrBuiltins    = errors.New("the built-in folders already exist")
-	ErrBadBuiltins = errors.New("no such set of built-in folders")
+	ErrNoWith      = errors.New("replace-ap needs the AP waiting in New APs to put in its place (with)")
+	ErrUseAssign   = errors.New("the profiles a site uses are set with assign-services")
+	ErrNotAFolder  = errors.New("roles are granted on sites and profiles, not APs")
+	ErrBuiltins    = errors.New("the built-in sites already exist")
+	ErrBadBuiltins = errors.New("no such set of built-in sites")
 	ErrReserved    = errors.New("that account name is reserved for the manager itself")
 	ErrNoPassword  = errors.New("set-password needs the password's hash")
 	ErrNoOwner     = errors.New("set-owner says whether the account is an owner (owner: true or false)")
 	ErrNoConcID    = errors.New("change needs a concentrator")
-	ErrBadName     = errors.New("a folder's name is 1 to 64 characters, none of them control characters")
+	ErrBadName     = errors.New("a site's or a profile's name is 1 to 64 characters, none of them control characters")
 	ErrBadHostname = errors.New("an AP's name is its hostname (0076): letters, digits and hyphens, 1 to 63 of them, starting and ending with a letter or digit")
 	ErrNameTaken   = errors.New("another AP has that name")
 	ErrInUse       = errors.New("still in use")
-	ErrFull        = fmt.Errorf("Landing Zone holds %d APs, its limit: adopt or remove some before more can enroll", LandingZoneLimit)
+	ErrFull        = fmt.Errorf("New APs holds %d APs, its limit: adopt or remove some before more can enroll", LandingZoneLimit)
 )
 
 // InUseError lists what still refers to a concentrator or VNI.
@@ -385,6 +402,8 @@ func Apply(s *State, op Op) (*State, Effect, error) {
 		eff, err = removeFolder(s, op)
 	case AddKey, SetKey, RemoveKey:
 		eff, err = applyKey(s, op)
+	case SetSwitchLogin, RemoveSwitchLogin:
+		eff, err = applySwitchLogin(s, op)
 	default:
 		eff, err = apply(s.Org, op)
 		if err == nil {
@@ -392,6 +411,9 @@ func Apply(s *State, op Op) (*State, Effect, error) {
 		}
 		if err == nil {
 			err = checkTemplates(s)
+		}
+		if err == nil {
+			err = checkSwitchLogins(s)
 		}
 	}
 	return s, eff, err
@@ -409,7 +431,7 @@ func validate(op Op) error {
 		return validateEnd(op)
 	case AddBuiltins:
 		if op.Builtins < 0 || op.Builtins >= len(builtinSets) {
-			return fmt.Errorf("%w: built-in folders %d; there are sets 0 to %d", ErrBadBuiltins, op.Builtins, len(builtinSets)-1)
+			return fmt.Errorf("%w: built-in sites %d; there are sets 0 to %d", ErrBadBuiltins, op.Builtins, len(builtinSets)-1)
 		}
 		return nil
 	case Batch:
@@ -432,6 +454,11 @@ func validate(op Op) error {
 		return nil
 	case AddTemplate, EditTemplate, SetTemplate, UnsetTemplate, RemoveTemplate:
 		return validateTemplate(op)
+	case SetSwitchLogin, RemoveSwitchLogin:
+		if op.Login == "" {
+			return fmt.Errorf("%w: a switch login change names its login", library.ErrBadLogin)
+		}
+		return nil
 	case CreateOrg:
 		if op.Account == "" {
 			return ErrNoAccount
@@ -648,7 +675,7 @@ func apply(o *hierarchy.Org, op Op) (Effect, error) {
 var folderIDRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
 
 // ErrBadFolderID refuses a new folder's ID that isn't one.
-var ErrBadFolderID = errors.New("a folder's ID is 1 to 32 lowercase letters, digits and hyphens, starting with a letter or digit")
+var ErrBadFolderID = errors.New("a site's or a profile's ID is 1 to 32 lowercase letters, digits and hyphens, starting with a letter or digit")
 
 // Guard checks what only a new change must meet, not one replayed from the
 // log, which may predate the rule: a new folder's ID and name (0076).

@@ -83,7 +83,7 @@ func (s *Server) secretsIn(doc map[string]any) []string {
 // config, and nobody has vouched for it yet (0039). Nothing is recorded.
 func unadopted(state *change.State, ap hierarchy.NodeID) error {
 	if state.Org.Locations.InIsolated(ap) {
-		return &apiError{http.StatusConflict, "this AP is in Landing Zone: it has nothing to check or report until a person adopts it"}
+		return &apiError{http.StatusConflict, "this AP is in New APs: it has nothing to check or report until a person adopts it"}
 	}
 	return nil
 }

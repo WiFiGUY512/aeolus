@@ -428,7 +428,6 @@ func TestGuardKeepsFieldsInTheirTree(t *testing.T) {
 	s := v1(t)
 	cases := []change.Op{
 		{Kind: change.Set, Tree: change.Services, Node: "household", Path: "radio.2g.channel", Value: json.RawMessage(`6`)},
-		{Kind: change.Set, Tree: change.Locations, Node: "house", Path: "network.sweet.ssid", Value: json.RawMessage(`"x"`)},
 		{Kind: change.Lock, Tree: change.Services, Node: "household", Path: "system.poll"},
 	}
 	for _, op := range cases {
@@ -439,6 +438,10 @@ func TestGuardKeepsFieldsInTheirTree(t *testing.T) {
 	for _, op := range []change.Op{
 		{Kind: change.Lock, Tree: change.Locations, Node: "example", Path: hierarchy.ServicesPath},
 		{Kind: change.AddFolder, Tree: change.Locations, Node: "x", Name: "X", Parent: "example"},
+		// A site sets a network's fields too, its own over its profile's
+		// (0442).
+		{Kind: change.Set, Tree: change.Locations, Node: "house", Path: "network.sweet.ssid", Value: json.RawMessage(`"x"`)},
+		{Kind: change.Unset, Tree: change.Locations, Node: "house", Path: "network.sweet.hidden"},
 	} {
 		must(t, s.CheckOp(op))
 	}

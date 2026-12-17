@@ -14,7 +14,7 @@ import { captureTab, captureAgain } from './captures.js';
 import { redrawNow } from '../refresh.js';
 import { get } from '../api.js';
 import { bandName, when, ago, secondsAgo, uplinkJudgment, vlanUsers, switchPort, dhcpWarnings, templateSays, uplinkBrief, scanWord } from '../format.js';
-import { treeAside, crumbs, apStatus, fleetMap, tabBar, pick, keepPath, moved, bandRow, presentBands, pageBand } from '../layout.js';
+import { treeAside, crumbs, apStatus, fleetMap, tabBar, pick, keepPath, moved, bandRow, presentBands, pageBand, moreMenu } from '../layout.js';
 import { editing } from './fields.js';
 import { mayHere } from '../rights.js';
 import { followButton } from './follow.js';
@@ -23,7 +23,7 @@ import { networksTab } from './networks.js';
 import { radiosTab, radiosBar, radiosPart, wiredTab } from './interfaces.js';
 import { clientsTab } from './clients.js';
 import { renameButton } from './rename.js';
-import { moveButton } from './move.js';
+import { moveButton, adoptButton } from './move.js';
 import { actionsPanel, actionButtons, rebootButton, terminalButton } from './actions.js';
 import { firmwareRows, runsSaid } from './firmware.js';
 import { removeAPButton, replaceAPButton, againBanner } from './removeap.js';
@@ -127,31 +127,40 @@ export async function apPage(ctx, id, tab, sub, view) {
 	const bands = tab === 'overview' || (tab === 'clients' && sub === 'wifi') || (tab === 'radios' && radiosPart(sub) !== 'bands')
 		? bandRow(presentBands(page), tab === 'clients', redrawNow) : null;
 	const thisAP = { ap: { id, name: page.node.name }, cfg };
+	// Whether it waits in New APs, outside the hierarchy, to be adopted.
+	const waiting = !!ctx.trees.locations.nodes.get(ctx.trees.locations.nodes.get(id)?.parent)?.isolated;
 	// The template it follows is said with what it is; one it does not
 	// follow whole has a banner of its own.
 	const follows = cfg.template?.id && cfg.template.follows && !cfg.template.replaced?.length && !cfg.unassigned;
 	const main = [
 		crumbs(ctx, 'locations', page.ancestry),
 		h('div', { class: 'head' },
-			h('div', null,
-				h('h1', null, page.node.name, h('span', { class: `chip ${st.chip} headchip`, title: st.detail || null }, st.label),
-					lifecycle && renameButton(ctx, 'locations', { id, name: page.node.name, kind: 'ap' }, nameBox, 'rename head'),
-					lifecycle && moveButton(ctx, 'locations', { id, name: page.node.name, kind: 'ap' }, nameBox, 'rename head'),
-					acts && actionButtons(id, page.node.name, nameBox),
-					acts && rebootButton(id, page.node.name, nameBox),
-					edit && testWindowButton(ctx, id, page.node.name, cfg, page, nameBox),
-					mayHere(page, 'shell') && terminalButton(id, page.node.name),
-					captures && h('a', { class: 'button small rename head', href: `#${base}/capture`, 'aria-current': tab === 'capture' ? 'page' : null,
-						title: 'Capture what crosses this AP' }, 'Capture'),
-					askButton(`About the AP ${page.node.name} (${id}): `, 'button small rename head'),
-					lifecycle && replaceAPButton(ctx, { id, name: page.node.name }, nameBox),
-					lifecycle && removeAPButton(ctx, { id, name: page.node.name }, nameBox)),
+			h('div', { class: 'title' },
+				h('h1', null, page.node.name, h('span', { class: `chip ${st.chip} headchip`, title: st.detail || null }, st.label)),
 				h('div', { class: 'sub' }, whatItIs(cfg, cond, facts),
 					follows && [' · ', h('a', { href: `#/library/${encodeURIComponent(cfg.template.id)}`,
 						title: cfg.template.at ? `Picked ${cfg.template.at === id ? 'on this AP' : `at ${ctx.name('locations', cfg.template.at)}`}` : null }, `template ${cfg.template.name}`)]),
 				standing(st, cfg, cond)),
-			edit && own.length > 0 && followButton(ctx, 'locations', id, page.node.name, edit.parentName, own, revertBox,
-				`Revert to ${edit.parentName} (${own.length} custom setting${own.length === 1 ? '' : 's'})`)),
+			// What is done to the AP (0439): the terminal and captures to hand,
+			// the rest in the head's ⋯.
+			h('div', { class: 'headacts' },
+				// Waiting in New APs (0333): adopting it is what to do (0444).
+				lifecycle && waiting && adoptButton(ctx, { id, name: page.node.name }, nameBox),
+				edit && own.length > 0 && followButton(ctx, 'locations', id, page.node.name, edit.parentName, own, revertBox,
+					`Revert to ${edit.parentName} (${own.length} custom setting${own.length === 1 ? '' : 's'})`),
+				mayHere(page, 'shell') && terminalButton(id, page.node.name, 'headbtn'),
+				captures && h('a', { class: 'button small headbtn', href: `#${base}/capture`, 'aria-current': tab === 'capture' ? 'page' : null,
+					title: 'Capture what crosses this AP' }, 'Capture'),
+				moreMenu([
+					lifecycle && renameButton(ctx, 'locations', { id, name: page.node.name, kind: 'ap' }, nameBox, 'menuitem'),
+					lifecycle && !waiting && moveButton(ctx, 'locations', { id, name: page.node.name, kind: 'ap' }, nameBox, 'menuitem'),
+					acts && rebootButton(id, page.node.name, nameBox, 'menuitem'),
+					...(acts ? actionButtons(id, page.node.name, nameBox, 'menuitem') : []),
+					edit && testWindowButton(ctx, id, page.node.name, cfg, page, nameBox, 'menuitem'),
+					askButton(`About the AP ${page.node.name} (${id}): `, 'button small menuitem'),
+					lifecycle && replaceAPButton(ctx, { id, name: page.node.name }, nameBox, 'menuitem'),
+					lifecycle && removeAPButton(ctx, { id, name: page.node.name }, nameBox, 'menuitem danger'),
+				], 'this AP'))),
 		revertBox,
 		nameBox,
 		againBanner(ctx, { id, name: page.node.name }, page, nameBox, lifecycle),
@@ -214,8 +223,8 @@ export async function apPage(ctx, id, tab, sub, view) {
 // its loop guard took off its tunnels (0059); of a network carried by its
 // fallback, or that cannot switch to it (0061); and of a VLAN the AP carries
 // that doesn't reach it from the switch, with what needs it and the switch
-// port to look at (0064); and of a network whose DHCP isn't answering, has
-// more than one server, or leaves a client with no address (0065). The
+// port to look at (0064), unanswered DHCP requests and competing
+// replies (0065, 0454). The
 // Tunnels, Networks and Ethernet views say more.
 function tunnelTrouble(cfg, base) {
 	const st = cfg.condition?.state;
@@ -465,7 +474,7 @@ function agentSays(a) {
 	const short = (v) => (v || '').replace(/-[0-9a-f]{7,}$/, '');
 	const runs = agentRuns(a), wants = short(a?.wants?.version);
 	if (!runs) return 'not said yet';
-	if (a.missing_pin) return `${runs} · its folder pins ${a.missing_pin}, which the manager no longer keeps`;
+	if (a.missing_pin) return `${runs} · its site pins ${a.missing_pin}, which the manager no longer keeps`;
 	return a.runs.hash && a.runs.hash === a.wants?.hash || !wants ? runs : `${runs} · it should run ${wants}`;
 }
 
@@ -523,7 +532,7 @@ function templateNote(ctx, id, cfg) {
 	const t = cfg.template;
 	if (!t || cfg.unassigned) return null;
 	if (!t.id) return h('div', { class: 'banner info' }, templateSays(t));
-	const at = (node) => (node === id ? 'on this AP' : ['at ', link(`/locations/${encodeURIComponent(node)}`, ctx.name('locations', node))]);
+	const at = (node) => (node === id ? 'on this AP' : ['at ', link(`/sites/${encodeURIComponent(node)}`, ctx.name('locations', node))]);
 	return h('div', { class: 'banner ' + (t.follows ? 'info' : 'branch'), style: { 'flex-direction': 'column', gap: '6px' } },
 		h('div', null, h('strong', null, templateSays(t)), ' · picked ', at(t.at), ' · ', link(`/library/${encodeURIComponent(t.id)}`, 'the template')),
 		t.replaced.length > 0 && h('ul', { style: { margin: '0', 'padding-left': '18px' } }, t.replaced.map((r) => h('li', null,

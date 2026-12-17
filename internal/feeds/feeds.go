@@ -213,9 +213,7 @@ func (c *Cache) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	local := filepath.Join(c.dir, filepath.FromSlash(p))
-	info, err := os.Stat(local)
-	fresh := err == nil && (!index(p) || c.now().Sub(info.ModTime()) < c.indexAge(p))
+	kept, fresh := c.kept(p)
 	if !fresh {
 		ferr := c.fetch(r.Context(), p)
 		var nf notFound
@@ -224,7 +222,7 @@ func (c *Cache) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case errors.As(ferr, &nf):
 			http.NotFound(w, r)
 			return
-		case err == nil:
+		case kept:
 			// The upstream didn't answer: what is kept will do.
 			slog.Warn("feed cache: serving a kept copy", "path", p, "err", ferr)
 		default:
@@ -233,13 +231,13 @@ func (c *Cache) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	f, err := os.Open(local)
+	f, err := os.Open(filepath.Join(c.dir, filepath.FromSlash(p)))
 	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
 	defer f.Close()
-	info, err = f.Stat()
+	info, err := f.Stat()
 	if err != nil {
 		http.Error(w, "cannot read the cache", http.StatusInternalServerError)
 		return
@@ -250,13 +248,26 @@ func (c *Cache) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, path.Base(p), info.ModTime(), f)
 }
 
+// kept says whether the cache holds p, and whether what it holds is fresh,
+// to be served without asking the upstream: a package or image for as long
+// as it is kept, an index for its age.
+func (c *Cache) kept(p string) (kept, fresh bool) {
+	info, err := os.Stat(filepath.Join(c.dir, filepath.FromSlash(p)))
+	if err != nil {
+		return false, false
+	}
+	return true, !index(p) || c.now().Sub(info.ModTime()) < c.indexAge(p)
+}
+
 type notFound struct{ status int }
 
 // Error says the status upstream answered with.
 func (e notFound) Error() string { return fmt.Sprintf("upstream answered %d", e.status) }
 
 // fetch brings p from the upstream into the cache, once however many ask at
-// the same time.
+// the same time: whoever finds p wanting while a fetch of it is going waits
+// for that fetch, and whoever comes after it has ended takes what it
+// brought.
 func (c *Cache) fetch(ctx context.Context, p string) error {
 	c.mu.Lock()
 	if f := c.inflight[p]; f != nil {
@@ -271,9 +282,13 @@ func (c *Cache) fetch(ctx context.Context, p string) error {
 	f := &fetch{done: make(chan struct{})}
 	c.inflight[p] = f
 	c.mu.Unlock()
-	// The fetch outlives the request that started it, so the others waiting
-	// on it, and the cache, still get the file.
-	f.err = c.get(p)
+	// The asker found p wanting before it got here, and a fetch may have
+	// ended in between: what that fetch brought is fresh, and is not fetched
+	// again. The fetch outlives the request that started it, so the others
+	// waiting on it, and the cache, still get the file.
+	if _, fresh := c.kept(p); !fresh {
+		f.err = c.get(p)
+	}
 	c.mu.Lock()
 	delete(c.inflight, p)
 	c.mu.Unlock()

@@ -55,7 +55,7 @@ func TestForSwitch(t *testing.T) {
 		t.Fatalf("alerts =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.ReplaceAll(want, " ", "\n"))
 	}
 	for key, part := range map[string]string{
-		"switch-port-full:sw1.example.com/Ethernet28":   "sw1's Ethernet28, its way out, to core.example.com, ran at 70% or more of its 10 Gbit/s in 3 minutes of the last 15, at 7.5 Gbit/s at its busiest, out of the switch",
+		"switch-port-full:sw1.example.com/Ethernet28":   "sw1's Ethernet28, its uplink, to core.example.com, ran at 70% or more of its 10 Gbit/s in 3 minutes of the last 15, at 7.5 Gbit/s at its busiest, out of the switch",
 		"switch-port-drops:sw1.example.com/Ethernet28":  "discarded 160 frames it was to send in the last 15 minutes",
 		"switch-port-errors:sw1.example.com/Ethernet17": "sw1's Ethernet17, where Living Room is plugged in, had 16 errors in the last 15 minutes",
 		"switch-port-flaps:sw1.example.com/Ethernet27":  "sw1's Ethernet27, its link to sw2, lost its link 3 times in the last hour",

@@ -137,17 +137,12 @@ function usable(band, chosen, width, noDFS, onlyPSC, spread, noUpper) {
 	return [...out].sort((a, b) => a - b);
 }
 
-// reported says what the APs run, as they last reported it, for power
-// (what power control holds a radio at, 0077, else at most what it sends)
-// or whether the radio is on: one value where all agree, else each AP's.
-function reported(rows, band, k) {
+// reported says whether the band's radio is on, as the APs last reported
+// it: on or off where all agree, else each AP's.
+function reported(rows, band) {
 	const seen = rows.map(({ ap, cfg }) => {
-		const rep = cfg?.condition?.state?.report;
-		const r = (rep?.radios || []).find((x) => x.band === band);
-		const held = (rep?.rrm?.apc || []).find((x) => x.band === band && x.power != null);
-		if (k === 'power' && held) return { name: ap.name, text: `${held.power} dBm, power control` };
-		const v = k === 'power' ? r?.txpower : r?.up;
-		return v == null ? null : { name: ap.name, text: k === 'power' ? `${v} dBm` : v ? 'on' : 'off' };
+		const r = (cfg?.condition?.state?.report?.radios || []).find((x) => x.band === band);
+		return r?.up == null ? null : { name: ap.name, text: r.up ? 'on' : 'off' };
 	}).filter(Boolean);
 	if (!seen.length) return null;
 	const texts = [...new Set(seen.map((s) => s.text))];
@@ -217,13 +212,14 @@ function bandPanel(at, band, b) {
 	const editable = (k) => canEdit && !(f(k)?.origin === 'locked' && f(k).from !== node);
 	// says is what a setting is for, in plain words, pointed at (0428).
 	const says = (k) => tip(`radio.${band}.${k}`);
-	// whence says where a value comes from: nothing where it is set here,
-	// or on a folder where nothing sets it.
+	// whence marks a locked value on its row, as the reason it cannot be
+	// changed below. Where an inherited value comes from is not on each
+	// row: the top of the panel names the folder above (Griff: "get rid of
+	// the from Example at every entry", "thats redundant from the top").
 	const whence = (k) => {
 		const r = f(k);
-		if (!r) return isAP ? 'its own' : '';
-		if (r.from === node) return r.origin === 'locked' ? 'locked here' : '';
-		return `${r.origin === 'locked' ? 'locked by' : 'from'} ${ctx.name('locations', r.from)}`;
+		if (r?.origin !== 'locked') return '';
+		return r.from === node ? 'locked here' : `locked by ${ctx.name('locations', r.from)}`;
 	};
 	const reports = rows.flatMap(({ ap, cfg }) => (cfg?.condition?.state?.report?.radios || [])
 		.filter((r) => r.band === band).map((r) => ({ ap, r })));
@@ -288,15 +284,15 @@ function bandPanel(at, band, b) {
 	// The radio's on/off, top left.
 	const radioOn = h('input', { type: 'checkbox', class: 'switch', disabled: !editable('enabled'),
 		title: `${says('enabled')}${f('enabled') ? ` · ${whence('enabled') || 'set here'}` : ''}` });
-	radioOn.checked = d.enabled ?? (reported(rows, band, 'enabled') !== 'off');
+	radioOn.checked = d.enabled ?? (reported(rows, band) !== 'off');
 	radioOn.addEventListener('change', () => { d.enabled = radioOn.checked; draw(); });
 
 	// The width, top right.
 	const widthSel = h('select', { 'aria-label': `${bandName(band)} width`, disabled: !editable('width'),
 		title: `${says('width')}${f('width') ? ` · ${whence('width') || 'set here'}` : ''}` },
 		saved.width === undefined && h('option', { value: '' }, isAP ? `${apsWidth} MHz, its own` : '—'),
-		b.widths.map((w) => h('option', { value: String(w.width), disabled: !w.ok, selected: w.width === saved.width },
-			`${w.width} MHz`, !w.ok ? ` (${w.why})` : '')));
+		b.widths.map((w) => h('option', { value: String(w.width), disabled: !w.ok, selected: w.width === saved.width, title: w.ok ? '' : w.why },
+			`${w.width} MHz`)));
 	const widthOpts = [...widthSel.options].filter((o) => o.value !== '');
 	widthSel.addEventListener('change', () => {
 		d.width = widthSel.value === '' ? undefined : Number(widthSel.value);
@@ -350,7 +346,6 @@ function bandPanel(at, band, b) {
 		h('option', { value: 'manual' }, 'Manual'));
 	modeSel.value = d.mode;
 	modeSel.addEventListener('change', () => { d.mode = modeSel.value; draw(); });
-	const modeNote = h('span', { class: 'sub' });
 
 	// The power: automatic or a figure, below the map too.
 	const powerSel = h('select', { 'aria-label': `${bandName(band)} power`, disabled: !editable('power') },
@@ -367,7 +362,6 @@ function bandPanel(at, band, b) {
 	};
 	powerSel.addEventListener('change', setPower);
 	dbm.addEventListener('change', setPower);
-	const powerNow = reported(rows, band, 'power');
 
 	// The 802.11 generations clients may use (0089): tick boxes, one
 	// unbroken run, oldest to newest. Unset, they show what the APs serve,
@@ -609,17 +603,18 @@ function bandPanel(at, band, b) {
 		count.title = d.mode === 'auto' && goes.size === 0
 			? `No whole ${width()} MHz block${onlyPSC() ? ' with a preferred scanning channel' : ''} is picked: the APs would have nowhere to go.` : '';
 		modeSel.value = d.mode;
-		modeNote.textContent = manual ? 'click the one channel on the map'
-			: d.mode === 'auto' ? (band === '2g' ? 'click the channels on the map it may be' : 'click blocks on the map to pick the channels it may be')
-				: 'the map is for an automatic or manual channel set here';
 		dbm.hidden = powerSel.value !== 'manual';
 		drawModes();
 		const now = shownModes();
 		const cap = FAMILY_WIDTH[now[now.length - 1]] ?? 320;
+		// A width the APs or the protocols allowed cannot use is greyed out,
+		// its reason on the option's mouseover, not in its words (Griff:
+		// "get rid of the extra info in the drop down, leave the option
+		// greyed out").
 		for (const o of widthOpts) {
 			const w = b.widths.find((x) => x.width === Number(o.value));
 			o.disabled = !w?.ok || Number(o.value) > cap;
-			o.textContent = `${o.value} MHz${!w?.ok ? ` (${w?.why})` : Number(o.value) > cap ? ` (needs newer than 802.11${now[now.length - 1]})` : ''}`;
+			o.title = !w?.ok ? w?.why || '' : Number(o.value) > cap ? `needs newer than 802.11${now[now.length - 1]}` : '';
 		}
 		widthSel.value = d.width === undefined ? '' : String(d.width);
 		// The oldest is the least a client must support: every AP must serve it.
@@ -645,7 +640,7 @@ function bandPanel(at, band, b) {
 
 	const undo = () => {
 		d = { ...saved, channels: new Set(saved.channels) };
-		radioOn.checked = d.enabled ?? (reported(rows, band, 'enabled') !== 'off');
+		radioOn.checked = d.enabled ?? (reported(rows, band) !== 'off');
 		widthSel.value = saved.width === undefined ? '' : String(saved.width);
 		powerSel.value = saved.power === undefined ? '' : saved.power === 'auto' ? 'auto' : 'manual';
 		for (const t of ticks) t.reset();
@@ -707,14 +702,14 @@ function bandPanel(at, band, b) {
 		b.ahead && h('div', { class: 'sub ahead' }, `No AP here has a ${bandName(band)} radio yet: what is set here waits for the first that does.`),
 		ticks.length > 0 && h('div', { class: 'ticks' }, ticks.map((t) => t.row)),
 		map,
-		h('div', { class: 'row' }, label('Channel', 'channel'), h('div', { class: 'value' }, modeSel, ' ', modeNote)),
+		h('div', { class: 'row' }, label('Channel', 'channel'), h('div', { class: 'value' }, modeSel)),
 		h('div', { class: 'row' }, label('Power', 'power'),
-			h('div', { class: 'value' }, powerSel, ' ', dbm, powerNow && h('span', { class: 'sub' }, ` now ${powerNow}`))),
+			h('div', { class: 'value' }, powerSel, ' ', dbm)),
 		h('div', { class: 'row' }, label('Protocols', 'modes'), h('div', { class: 'value' }, modeBoxes, modesNote)),
 		h('div', { class: 'row' }, label('Guard interval', band === '6g' ? 'he_gi' : 'short_gi'),
 			h('div', { class: 'value gis' }, sgiPart, hePart)),
 		h('div', { class: 'row' }, label('Minimum signal', 'min_signal'),
-			h('div', { class: 'value' }, minSel, h('span', { class: 'sub' }, ' a client heard weaker is refused, and joins a nearer AP'))),
+			h('div', { class: 'value' }, minSel)),
 		h('div', { class: 'row' }, label('Beacon interval', 'beacon_interval'), h('div', { class: 'value' }, beaconSel)),
 		twtRow,
 		colorRow,

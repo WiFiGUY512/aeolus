@@ -19,6 +19,15 @@ const DURATION = 120;   // TU the client is asked to listen for: more than one b
 const PER_MINUTE = 8;   // clients an AP asks a minute, the longest unasked first
 const STRONGEST = -20;  // dBm stronger than which no client hears an AP: a report saying so is read as a signed dBm
 const WEAKEST = -100;   // dBm weaker than which none is heard at all
+// DETAIL is the Reporting Detail every beacon request names (802.11-2020
+// 9.4.2.20.7, 0447): 0, no frame body in the report. All that is read of a
+// report is its fixed fields (report, notified); without the subelement a
+// client puts each beacon's whole body in it, up to 224 bytes an entry, and
+// a Samsung S2x Ultra answered with up to 9 entries in one frame, 2070
+// bytes, though asked of one BSSID. An action frame that near the 2304-byte
+// maximum killed the C-200's IPQ6018 firmware (2.7) four times on
+// 2026-12-13 (B265). With none, ten entries are about 300 bytes.
+const DETAIL = 0;
 
 // mode is how a client is asked to measure (802.11-2020 9.4.2.45), by its
 // RM Enabled Capabilities' first byte: passive (it listens for beacons) or
@@ -127,6 +136,19 @@ function notified(data) {
 	return out;
 }
 
+// request is hostapd's rrm_beacon_req for a client (addr): how it is asked
+// to measure (mode), the channel by its operating class, the time to listen
+// in TU, and of what: a BSSID, or an SSID, or neither for every BSS heard.
+// Every request names DETAIL.
+function request(addr, mode, op_class, channel, duration, bssid, ssid) {
+	let r = { addr: addr, mode: mode, op_class: op_class, channel: channel, duration: duration, reporting_detail: DETAIL };
+	if (bssid != null)
+		r.bssid = bssid;
+	if (ssid != null)
+		r.ssid = ssid;
+	return r;
+}
+
 // due is the clients to ask now, of those that take a request: each { mac,
 // mode, asked, at }, at when it was last asked; the longest unasked first,
 // at most most.
@@ -149,4 +171,4 @@ function hears(said, now, power, bssid) {
 	return d >= 0 ? int(d + 0.5) : -int(-d + 0.5);
 }
 
-export { EVERY, FRESH, DURATION, PER_MINUTE, mode, own, op_class, report, notified, due, hears };
+export { EVERY, FRESH, DURATION, PER_MINUTE, DETAIL, mode, own, op_class, request, report, notified, due, hears };

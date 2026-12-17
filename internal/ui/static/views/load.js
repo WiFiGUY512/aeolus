@@ -16,7 +16,7 @@ const pct = (v) => (v == null ? '—' : `${Math.round(v)}%`);
 
 // hourLine draws a radio's last hour: how busy its channel was each minute,
 // and faintly, its busiest 5 s; a minute it did not say breaks the line.
-function hourLine(minutes) {
+export function hourLine(minutes) {
 	const W = 160, H = 26, end = Date.now(), start = end - 3600e3;
 	const x = (m) => (((new Date(m.at).getTime() + 30e3 - start) / (end - start)) * W).toFixed(1);
 	const y = (v) => (H - 1 - (Math.min(100, Math.max(0, v)) / 100) * (H - 2)).toFixed(1);

@@ -165,7 +165,7 @@ func (s *Server) portalVouchersMake(w http.ResponseWriter, r *http.Request, c ca
 		return err
 	}
 	if !may(c, change.Services, c.state.Org.Services, folder, access.Keys) {
-		return &apiError{http.StatusForbidden, "making vouchers needs the keys right at the network's folder (0177)"}
+		return &apiError{http.StatusForbidden, "making vouchers needs the keys right at the network's profile (0177)"}
 	}
 	if body.Devices == 0 {
 		body.Devices = 1
@@ -253,7 +253,7 @@ func (s *Server) portalVoucherRevoke(w http.ResponseWriter, r *http.Request, c c
 		return err
 	}
 	if !may(c, change.Services, c.state.Org.Services, folder, access.Keys) {
-		return &apiError{http.StatusForbidden, "revoking a voucher needs the keys right at the network's folder (0177)"}
+		return &apiError{http.StatusForbidden, "revoking a voucher needs the keys right at the network's profile (0177)"}
 	}
 	if !voucherID.MatchString(body.ID) {
 		return badRequest("id: a voucher's, as the list of them gives it")

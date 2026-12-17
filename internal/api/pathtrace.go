@@ -2,8 +2,6 @@ package api
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -40,7 +38,7 @@ type switchKept struct {
 	done chan struct{}
 }
 
-// The switches read, or being read, by address, user and password.
+// The switches read, or being read, by address and how each is read.
 var switchReads = struct {
 	sync.Mutex
 	kept map[string]*switchKept
@@ -55,11 +53,10 @@ func (k *switchKept) fresh(now time.Time) bool {
 // where what is kept is old; a read already under way is waited for, not
 // made again. What is old is let go: nothing a switch said is kept past
 // the minute it may be used.
-func readSwitches(ctx context.Context, addrs []string, user, password string) []switchKept {
-	sum := sha256.Sum256([]byte(password))
-	key := func(a string) string { return a + "|" + user + "|" + hex.EncodeToString(sum[:6]) }
+func readSwitches(ctx context.Context, asks []switchAsk) []switchKept {
+	key := func(a switchAsk) string { return a.addr + "|" + a.how.key() }
 	now := time.Now()
-	ks := make([]*switchKept, len(addrs))
+	ks := make([]*switchKept, len(asks))
 	switchReads.Lock()
 	for k, v := range switchReads.kept {
 		select {
@@ -70,18 +67,18 @@ func readSwitches(ctx context.Context, addrs []string, user, password string) []
 		default:
 		}
 	}
-	for i, a := range addrs {
+	for i, a := range asks {
 		if k := switchReads.kept[key(a)]; k != nil {
 			ks[i] = k
 			continue
 		}
 		k := &switchKept{at: now, done: make(chan struct{})}
 		switchReads.kept[key(a)], ks[i] = k, k
-		go func(k *switchKept, a string) {
+		go func(k *switchKept, a switchAsk) {
 			defer close(k.done)
 			rctx, cancel := context.WithTimeout(context.Background(), switchesWait)
 			defer cancel()
-			sw, err := eapi.Read(rctx, switchHTTP, a, user, password)
+			sw, err := readSwitch(rctx, a.addr, a.how, false)
 			k.at = time.Now()
 			if err != nil {
 				k.err = err.Error()
@@ -91,13 +88,13 @@ func readSwitches(ctx context.Context, addrs []string, user, password string) []
 		}(k, a)
 	}
 	switchReads.Unlock()
-	out := make([]switchKept, len(addrs))
+	out := make([]switchKept, len(asks))
 	for i, k := range ks {
 		select {
 		case <-k.done:
 			out[i] = switchKept{at: k.at, sw: k.sw, err: k.err}
 		case <-ctx.Done():
-			out[i] = switchKept{at: time.Now(), err: addrs[i] + " did not answer in time"}
+			out[i] = switchKept{at: time.Now(), err: asks[i].addr + " did not answer in time"}
 		}
 	}
 	return out
@@ -178,30 +175,19 @@ func (s *Server) clientPath(w http.ResponseWriter, r *http.Request, c call) erro
 		out["internet"] = rep.Path.Internet
 	}
 
-	// The switches set for where the client is: their addresses, user and
-	// password all set on one node, so that no one below where the password
-	// is set can send it elsewhere (0168).
+	// The switches set for where the client is, each read as switchesFor
+	// says (0168, 0440): no one below where a password is set can send it
+	// elsewhere.
 	var switches []*eapi.Switch
-	ra, okA := t.Resolve(cl.AP, hierarchy.Path("system.switches.addresses"))
-	ru, okU := t.Resolve(cl.AP, hierarchy.Path("system.switches.user"))
-	rp, okP := t.Resolve(cl.AP, hierarchy.Path("system.switches.password"))
-	addrs := stringsOf(ra.Value)
-	user, _ := ru.Value.(string)
-	var password string
-	if okP {
-		if plain, err := s.reveal("system.switches.password", rp.Value); err == nil {
-			password, _ = plain.(string)
-		}
-	}
-	switch {
-	case len(addrs) > 0 && user != "" && password != "" && together(ra, ru, rp):
+	asks, problem := s.switchesFor(c.state, cl.AP, map[string]*switchHow{})
+	if len(asks) > 0 {
 		// Each switch is read apart from the request, so that one closed
 		// before the switches answer does not leave them said to be silent.
 		ctx, cancel := context.WithTimeout(r.Context(), switchesWait+2*time.Second)
 		defer cancel()
 		var said []any
-		for i, k := range readSwitches(ctx, addrs, user, password) {
-			one := map[string]any{"address": addrs[i], "at": k.at}
+		for i, k := range readSwitches(ctx, asks) {
+			one := map[string]any{"address": asks[i].addr, "at": k.at}
 			if k.err != "" {
 				one["error"] = k.err
 			} else {
@@ -211,10 +197,9 @@ func (s *Server) clientPath(w http.ResponseWriter, r *http.Request, c call) erro
 			said = append(said, one)
 		}
 		out["switches"] = said
-	case okA && okU && okP:
-		out["error"] = "the switches' addresses, user and password are set in different places: set all three on one folder (System, Switches the manager reads)"
-	case okA || okU || okP:
-		out["error"] = "the switches need their addresses, a user and its password (System, Switches the manager reads)"
+	}
+	if problem != "" {
+		out["error"] = problem
 	}
 	tr := pathtrace.Walk(client, ap, switches)
 	// Who made each thing with a MAC, where its MAC says: the device past

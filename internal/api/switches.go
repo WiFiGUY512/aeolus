@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"math"
+	"slices"
 	"sync"
 	"time"
 
@@ -25,23 +26,26 @@ const (
 )
 
 // switchSite is the switches set at one Locations node (system.switches,
-// 0168), their addresses, user and password set together there, with the
-// APs they are read for.
+// 0168, 0440), their addresses, each with how it is read, and the APs they
+// are read for.
 type switchSite struct {
-	node     hierarchy.NodeID
-	addrs    []string
-	user     string
-	password string
-	aps      []hierarchy.NodeID
+	node  hierarchy.NodeID
+	addrs []string
+	hows  map[string]switchHow
+	aps   []hierarchy.NodeID
 }
 
 // switchSeen is what the manager last read of one switch's ports (0357):
-// where it is set; when it was last asked; what it last said, at sw.At; and
-// where the last asking failed, why, and since when it has.
+// where it is set; when it was last asked; what it last said, at sw.At;
+// when it was last read, zero where not in the week the minutes are kept;
+// and where the last asking failed, why, and since when it has: since it
+// was last read, as the minutes kept say across the manager's restarts, or
+// where none is kept, since this manager first asked it.
 type switchSeen struct {
 	node    hierarchy.NodeID
 	at      time.Time
 	sw      *eapi.Switch
+	read    time.Time
 	err     string
 	failing time.Time
 }
@@ -50,41 +54,37 @@ type switchSeen struct {
 type switchBook struct {
 	sync.Mutex
 	seen map[string]*switchSeen
-	// read asks one switch; eapi.ReadAll unless a test sets another.
-	read func(ctx context.Context, host, user, password string) (*eapi.Switch, error)
+	// read asks one switch for its ports; readSwitch unless a test sets
+	// another.
+	read func(ctx context.Context, host string, how switchHow) (*eapi.Switch, error)
 }
 
 // switchSites are the switches the APs are read for, a site each node they
-// are set at, in the tree's order of APs: as a client's way out reads them
-// (0168), only where the addresses, the user and the password are set
-// together, so that a password set above never goes to an address set below.
+// are set at, in the tree's order of APs, each read as switchesFor says: as
+// a client's way out reads them (0168, 0440).
 func (s *Server) switchSites(state *change.State) []switchSite {
 	t := state.Org.Locations
 	by := map[hierarchy.NodeID]int{}
+	hows := map[string]*switchHow{}
 	var out []switchSite
 	for _, ap := range t.APs() {
-		ra, okA := t.Resolve(ap, hierarchy.Path("system.switches.addresses"))
-		ru, okU := t.Resolve(ap, hierarchy.Path("system.switches.user"))
-		rp, okP := t.Resolve(ap, hierarchy.Path("system.switches.password"))
-		if !okA || !okU || !okP || !together(ra, ru, rp) {
-			continue
-		}
-		i, ok := by[ra.From]
-		if !ok {
-			addrs := stringsOf(ra.Value)
-			user, _ := ru.Value.(string)
-			var password string
-			if plain, err := s.reveal("system.switches.password", rp.Value); err == nil {
-				password, _ = plain.(string)
+		asks, _ := s.switchesFor(state, ap, hows)
+		for _, a := range asks {
+			i, ok := by[a.node]
+			if !ok {
+				i = len(out)
+				by[a.node] = i
+				out = append(out, switchSite{node: a.node, hows: map[string]switchHow{}})
 			}
-			if len(addrs) == 0 || user == "" || password == "" {
-				continue
+			site := &out[i]
+			if _, had := site.hows[a.addr]; !had {
+				site.addrs = append(site.addrs, a.addr)
+				site.hows[a.addr] = a.how
 			}
-			i = len(out)
-			by[ra.From] = i
-			out = append(out, switchSite{node: ra.From, addrs: addrs, user: user, password: password})
+			if !slices.Contains(site.aps, ap) {
+				site.aps = append(site.aps, ap)
+			}
 		}
-		out[i].aps = append(out[i].aps, ap)
 	}
 	return out
 }
@@ -114,8 +114,8 @@ func (s *Server) readSwitchPorts(ctx context.Context) {
 	read := s.switches.read
 	s.switches.Unlock()
 	if read == nil {
-		read = func(ctx context.Context, host, user, password string) (*eapi.Switch, error) {
-			return eapi.ReadAll(ctx, switchHTTP, host, user, password)
+		read = func(ctx context.Context, host string, how switchHow) (*eapi.Switch, error) {
+			return readSwitch(ctx, host, how, true)
 		}
 	}
 	for _, site := range s.switchSites(s.log.Snapshot()) {
@@ -127,12 +127,12 @@ func (s *Server) readSwitchPorts(ctx context.Context) {
 			a := &asking{node: site.node, addr: addr}
 			asks = append(asks, a)
 			wg.Add(1)
-			go func(user, password string) {
+			go func(how switchHow) {
 				defer wg.Done()
 				rctx, cancel := context.WithTimeout(ctx, switchesWait)
 				defer cancel()
-				a.sw, a.err = read(rctx, a.addr, user, password)
-			}(site.user, site.password)
+				a.sw, a.err = read(rctx, a.addr, how)
+			}(site.hows[addr])
 		}
 	}
 	wg.Wait()
@@ -163,7 +163,13 @@ func (s *Server) readSwitchPorts(ctx context.Context) {
 				seen.err = why
 			}
 			if seen.failing.IsZero() {
+				if seen.read.IsZero() {
+					seen.read = s.switchLastRead(a.addr)
+				}
 				seen.failing = now
+				if !seen.read.IsZero() {
+					seen.failing = seen.read
+				}
 			}
 			continue
 		}
@@ -179,12 +185,25 @@ func (s *Server) readSwitchPorts(ctx context.Context) {
 		if seen.sw != nil {
 			minutes = append(minutes, portMinutes(a.addr, seen.sw, a.sw)...)
 		}
-		seen.sw, seen.err, seen.failing = a.sw, "", time.Time{}
+		seen.sw, seen.read, seen.err, seen.failing = a.sw, now, "", time.Time{}
 	}
 	s.switches.Unlock()
 	if err := s.conds.RecordSwitchMinutes(minutes); err != nil {
 		slog.Warn("switches: the ports' minutes were not kept", "err", err)
 	}
+}
+
+// switchLastRead is when a switch was last read, by the minutes kept of
+// it: zero where none is kept.
+func (s *Server) switchLastRead(addr string) time.Time {
+	at, err := s.conds.SwitchLastRead(addr)
+	if err != nil {
+		slog.Warn("switches: when a switch was last read is not known", "switch", addr, "err", err)
+	}
+	if at == nil {
+		return time.Time{}
+	}
+	return *at
 }
 
 // portMinutes is what the time between two readings of a switch came to on

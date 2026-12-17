@@ -1,12 +1,16 @@
 // The Aeolus UI (0042): a hash-routed page over the API. Part 1 reads only.
 
-import { h } from './dom.js';
+import { h, icon } from './dom.js';
 import { get, signOut, APIError } from './api.js';
-import { setRedraw, isEditing, interval, currentFlash, redrawNow, flash } from './refresh.js';
+import { setRedraw, isEditing, interval, currentFlash, flashKind, redrawNow, flash, typedSince } from './refresh.js';
+import { begin as beginReads, banner as readsBanner } from './coverage.js';
 import { watchTables } from './tables.js';
-import { watchDown, noBand } from './layout.js';
-import { loadNames, namedLike } from './names.js';
-import { know, mayAnywhere, runsPeople } from './rights.js';
+import { watchDown, noBand, dropMenu, watchMenus, showSelected } from './layout.js';
+import { treeOfPath, treePath, treeHref, shownName } from './words.js';
+import { loadNames } from './names.js';
+import { findBox } from './find.js';
+import { unsaved, askLeave, asking, drawn, leave, drafted, makingNow } from './leave.js';
+import { know, runsPeople } from './rights.js';
 import { signinPage, passwordPage } from './views/signin.js';
 import { registerPage } from './views/register.js';
 import { treePage } from './views/tree.js';
@@ -21,13 +25,16 @@ import { clientPage } from './views/journey.js';
 import { adminPage, accountPage } from './views/admin.js';
 import { updateOf, updateBanner } from './views/updates.js';
 import { themePick, watchTheme } from './themes.js';
+import { lookPick } from './look.js';
 import { suggestButton } from './views/suggest.js';
+import { about } from './views/about.js';
 
 const routes = [
-	[/^\/(locations|services)(?:\/([^/]+)(?:\/([^/]+))?(?:\/([^/]+))?(?:\/([^/]+))?)?$/, (ctx, m) => treePage(ctx, m[1], m[2] && decodeURIComponent(m[2]), m[3], m[4], m[5])],
+	// Sites and profiles (0439), the trees the API calls locations and services.
+	[/^\/(sites|profiles)(?:\/([^/]+)(?:\/([^/]+))?(?:\/([^/]+))?(?:\/([^/]+))?)?$/, (ctx, m) => treePage(ctx, treeOfPath(m[1]), m[2] && decodeURIComponent(m[2]), m[3], m[4], m[5])],
 	// Every AP is on the Org's APs tab (0284).
 	[/^\/aps$/, (ctx) => {
-		try { history.replaceState(null, '', `#/locations/${encodeURIComponent(ctx.trees.locations.root)}/aps`); } catch { /* the address stays */ }
+		try { history.replaceState(history.state, '', '#' + treeHref('locations', ctx.trees.locations.root, 'aps')); } catch { /* the address stays */ }
 		return treePage(ctx, 'locations', ctx.trees.locations.root, 'aps');
 	}],
 	[/^\/aps\/([^/]+)(?:\/([^/]+))?(?:\/([^/]+))?(?:\/([^/]+))?$/, (ctx, m) => apPage(ctx, decodeURIComponent(m[1]), m[2], m[3], m[4])],
@@ -50,27 +57,52 @@ const routes = [
 	[/^\/admin\/accounts\/([^/]+)$/, (ctx, m) => accountPage(ctx, decodeURIComponent(m[1]))],
 	[/^\/me$/, (ctx) => accountPage(ctx, ctx.who.account, true)],
 	// One's own password, set or changed (0176).
-	[/^\/password$/, (ctx) => ({ main: [passwordPage(() => { flash('Your password is changed.'); location.hash = '#/locations'; }, { hasPassword: ctx.who.has_password !== false })] })],
+	[/^\/password$/, (ctx) => ({ main: [passwordPage(() => { flash('Your password is changed.'); location.hash = '#/sites'; }, { hasPassword: ctx.who.has_password !== false })] })],
 ];
 
-// The library holds AP templates (0085). Every AP is on the Org's APs tab,
-// and captures are taken from an AP's or a client's page (0284); their own
-// pages stay, without a tab.
-const TABS = [['/locations', 'Locations'], ['/services', 'Services'], ['/library', 'Library'], ['/changes', 'Changes'], ['/advisor', 'Advisor'], ['/admin', 'Admin']];
+// The sections down the rail (0439), each with its icon. The library holds
+// AP templates (0085). Every AP is on the Org's APs tab, and captures are
+// taken from an AP's or a client's page (0284); their own pages stay,
+// without a section, as do a client's and an AP's, which are of the sites.
+const SECTIONS = [['/sites', 'Sites', 'sites'], ['/profiles', 'Profiles', 'profiles'], ['/library', 'Library', 'library'], ['/changes', 'Changes', 'changes'], ['/advisor', 'Advisor', 'advisor'], ['/admin', 'Admin', 'admin']];
+const OF_SITES = ['/aps', '/clients', '/bluetooth', '/captures'];
 
 let timer = null;
 let rendering = 0;
 
-// route is the page the address names after its #: the locations, for none.
+// Each entry of the page's history is numbered, in its state, as it is
+// drawn: a move by Back or Forward is known by how far it went, so one
+// away from a page with unsaved work can be undone while the person is
+// asked (0443). shownAt is the entry drawn, shownHash its address.
+const entry = () => history.state?.aeolus;
+let shownAt = null;
+function numbered() {
+	if (entry() == null) {
+		try { history.replaceState({ ...(history.state || {}), aeolus: shownAt == null ? 0 : shownAt + 1 }, ''); } catch { /* unnumbered: taken as a new page */ }
+	}
+	shownAt = entry() ?? shownAt;
+}
+
+// route is the page the address names after its #: the sites, for none.
+// An address from before 0439, of locations or services, is read as the
+// sites' or the profiles' and put in its place, so bookmarks keep working.
 function route() {
-	return decodeURI(location.hash.replace(/^#/, '')) || '/locations';
+	const raw = location.hash.replace(/^#/, '');
+	const old = raw.match(/^\/(locations|services)(\/.*)?$/);
+	if (old) {
+		const now = `/${treePath(old[1])}${old[2] || ''}`;
+		try { history.replaceState(history.state, '', '#' + now); } catch { /* read as the new one all the same */ }
+		return decodeURI(now);
+	}
+	return decodeURI(raw) || '/sites';
 }
 
 // context is what every page needs: who is signed in, and both trees.
 async function context() {
 	// And the names people gave clients (0153), which every view calls them by.
 	const [who, loc, svc] = await Promise.all([get('/v1/whoami'), get('/v1/trees/locations'), get('/v1/trees/services'), loadNames()]);
-	const trees = { locations: index(loc.nodes), services: index(svc.nodes) };
+	// A builtin is shown by its name in the words of 0439 (words.js).
+	const trees = { locations: index(loc.nodes.map((n) => ({ ...n, name: shownName(n) }))), services: index(svc.nodes) };
 	return {
 		who,
 		trees,
@@ -89,25 +121,41 @@ function index(list) {
 // invite's are drawn by themselves; any other is drawn in the frame, once
 // the manager has said who is signed in. quiet is the same page drawn
 // again, as a refresh does: it keeps its place where it was scrolled to.
+//
+// A move to another page (0444): the page left takes no more input while
+// the next is read, and says the next is coming, so nothing can be typed
+// into it to be lost when the next is drawn; a link or Find still moves on
+// from it, and the newest move wins. A page that could not be read says
+// why, with Retry. A page drawn again where it was (a refresh) is not drawn
+// over a change someone began while it was read: it is left as it is, and
+// tried again later. One the page asks for itself (redrawNow: a band
+// picked, a Retry) over a draft of its page save asks first (0444).
 async function render(quiet) {
 	clearTimeout(timer);
+	numbered();
 	const app = document.getElementById('app');
 	const r = route();
 	// Signed in or not, the manager says: a session's cookie goes by
 	// itself, so only its answer tells (0176).
 	if (r === '/signin') {
-		app.replaceChildren(signinPage(() => { location.hash = '#/locations'; render(); }));
+		drawn();
+		app.replaceChildren(signinPage(() => { location.hash = '#/sites'; render(); }));
 		return;
 	}
 	// An invite's link (0336), for one with no account yet.
 	const invited = r.match(/^\/register\/([^/]+)$/);
 	if (invited) {
-		app.replaceChildren(registerPage(invited[1], () => { location.hash = '#/locations'; render(); }));
+		drawn();
+		app.replaceChildren(registerPage(invited[1], () => { location.hash = '#/sites'; render(); }));
 		return;
 	}
 	const mine = ++rendering;
 	const old = app.querySelector('main');
 	const scroll = quiet && old ? old.scrollTop : 0;
+	if (!quiet && old) leaving(old);
+	const began = Date.now();
+	const draftAtBegin = drafted();
+	const reads = beginReads();
 	let page;
 	let ctx;
 	try {
@@ -129,17 +177,38 @@ async function render(quiet) {
 			app.replaceChildren(passwordPage(() => render(), { forced: true }));
 			return;
 		}
-		page = { main: [h('div', { class: 'error' }, e.message || String(e))] };
+		page = { main: [h('div', { class: 'error' }, e.message || String(e), ' ', h('button', { type: 'button', class: 'button small', onclick: () => render() }, 'Retry'))] };
 	}
 	if (mine !== rendering || !page) return; // a newer render took over
+	if (quiet && old?.isConnected && !old.inert && ((drafted() && !draftAtBegin) || (typedSince(began) && isEditing()))) {
+		schedule(interval(page.refresh) || 30, page.refresh);
+		return;
+	}
+	drawn();
+	// The tree is where it was scrolled to, and shows the one open now.
+	const treeAt = app.querySelector('aside.tree')?.scrollTop || 0;
 	const note = currentFlash();
-	const main = h('main', null, note && h('div', { class: 'banner done' }, note), ctx && updateBanner(ctx, ctx.update), page.main);
+	const main = h('main', null, note && h('div', { class: `banner ${flashKind()}` }, note), ctx && updateBanner(ctx, ctx.update), readsBanner(reads, () => redrawNow()), page.main);
 	app.replaceChildren(
-		header(ctx, r),
-		h('div', { class: 'body' }, page.aside || null, main),
+		rail(ctx, r),
+		h('div', { class: 'frame' }, header(ctx), h('div', { class: 'body' }, page.aside || null, main)),
 	);
 	main.scrollTop = scroll;
+	const side = app.querySelector('aside.tree');
+	if (side) {
+		side.scrollTop = treeAt;
+		showSelected(side);
+	}
 	schedule(interval(page.refresh), page.refresh);
+}
+
+// leaving marks the page being left (0444): it takes no input, says it is
+// busy, and shows that the next page is coming.
+function leaving(main) {
+	main.inert = true;
+	main.setAttribute('aria-busy', 'true');
+	main.classList.add('leaving');
+	main.prepend(h('div', { class: 'loadbar', role: 'status' }, 'Opening…'));
 }
 
 // schedule redraws the page after a while, but not while someone is
@@ -152,73 +221,102 @@ function schedule(seconds, own) {
 	}, seconds * 1000);
 }
 
-// header is the bar across the top of every page: the name, the Org and
-// the manager's own release; the sections the person may open; the Find
-// box; and who is signed in, with their account and signing out.
-function header(ctx, r) {
+// rail is the dark strip down the left of every page (0439): the mark,
+// then the sections the person may open, each an icon over its name.
+function rail(ctx, r) {
+	const on = (path) => r === path || r.startsWith(path + '/') || (path === '/sites' && OF_SITES.some((p) => r === p || r.startsWith(p + '/')));
+	return h('nav', { class: 'rail', 'aria-label': 'Sections' },
+		// The mark (0437), and the name under it: it opens About Aeolus,
+		// its release and where its code is kept (0441).
+		h('button', { type: 'button', class: 'home', title: 'About Aeolus: its release, and where its code is kept', onclick: () => about(ctx) },
+			h('img', { class: 'mark', src: '/ui/mark-head.svg', alt: '' }), h('span', null, 'AEOLUS')),
+		// Admin, for those who run people; a site's advisor's findings, for
+		// those who see the site (0212).
+		ctx && SECTIONS.filter(([path]) => (path !== '/admin' || runsPeople()) && (path !== '/advisor' || seesLocations(ctx)))
+			.map(([path, label, ic]) => h('a', { href: '#' + path, class: on(path) ? 'sec on' : 'sec', 'aria-current': on(path) ? 'page' : null }, icon(ic), h('span', null, label))));
+}
+
+// header is the bar across the top of every page: the Org, the Find box,
+// and who is signed in, whose menu holds the theme, Suggest a feature,
+// their account, signing out and the manager's own release.
+function header(ctx) {
 	return h('header', { class: 'top' },
-		h('div', { class: 'brand' }, h('b', null, 'AEOLUS'), h('span', null, ctx?.org || ''),
-			// The manager's own release, which a problem report names.
-			ctx?.who.version && h('small', { class: 'release', title: 'This manager\'s release' }, ctx.who.version)),
-		h('nav', { class: 'tabs', 'aria-label': 'Sections' },
-			// Captures are an admin's (0177); Admin, for those who run people.
-			// A folder's advisor's findings are for those who see the folder (0212).
-			TABS.filter(([path]) => (path !== '/captures' || mayAnywhere('capture')) && (path !== '/admin' || runsPeople())
-				&& (path !== '/advisor' || seesLocations(ctx))).map(([path, label]) => h('a', { href: '#' + path, class: r.startsWith(path) ? 'on' : null }, label))),
-		h('div', { class: 'spacer' }),
+		ctx?.org && h('div', { class: 'org' }, ctx.org),
 		ctx && findBox(ctx),
-		ctx && h('div', { class: 'who' },
-			h('span', null, ctx.who.name || ctx.who.account),
-			themePick(redrawNow),
-			// Suggest a feature, from the page one is on (0323).
-			suggestButton(ctx),
-			h('a', { href: '#/me', title: 'Your password, API tokens and where you are signed in' }, 'My account'),
-			h('button', { type: 'button', onclick: () => { signOut(); location.hash = '#/signin'; render(); } }, 'Sign out')),
+		h('div', { class: 'spacer' }),
+		ctx && whoMenu(ctx),
 	);
 }
 
-// findBox is the header's Find (0284): an AP, a folder or a client, by its
-// name, ID, MAC or address. The tree's names are offered as it is typed.
-function findBox(ctx) {
-	const input = h('input', { type: 'search', name: 'find', placeholder: 'Find an AP, client, MAC or address', 'aria-label': 'Find an AP, folder or client', list: 'findnames', autocomplete: 'off' });
-	const names = h('datalist', { id: 'findnames' }, ctx.trees.locations.list.filter((n) => n.kind !== 'org').map((n) => h('option', { value: n.name })));
-	return h('form', { class: 'find', role: 'search', onsubmit: async (e) => {
-		e.preventDefault();
-		const q = input.value.trim();
-		if (!q) return;
-		const to = await found(ctx, q).catch(() => null);
-		if (to) location.hash = to;
-		else {
-			flash(`Nothing found for “${q}”.`, 8);
-			redrawNow();
-		}
-	} }, input, names);
+// whoMenu is the signed-in person's menu, at the top bar's right.
+function whoMenu(ctx) {
+	const name = ctx.who.name || ctx.who.account;
+	return dropMenu({ class: 'whobtn', title: 'Theme, Suggest a feature, your account, signing out', label: [h('span', { class: 'avatar', 'aria-hidden': 'true' }, (name || '?').slice(0, 1).toUpperCase()), h('span', { class: 'whoname' }, name), icon('chevron')] }, [
+		h('div', { class: 'menuhead' }, h('b', null, name), name !== ctx.who.account && h('div', { class: 'sub' }, ctx.who.account)),
+		h('label', { class: 'menurow' }, h('span', null, 'Theme'), themePick(restyle)),
+		// The look: R4, the default (0449), or the classic one (0448).
+		h('label', { class: 'menurow' }, h('span', null, 'Look'), lookPick(restyle)),
+		// Suggest a feature, from the page one is on (0323).
+		suggestButton(ctx),
+		h('a', { href: '#/me', title: 'Your password, API tokens and where you are signed in' }, 'My account'),
+		h('button', { type: 'button', onclick: () => leave(() => { signOut(); location.hash = '#/signin'; render(); }) }, 'Sign out'),
+		// The manager's own release, which a problem report names.
+		ctx.who.version && h('div', { class: 'release', title: 'This manager\'s release' }, `Aeolus ${ctx.who.version}`),
+	], 'who');
 }
 
-// found is where Find takes q: an AP or folder named q, or with that ID; a
-// client a person named q; one whose name holds q; a client by its MAC; else
-// the first client the manager finds by part of its name, MAC or address.
-async function found(ctx, q) {
-	const low = q.toLowerCase();
-	const nodes = ctx.trees.locations.list.filter((n) => n.kind !== 'org');
-	const to = (n) => (n.kind === 'ap' ? `#/aps/${encodeURIComponent(n.id)}` : `#/locations/${encodeURIComponent(n.id)}`);
-	const exact = nodes.find((n) => n.name.toLowerCase() === low || n.id === q);
-	if (exact) return to(exact);
-	const named = namedLike(q);
-	const part = nodes.find((n) => n.name.toLowerCase().includes(low));
-	if (part && !named) return to(part);
-	if (named) return `#/clients/${named}`;
-	if (/^([0-9a-f]{2}[:-]){5}[0-9a-f]{2}$/i.test(q)) return `#/clients/${low.replace(/-/g, ':')}`;
-	const { clients } = await get(`/v1/clients?q=${encodeURIComponent(q)}&limit=1`);
-	return clients?.length ? `#/clients/${clients[0].mac}` : null;
+// restyle is the page drawn again in a theme just put on, for its charts'
+// colours; but not over a change not saved, or a form open (0444): the
+// page's own colours follow the theme without it, and its charts take the
+// new ones when it is next drawn.
+function restyle() {
+	if (!unsaved() && !document.querySelector('[data-editing]')) redrawNow();
 }
 
-setRedraw(render);
-watchTheme(redrawNow);
-window.addEventListener('hashchange', () => render());
+// The page drawn again where it is, as it asks (redrawNow): over a draft of
+// its page save, only once the person lets it go (0444).
+setRedraw((quiet) => {
+	if (!drafted()) render(quiet);
+	else askLeave().then((discard) => { if (discard) render(quiet); });
+});
+watchTheme(restyle);
+// A move to another page, by a link, Find, Back or Forward (0443): where
+// the page drawn holds unsaved work, the move is undone and the person
+// asked; on Discard it is made again. The move back to the page drawn is
+// none.
+window.addEventListener('hashchange', () => {
+	const at = entry();
+	if (at != null && at === shownAt) return;
+	if (unsaved()) {
+		// A new address is the entry after the one drawn.
+		const step = at == null ? 1 : at - shownAt;
+		history.go(-step);
+		if (asking()) return;
+		askLeave().then((discard) => { if (discard) history.go(step); });
+		return;
+	}
+	render();
+});
+// A reload, or the tab closed, with unsaved work: the browser asks.
+window.addEventListener('beforeunload', (e) => {
+	if (!unsaved() && !makingNow()) return;
+	e.preventDefault();
+	e.returnValue = '';
+});
 // Every table can be fitted by whoever looks at it: columns made wider or
 // narrower, and hidden or shown (tables.js).
 watchTables(document.getElementById('app'));
 // The tree's dots go red as an AP goes, not at the page's next drawing (0165).
 watchDown(document.getElementById('app'));
+// A menu shuts when a click lands outside it, or on Escape (0439).
+watchMenus();
+// Ctrl K, or ⌘ K, goes to Find from anywhere (0439).
+document.addEventListener('keydown', (e) => {
+	if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'k') return;
+	const find = document.querySelector('form.find input');
+	if (!find) return;
+	e.preventDefault();
+	find.focus();
+	find.select();
+});
 render();

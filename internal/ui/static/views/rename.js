@@ -4,6 +4,7 @@
 // logged as any change is.
 
 import { h } from '../dom.js';
+import { oneOf } from '../words.js';
 import { ask, confirm, cancelButton } from './confirm.js';
 
 // HOSTNAME is what an AP's name must be, as its hostname.
@@ -15,7 +16,7 @@ export function renameButton(ctx, tree, node, box, cls = 'rename') {
 	const ap = node.kind === 'ap';
 	return h('button', {
 		type: 'button', class: `button small ${cls}`,
-		title: ap ? 'Rename this AP: its hostname changes with it' : 'Rename this folder',
+		title: ap ? 'Rename this AP: its hostname changes with it' : `Rename this ${oneOf(tree)}`,
 		onclick: () => renameForm(ctx, tree, node, box),
 	}, 'Rename…');
 }
@@ -35,7 +36,7 @@ function renameForm(ctx, tree, node, box) {
 		if (!name || !input.checkValidity() || (!ap && [...name].length > 64)) {
 			msg.replaceChildren(ap
 				? 'An AP\'s name is its hostname: letters, digits and hyphens, at most 63, starting and ending with a letter or digit.'
-				: 'A folder\'s name is 1 to 64 characters.');
+				: `A ${oneOf(tree)}\'s name is 1 to 64 characters.`);
 			return;
 		}
 		if (name === node.name) {
@@ -43,7 +44,7 @@ function renameForm(ctx, tree, node, box) {
 			return;
 		}
 		const op = { kind: 'rename', tree, node: node.id, name };
-		const p = await ask(out, op);
+		const p = await ask(out, op, box);
 		if (!p) return;
 		confirm(ctx, out, op, p, [
 			h('div', null, h('strong', null, 'Rename: '), node.name, ' → ', name),

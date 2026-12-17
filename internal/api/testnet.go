@@ -2,9 +2,7 @@ package api
 
 import (
 	"encoding/json"
-	"fmt"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/WiFiGUY512/aeolus/internal/access"
@@ -52,7 +50,7 @@ func checkTestNetwork(state *change.State, op change.Op, now time.Time) error {
 		return badRequest("a test network is switched on until a time ahead, at most %s from now (0179)", compose.TestNetworkMax)
 	}
 	if !testNetworkOffered(state, op.Node, id) {
-		return badRequest("%s is not a test network the folders here offer: one is a network with test set (0179)", id)
+		return badRequest("%s is not a test network the profiles here offer: one is a network with test set (0179)", id)
 	}
 	return nil
 }
@@ -74,31 +72,23 @@ type testNet struct {
 	SSID string `json:"ssid"`
 }
 
-// testNetworksAt is the test networks the Services folders a Locations node
-// takes offer (0179), by ID.
+// testNetworksAt is the test networks a Locations node offers (0179), by
+// ID: its profiles', and its sites' own (0442).
 func testNetworksAt(state *change.State, node hierarchy.NodeID) []testNet {
 	out := []testNet{}
-	r, ok := state.Org.Locations.Resolve(node, "services")
-	if !ok {
+	_, nets, err := state.Org.NetworksAt(node)
+	if err != nil {
 		return out
 	}
-	folders := serviceIDs(r.Value)
-	seen := map[string]bool{}
-	for _, f := range folders {
-		for p, r := range state.Org.Services.ResolveAll(f) {
-			id, ok := strings.CutSuffix(strings.TrimPrefix(string(p), "network."), ".test")
-			if !strings.HasPrefix(string(p), "network.") || !ok || strings.Contains(id, ".") || seen[id] || !isTrue(r.Value) {
-				continue
-			}
-			seen[id] = true
-			ssid := id
-			if s, ok := state.Org.Services.Resolve(f, hierarchy.Path(fmt.Sprintf("network.%s.ssid", id))); ok {
-				if v, ok := s.Value.(string); ok {
-					ssid = v
-				}
-			}
-			out = append(out, testNet{ID: id, SSID: ssid})
+	for id, n := range nets {
+		if !isTrue(n.Fields["test"].Value) {
+			continue
 		}
+		ssid := id
+		if v, ok := n.Fields["ssid"].Value.(string); ok {
+			ssid = v
+		}
+		out = append(out, testNet{ID: id, SSID: ssid})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out

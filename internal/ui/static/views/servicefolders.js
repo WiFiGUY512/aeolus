@@ -7,7 +7,8 @@
 //   at…, to add it to more or take it off.
 //
 // A location sets its list with assign-services, and takes the folder
-// above's again with an unset. Two folders that offer the same network
+// above's again with an unset; or uses no profile, an empty list, and has
+// only the networks of its own (0442). Two folders that offer the same network
 // clash: an AP takes a network from one folder alone, so a list with a clash
 // is held back. Each is a draft of its page's one save (0204).
 
@@ -57,7 +58,7 @@ function reach(list, have, name) {
 	for (const f of list)
 		for (const n of have.get(f) || []) {
 			const was = nets.get(n.id);
-			if (was && was.from !== f) clash ||= `${name(was.from)} and ${name(f)} both offer ${n.ssid}: an AP takes a network from one folder. Untick one.`;
+			if (was && was.from !== f) clash ||= `${name(was.from)} and ${name(f)} both offer ${n.ssid}: an AP takes a network from one profile. Untick one.`;
 			else nets.set(n.id, { ...n, from: f });
 		}
 	return { nets, clash };
@@ -80,10 +81,11 @@ function movesLine({ comes, goes }) {
 }
 
 // listName says a list of service folders in words.
-const listName = (list, name) => (list.length ? list.map(name).join(' + ') : 'none');
+const listName = (list, name) => (list.length ? list.map(name).join(' + ') : 'no profile');
 
-// servicesPanel is a Locations node's Service folders row, on its Networks
-// tab: with edit and save, the person may change it there, in its row, as a
+// servicesPanel is a site's Uses row, on its Networks tab: the profiles it
+// uses (one word both sides, 0432, 0439: a site uses profiles, a profile is
+// used at sites); with edit and save, the person may change it there, in its row, as a
 // draft of the tab's save. cards are the tab's network cards, by network
 // ID, marked while a draft takes their network away.
 export function servicesPanel(ctx, id, page, edit, save, cards) {
@@ -94,13 +96,15 @@ export function servicesPanel(ctx, id, page, edit, save, cards) {
 	const parent = page.node?.parent || null;
 	const box = h('div', { class: 'edit' });
 	const cell = h('div', { class: 'value' });
-	const shown = now.length ? listName(now, name) : 'none yet';
+	// An empty list, set here or above, is no profile (0442); none set
+	// anywhere, none yet.
+	const shown = r ? listName(now, name) : 'none yet';
 	const show = edit && save ? h('button', { type: 'button', class: 'inline', title: 'Change it here' }, shown) : null;
 	cell.append(show || shown);
 	const panel = h('section', { class: 'panel' },
-		h('h2', null, 'Services offered here'),
+		h('h2', null, 'Profiles used here'),
 		h('div', { class: 'row' },
-			h('div', { class: 'label' }, 'Service folders'),
+			h('div', { class: 'label' }, 'Uses'),
 			cell,
 			r ? whence('locations', id, r, lname) : h('span', { class: 'whence' })),
 		box);
@@ -117,7 +121,7 @@ export function servicesPanel(ctx, id, page, edit, save, cards) {
 	};
 	show.addEventListener('click', async () => {
 		box.setAttribute('data-editing', '');
-		box.replaceChildren(h('div', { class: 'inlinebar' }, h('span', { class: 'hint' }, 'Reading the service folders…')));
+		box.replaceChildren(h('div', { class: 'inlinebar' }, h('span', { class: 'hint' }, 'Reading the profiles…')));
 		const [have, above] = await Promise.all([
 			offers(ctx),
 			parent ? get(`/v1/trees/locations/nodes/${encodeURIComponent(parent)}`).then((p) => p.fields?.services?.value || [], () => []) : null,
@@ -125,32 +129,33 @@ export function servicesPanel(ctx, id, page, edit, save, cards) {
 		const own = r?.origin === 'self';
 		const folders = depths(ctx.trees.services);
 		const before = reach(now, have, name).nets;
-		// up: as the folder above has them; else set here, from picked.
-		let up = !!parent && !own;
+		// mode: up, as the folder above has them; here, set here, from
+		// picked; or none, no profile, set here (0442).
+		let mode = parent && !own ? 'up' : own && !now.length ? 'none' : 'here';
 		let touched = false;
 		const picked = new Set(now);
-		const list = () => folders.filter((f) => picked.has(f.id)).map((f) => f.id);
-		const after = () => reach(up ? above : list(), have, name);
+		const list = () => (mode === 'none' ? [] : folders.filter((f) => picked.has(f.id)).map((f) => f.id));
+		const after = () => reach(mode === 'up' ? above : list(), have, name);
 		const changed = () => {
-			if (up) return own;
+			if (mode === 'up') return own;
 			if (!touched) return false;
 			return !own || JSON.stringify(list()) !== JSON.stringify(now);
 		};
 		const part = {
 			tree: 'locations', node: id,
-			changes: () => (up && own ? { services: UNSET } : {}),
-			ops: () => (!up && changed() ? [{ kind: 'assign-services', node: id, services: list() }] : []),
+			changes: () => (mode === 'up' && own ? { services: UNSET } : {}),
+			ops: () => (mode !== 'up' && changed() ? [{ kind: 'assign-services', node: id, services: list() }] : []),
 			dirty: () => changed(),
-			blocked: () => !up && !!after().clash,
+			blocked: () => mode !== 'up' && !!after().clash,
 			open: () => false,
 			undo: close,
 			summary: () => {
 				const m = moves(before, after().nets);
 				return [
-					h('div', null, h('strong', null, `Service folders on ${page.node?.name || lname(id)}`)),
+					h('div', null, h('strong', null, `What ${page.node?.name || lname(id)} offers`)),
 					h('ul', { class: 'becomes' },
 						h('li', null, `${listName(now, name)}${r ? (own ? ', set here' : `, as ${lname(r.from)}`) : ''} → `,
-							up ? `as ${lname(parent)}: ${listName(above, name)}` : `${listName(list(), name)}, set here`),
+							mode === 'up' ? `as ${lname(parent)}: ${listName(above, name)}` : `${listName(list(), name)}, set here`),
 						m.comes.length > 0 && h('li', null, `Comes: ${m.comes.map((n) => n.ssid).join(', ')}`),
 						m.goes.length > 0 && h('li', null, `Goes: ${m.goes.map((n) => n.ssid).join(', ')}`)),
 				];
@@ -165,10 +170,14 @@ export function servicesPanel(ctx, id, page, edit, save, cards) {
 			const a = after();
 			const m = moves(before, a.nets);
 			for (const [nid, el] of cards || []) el.classList.toggle('going', m.goes.some((n) => n.id === nid));
-			const seg = parent && h('span', { class: 'segmented', role: 'group', 'aria-label': `Where ${page.node?.name || id}'s service folders come from` },
-				h('button', { type: 'button', class: up ? 'on' : '', 'aria-pressed': String(up), onclick: () => pick(true) }, `As ${lname(parent)}`),
-				h('button', { type: 'button', class: up ? '' : 'on', 'aria-pressed': String(!up), onclick: () => pick(false) }, 'Set here'));
-			const ticks = !up && h('div', { class: 'svcpick' }, folders.map((f) => {
+			const seg = h('span', { class: 'segmented', role: 'group', 'aria-label': `Where what ${page.node?.name || id} offers comes from` },
+				parent && h('button', { type: 'button', class: mode === 'up' ? 'on' : '', 'aria-pressed': String(mode === 'up'), onclick: () => pick('up') }, `As ${lname(parent)}`),
+				h('button', { type: 'button', class: mode === 'here' ? 'on' : '', 'aria-pressed': String(mode === 'here'), onclick: () => pick('here') }, 'Set here'),
+				h('button', {
+					type: 'button', class: mode === 'none' ? 'on' : '', 'aria-pressed': String(mode === 'none'), onclick: () => pick('none'),
+					title: 'Uses no profile: every network here is its own, added on this tab. For a site set up apart from the rest.',
+				}, 'No profile'));
+			const ticks = mode === 'here' && h('div', { class: 'svcpick' }, folders.map((f) => {
 				const nets = have.get(f.id) || [];
 				const box = h('input', { type: 'checkbox', checked: picked.has(f.id) });
 				box.addEventListener('change', () => {
@@ -182,10 +191,12 @@ export function servicesPanel(ctx, id, page, edit, save, cards) {
 					h('span', { class: 'nets' }, nets.length ? nets.map((n) => h('span', { class: 'mono ssid' }, n.ssid)) : h('span', { class: 'sub' }, 'offers no network')));
 			}));
 			// Said of a list set here alone; never false, for replaceChildren.
-			const clash = up || !a.clash ? '' : h('div', { class: 'clash' }, h('span', { class: 'chip bad' }, 'clash'), ' ', a.clash);
+			const clash = mode === 'up' || !a.clash ? '' : h('div', { class: 'clash' }, h('span', { class: 'chip bad' }, 'clash'), ' ', a.clash);
 			body.replaceChildren(
-				seg || '',
-				up ? h('div', { class: 'sub' }, `${listName(above, name)}, as ${lname(parent)} has it. A folder set there later reaches here too.`) : ticks,
+				seg,
+				mode === 'up' ? h('div', { class: 'sub' }, `${listName(above, name)}, as ${lname(parent)} has it. A profile set there later reaches here too.`)
+					: mode === 'none' ? h('div', { class: 'sub' }, `${page.node?.name || lname(id)} uses no profile: every network here is its own, added on this tab.`)
+						: ticks,
 				clash,
 				movesLine(m));
 		};
@@ -193,9 +204,9 @@ export function servicesPanel(ctx, id, page, edit, save, cards) {
 			draw();
 			save.changed(part);
 		};
-		const pick = (u) => {
-			up = u;
-			if (!u) touched = true;
+		const pick = (m) => {
+			mode = m;
+			if (m !== 'up') touched = true;
 			edited();
 		};
 		draw();
@@ -207,9 +218,9 @@ export function servicesPanel(ctx, id, page, edit, save, cards) {
 	return h('div', { class: 'fieldgrid' }, panel);
 }
 
-// appliesAtPanel is a Services folder's Applies at (0320): each Locations
-// folder that takes it, set there, and how many below take it as they do;
-// and Apply at…, to have more take it, or fewer, as one change with save,
+// appliesAtPanel is a Services folder's Offered at (0320, named so in
+// 0432): each Locations folder that offers it, set there, and how many below
+// offer it as they do; and Offer at…, to have more offer it, or fewer, as one change with save,
 // the page's save.
 export function appliesAtPanel(ctx, id, page, save) {
 	const places = page.placements || [];
@@ -227,20 +238,20 @@ export function appliesAtPanel(ctx, id, page, save) {
 	const own = takes.filter((p) => p.from === p.node);
 	const below = takes.length - own.length;
 	const box = h('div', { class: 'edit' });
-	const apply = h('button', { type: 'button', class: 'button small' }, 'Apply at…');
+	const apply = h('button', { type: 'button', class: 'button small' }, 'Use at…');
 	const rows = own.length
 		? own.map((p) => {
 			const list = aps(p.node);
 			return h('div', { class: 'row' },
 				h('div', { class: 'label' }, lname(p.node)),
-				h('div', { class: 'value' }, list.length ? (list.length <= 3 ? list.join(', ') : `${list.length} APs`) : 'no AP takes it from here'),
-				h('span', { class: 'whence from' }, `set at ${lname(p.node)}`));
+				h('div', { class: 'value' }, list.length ? (list.length <= 3 ? list.join(', ') : `${list.length} APs`) : 'no AP offers it from here'),
+				h('span', { class: 'whence' }));
 		})
-		: [h('div', { class: 'row' }, h('div', { class: 'label' }, 'Nowhere yet'), h('div', { class: 'value sub' }, 'no location takes it'), h('span', { class: 'whence' }))];
+		: [h('div', { class: 'row' }, h('div', { class: 'label' }, 'Nowhere yet'), h('div', { class: 'value sub' }, 'no site uses it'), h('span', { class: 'whence' }))];
 	const panel = h('section', { class: 'panel' },
-		h('h2', { class: 'withcontrols' }, 'Applies at', h('span', { class: 'controls' }, apply)),
+		h('h2', { class: 'withcontrols' }, 'Used at', h('span', { class: 'controls' }, apply)),
 		rows,
-		below > 0 && h('div', { class: 'sub below-rows' }, `And ${below} folder${below === 1 ? '' : 's'} below, as ${below === 1 ? 'it has' : 'they have'} it.`),
+		below > 0 && h('div', { class: 'sub below-rows' }, `And ${below} site${below === 1 ? '' : 's'} below, as ${below === 1 ? 'it has' : 'they have'} it.`),
 		box);
 
 	let off = null;
@@ -266,7 +277,7 @@ export function appliesAtPanel(ctx, id, page, save) {
 			open: () => false,
 			undo: close,
 			summary: () => [
-				h('div', null, h('strong', null, `Where Services › ${sname(id)} applies`)),
+				h('div', null, h('strong', null, `Where Profiles › ${sname(id)} is used`)),
 				h('ul', { class: 'becomes' }, ops().map((o) => {
 					const p = places.find((x) => x.node === o.node);
 					const was = `${p.services.map(sname).join(' + ') || 'none'}${p.from ? (p.from === p.node ? ', set here' : `, as ${lname(p.from)}`) : ''}`;
@@ -284,11 +295,11 @@ export function appliesAtPanel(ctx, id, page, save) {
 					ticked.set(p.node, tick.checked);
 					save.changed(part);
 				});
-				const has = `has ${p.services.map(sname).join(' + ') || 'nothing'}${p.from ? (p.from === p.node ? ', set here' : `, as ${lname(p.from)}`) : ''}`;
+				const has = `offers ${p.services.map(sname).join(' + ') || 'nothing'}${p.from ? (p.from === p.node ? ', set here' : `, as ${lname(p.from)}`) : ''}`;
 				return h('label', { style: { 'padding-left': `${8 + (n?.depth || 0) * 14}px` } }, tick, h('span', { class: 'name' }, lname(p.node)), h('span', { class: 'sub' }, has));
 			})),
 			h('div', { class: 'inlinebar' },
-				h('span', { class: 'hint' }, 'Each place keeps the folders it has and takes this one too. Landing Zone takes no networks.'),
+				h('span', { class: 'hint' }, 'Each site keeps what it uses and uses this one too. New APs offers no networks.'),
 				h('button', { type: 'button', class: 'button small', onclick: close }, 'Cancel'))));
 		off = save.register(part);
 	});

@@ -23,6 +23,7 @@
 // set may be in a folder an op makes.
 
 import { h } from '../dom.js';
+import { editedNow } from '../refresh.js';
 import { ask, confirm, resolvedAt } from './confirm.js';
 
 // UNSET, as a part's value for a path, unsets the field at its node: it
@@ -156,8 +157,10 @@ export function pageSave(ctx, tree, node, { summary, notes } = {}) {
 		saveAll.disabled = !dirty.length || dirty.some((x) => x.blocked?.());
 		undoAll.disabled = !dirty.length;
 		bar.hidden = !dirty.length && !parts.some((x) => x.open?.());
-		// A draft keeps the page from being drawn again under it.
+		// A draft keeps the page from being drawn again under it, and is
+		// asked about before the page is left (0443).
 		bar.toggleAttribute('data-editing', dirty.length > 0);
+		bar.toggleAttribute('data-unsaved', dirty.length > 0);
 	};
 	// each is every part's changes, each field said once, by the part that
 	// set it last.
@@ -239,6 +242,9 @@ export function pageSave(ctx, tree, node, { summary, notes } = {}) {
 		// and not unset, the other parts of its node take. A preview of the
 		// drafts as they were goes, once they differ.
 		changed(from, set) {
+			// The field this is told of, where it is one, is the save's: not a
+			// change elsewhere on the page (0446).
+			editedNow()?.setAttribute('data-part', '');
 			if (from) {
 				const was = last.get(from) || {};
 				const now = changesOf(from);

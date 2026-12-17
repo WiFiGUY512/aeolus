@@ -281,9 +281,12 @@ type switchPortSaid struct {
 // switchesList is the switches read for the APs the caller may view (0357),
 // below one Locations node where ?under= names it, and their ports over the
 // last ?hours= (1 unless set, at most 24): GET /v1/switches. Each switch
-// {node, address, name, model?, at?, error?, failing_since?, ports}: the
-// node it is set at, when it was last asked, and why it could not be read,
-// since when. ports are those with a link or a minute in the hours, those
+// {node, address, name, login?, login_for?, model?, at?, error?,
+// failing_since?, last_read?, ports}: the node it is set at, the Library's
+// login it is read with (0440), where not its site's own user and
+// password, and whether that login is its site's or its own ("site",
+// "switch"), when it was last asked, and why it could
+// not be read, since when, and when it was last read, if in the week kept. ports are those with a link or a minute in the hours, those
 // that matter first, each as switchPortSaid has it.
 func (s *Server) switchesList(w http.ResponseWriter, r *http.Request, c call) error {
 	hours, err := hoursOf(r, 1, switchListHours)
@@ -304,11 +307,20 @@ func (s *Server) switchesList(w http.ResponseWriter, r *http.Request, c call) er
 			continue
 		}
 		one := map[string]any{"node": l.site.node, "address": l.addr, "name": l.name(), "ports": []switchPortSaid{}}
+		if how := l.site.hows[l.addr]; how.login != "" {
+			one["login"], one["login_for"] = how.login, "site"
+			if how.picked {
+				one["login_for"] = "switch"
+			}
+		}
 		if !l.seen.at.IsZero() {
 			one["at"] = l.seen.at
 		}
 		if l.seen.err != "" {
 			one["error"], one["failing_since"] = l.seen.err, l.seen.failing
+			if !l.seen.read.IsZero() {
+				one["last_read"] = l.seen.read
+			}
 		}
 		if sw := l.seen.sw; sw != nil {
 			one["model"] = sw.Model

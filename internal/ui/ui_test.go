@@ -60,6 +60,8 @@ func TestFiles(t *testing.T) {
 		"/ui/app.js":        "text/javascript",
 		"/ui/views/tree.js": "text/javascript",
 		"/ui/app.css":       "text/css",
+		"/ui/mark.svg":      "image/svg+xml",
+		"/ui/mark-head.svg": "image/svg+xml",
 	} {
 		r := serveUI(t, "GET", path, "")
 		if r.StatusCode != 200 || !strings.HasPrefix(r.Header.Get("Content-Type"), typ) || r.Header.Get("Content-Security-Policy") == "" {

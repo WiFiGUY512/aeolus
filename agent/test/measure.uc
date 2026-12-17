@@ -63,3 +63,10 @@ printf('notified %J\n', measure.notified(note()));
 printf('notified, the signal in dBm as a signed byte %J, no rep-mode said %J\n', measure.notified(note({ rcpi: 0xc2 })), measure.notified(note({ 'rep-mode': null })));
 printf('not: refused %J, incapable %J, no signal %J, no BSSID %J, no channel %J, nothing %J\n', measure.notified(note({ 'rep-mode': 4 })), measure.notified(note({ 'rep-mode': 2 })),
 	measure.notified(note({ rcpi: 255 })), measure.notified(note({ bssid: null })), measure.notified(note({ channel: null })), measure.notified(null));
+
+// The request: every one names Reporting Detail 0 (0447), so a client's
+// report holds no frame bodies; of the AP's own BSSID, of an SSID, of
+// neither.
+printf('request %J\n', measure.request('50:31:23:9d:72:62', 2, 115, 44, 0, '3A:86:2D:BC:A5:C0', null));
+printf('request %J\n', measure.request('50:31:23:9d:72:62', 0, 81, 6, 120, null, 'Home Wi-Fi'));
+printf('request %J, detail %J\n', measure.request('50:31:23:9d:72:62', 1, 131, 5, 120, null, null), measure.DETAIL);

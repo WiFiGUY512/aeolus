@@ -92,7 +92,7 @@ export function othersPanel(page, reports, into) {
 		if (!from) return;
 		const offered = ORDER.filter((b) => into.bands.has(b) && (b !== '6g' || SIX.has(sec)));
 		const now = new Set(all.map((e) => e.band));
-		const folder = h('select', null, into.folders.map((f) => h('option', { value: f.id }, `Services › ${f.name}`)));
+		const folder = h('select', null, into.folders.map((f) => h('option', { value: f.id }, `Profiles › ${f.name}`)));
 		const id = h('input', { type: 'text', value: idFor(n.ssid, into.taken), maxlength: 32, spellcheck: false, 'aria-label': 'Its ID in Aeolus' });
 		const vlans = distinct(all.map((e) => e.vlan).filter((v) => v != null));
 		const vlan = h('input', { type: 'number', min: 1, max: 4094, value: vlans.length === 1 ? vlans[0] : '', 'aria-label': 'Its VLAN' });
@@ -158,7 +158,8 @@ export function othersPanel(page, reports, into) {
 		if (all.some((e) => asAeolus(e.security) === null)) return 'Aeolus has no name for its security, so it cannot be made Aeolus’s own';
 		if (secOf(all) === null) return 'Its APs have it with more than one kind of security: import it from one AP’s own Networks tab';
 		if (all.some((e) => e.wds)) return 'Another AP may reach the network through it (WDS), which Aeolus cannot keep';
-		if (!into?.folders?.length) return 'No Services folder that applies here is yours to change';
+		if (into?.waiting) return into.waiting;
+		if (!into?.folders?.length) return 'No profile used here is yours to change';
 		return null;
 	};
 
@@ -201,6 +202,10 @@ export function othersPanel(page, reports, into) {
 	};
 
 	const row = (n) => {
+		// An Org page may contain only part of a network. Never offer an
+		// action on a subset under the name of the whole network.
+		const total = into?.own?.[n.ssid] ?? n.on.length;
+		const split = n.on.length !== total;
 		const all = n.on.flatMap((a) => a.entries);
 		const vlans = distinct(all.map((e) => e.vlan).filter((v) => v != null));
 		const clients = all.reduce((s, e) => s + (e.clients || 0), 0);
@@ -214,8 +219,9 @@ export function othersPanel(page, reports, into) {
 			h('td', { title: vlans.length ? null : 'Its AP’s config does not say: as on the AP’s own LAN' }, vlans.length ? vlans.join(', ') : '—'),
 			h('td', null, n.on.map((a) => h('div', null, link(`/aps/${encodeURIComponent(a.ap.id)}/networks`, a.ap.name),
 				` · ${distinct(a.entries.map((e) => e.band)).sort((x, y) => ORDER.indexOf(x) - ORDER.indexOf(y)).map((b) => bandName(b) || 'a radio').join(', ')}`))),
-			h('td', null, String(clients)),
-			canAct && h('td', { class: 'rowacts' },
+			h('td', null, split ? `${clients} on this page` : String(clients)),
+			split && canAct && h('td', { class: 'sub' }, `Showing ${n.on.length} of ${total} APs. Open a site or AP to manage this network.`),
+			!split && canAct && h('td', { class: 'rowacts' },
 				h('button', { type: 'button', class: 'button small', 'aria-label': `Make ${named(n)} Aeolus’s own`, disabled: !!cannot(n),
 					title: cannot(n) || 'Make it a network of Aeolus’s, with its settings and its passphrase, read from the AP', onclick: () => bring(n) }, 'Import…'),
 				h('button', { type: 'button', class: 'button small', 'aria-label': `Take ${named(n)} out`, title: 'Have each AP that has it take it out of its config', onclick: () => remove(n) }, 'Remove…')));

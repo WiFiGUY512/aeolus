@@ -48,7 +48,7 @@ func applyLibrary(s *State, op Op) (Effect, error) {
 		}
 		for _, f := range def.Scope {
 			if n, ok := s.Org.Locations.Node(f); !ok || n.Kind == hierarchy.KindAP {
-				return Effect{}, fmt.Errorf("%w: scope folder %s", hierarchy.ErrNotFound, f)
+				return Effect{}, fmt.Errorf("%w: scope site %s", hierarchy.ErrNotFound, f)
 			}
 		}
 		prev, err := lib.Set(library.Concentrator{ID: op.Concentrator, Name: def.Name, Address: def.Address, Port: def.Port, MTU: def.MTU, Scope: def.Scope})
@@ -92,10 +92,11 @@ func applyLibrary(s *State, op Op) (Effect, error) {
 	return Effect{}, fmt.Errorf("%w: %q", ErrUnknownKind, op.Kind)
 }
 
-// concentratorUsers lists the Services nodes whose networks name a concentrator.
+// concentratorUsers lists the nodes whose networks name a concentrator: a
+// profile's, or a site's or AP's (0442).
 func concentratorUsers(s *State, id string) []string {
 	var by []string
-	s.Org.Services.EachSet(func(n hierarchy.NodeID, p hierarchy.Path, v hierarchy.Value) {
+	s.Org.EachNetworkSet(func(n hierarchy.NodeID, p hierarchy.Path, v hierarchy.Value) {
 		if _, _, field, ok := TransportField(p); ok && field == "concentrator" && v == id {
 			by = append(by, string(n)+" "+string(p))
 		}
@@ -104,21 +105,30 @@ func concentratorUsers(s *State, id string) []string {
 	return by
 }
 
-// vniUsers lists the Services nodes that set a VNI which, where it is set,
-// goes to the given concentrator.
+// vniUsers lists the nodes that set a VNI which, where it is set, goes to
+// the given concentrator: in a profile, or at a site or AP (0442). A site
+// that sets the VNI and not the concentrator is counted where any profile
+// sends that network's tunnel there: it may take it from one.
 func vniUsers(s *State, id string, vni int) []string {
 	var by []string
-	t := s.Org.Services
-	t.EachSet(func(n hierarchy.NodeID, p hierarchy.Path, v hierarchy.Value) {
-		network, slot, field, ok := TransportField(p)
-		if !ok || field != "vni" || v != float64(vni) {
-			return
-		}
-		conc, ok := t.Resolve(n, hierarchy.Path("network."+network+".transport."+slot+".concentrator"))
-		if ok && conc.Value == id {
-			by = append(by, string(n)+" "+string(p))
+	profiles := map[string]bool{}
+	s.Org.Services.EachSet(func(_ hierarchy.NodeID, p hierarchy.Path, v hierarchy.Value) {
+		if network, slot, field, ok := TransportField(p); ok && field == "concentrator" && v == id {
+			profiles[network+"."+slot] = true
 		}
 	})
+	for _, t := range []*hierarchy.Tree{s.Org.Services, s.Org.Locations} {
+		t.EachSet(func(n hierarchy.NodeID, p hierarchy.Path, v hierarchy.Value) {
+			network, slot, field, ok := TransportField(p)
+			if !ok || field != "vni" || v != float64(vni) {
+				return
+			}
+			conc, ok := t.Resolve(n, hierarchy.Path("network."+network+".transport."+slot+".concentrator"))
+			if ok && conc.Value == id || !ok && t == s.Org.Locations && profiles[network+"."+slot] {
+				by = append(by, string(n)+" "+string(p))
+			}
+		})
+	}
 	sort.Strings(by)
 	return by
 }

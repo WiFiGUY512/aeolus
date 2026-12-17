@@ -1,5 +1,5 @@
 // Package library holds the Org's library of reusable definitions (0015):
-// AP templates (0085). It also keeps the concentrators of 0023, retired, so a
+// AP templates (0085) and switch logins (0440). It also keeps the concentrators of 0023, retired, so a
 // change log from before 0055 still replays. It is part of the state the
 // change log rebuilds.
 package library
@@ -31,15 +31,17 @@ var (
 	ErrNoLabel        = errors.New("a VNI needs a label")
 )
 
-// Library is the set of AP templates, and of retired concentrators.
+// Library is the set of AP templates, of switch logins, and of retired
+// concentrators.
 type Library struct {
 	concentrators map[string]*Concentrator
 	templates     map[string]*Template
+	logins        map[string]*SwitchLogin
 }
 
 // New returns an empty library.
 func New() *Library {
-	return &Library{concentrators: map[string]*Concentrator{}, templates: map[string]*Template{}}
+	return &Library{concentrators: map[string]*Concentrator{}, templates: map[string]*Template{}, logins: map[string]*SwitchLogin{}}
 }
 
 // Clone returns an independent copy.
@@ -50,6 +52,9 @@ func (l *Library) Clone() *Library {
 	}
 	for id, t := range l.templates {
 		c.templates[id] = copyTemplate(t)
+	}
+	for id, k := range l.logins {
+		c.logins[id] = copyLogin(k)
 	}
 	return c
 }

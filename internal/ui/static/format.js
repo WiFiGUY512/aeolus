@@ -1,6 +1,7 @@
 // Words for fields, values and times.
 
 import { h, icon } from './dom.js';
+import { treeHref } from './words.js';
 
 // wire is no band: a client test made over the wire has it for one (0128).
 const BANDS = { '2g': '2.4 GHz', '5g': '5 GHz', '6g': '6 GHz', 'wire': 'over the wire' };
@@ -150,7 +151,7 @@ const HINTS = {
 	'system.updates.channel': 'stable, the default: only releases that have run a while on testing first. testing: each release as it is made, for a site that tries them.',
 	'system.updates.window': 'When it may, in the Org’s time zone, as 03:00-05:00. The manager restarts for a minute or so; the APs and their Wi-Fi keep running.',
 	'system.advisor.enabled': 'On, a review runs every so many hours, as below. Off, a review runs only when an admin asks for one on the Advisor page.',
-	'system.advisor.key': 'Make one in the Claude Console, with the button beside: it begins sk-ant-. Set here, this folder has an advisor of its own, whose reviews are billed to it. Once saved it is sealed: never shown again, and never sent to an AP.',
+	'system.advisor.key': 'Make one in the Claude Console, with the button beside: it begins sk-ant-. Set here, this site has an advisor of its own, whose reviews are billed to it. Once saved it is sealed: never shown again, and never sent to an AP.',
 	'system.advisor.model': 'Claude Opus 5.5 looks harder; Claude Sonnet 5.5 costs about half as much.',
 	'system.advisor.every': 'Hours between reviews: 24 is once a day, 168 once a week.',
 	'system.advisor.web': 'Lets a review look a device or its firmware up on the web, a few searches at most.',
@@ -192,7 +193,7 @@ const TIPS = {
 	// Where its traffic goes.
 	'network.*.transport.primary.type': 'How the network’s traffic leaves the AP: on a VLAN of the wired network, or through a VXLAN tunnel to a network elsewhere.',
 	'network.*.transport.primary.vlan': 'The VLAN the network’s traffic is tagged with on the AP’s wire. The switch port the AP is on must carry it.',
-	'network.*.transport.primary.concentrator': 'The tunnel the network travels over, as set up under Locations.',
+	'network.*.transport.primary.concentrator': 'The tunnel the network travels over, as set up under Sites.',
 	'network.*.transport.primary.vni': 'Which network at the tunnel’s far end this one joins. Both ends must agree on it.',
 	'network.*.transport.primary.probe': 'An address the AP asks, to know the way works: normally the gateway. Leave empty and the AP finds one by itself.',
 	'network.*.transport.fallback.type': 'A second way out, for when the first fails. None, as most networks have.',
@@ -270,7 +271,7 @@ const TIPS = {
 	'radio.2g.width': 'How wide a slice of the band each radio uses. Keep 20 MHz: 2.4 GHz has room for only three channels that do not overlap, and 40 MHz takes two of them.',
 	'radio.5g.width': 'How wide a slice of the band each radio uses. Wider is faster close by, but leaves fewer channels for APs near each other: 40 MHz where there are many, 80 MHz where there are few.',
 	'radio.6g.width': 'How wide a slice of the band each radio uses. 6 GHz has room: 80 or 160 MHz suits most sites, 320 MHz only Wi-Fi 7 devices close by.',
-	'radio.*.channel': 'Automatic lets each AP pick, and move to, the quietest channel; it suits nearly every site. Manual holds one channel, for a reason, as a neighbour to keep clear of.',
+	'radio.*.channel': 'Automatic lets each AP pick, and move to, the quietest channel; it suits nearly every site. Manual holds one channel, for a reason, as a neighbour to keep clear of. Click the map above for the channels it may use, or the one it holds.',
 	'radio.*.channels': 'The channels an automatic channel may be. Leave them all but any you must keep clear of: fewer give the APs less room to stay apart.',
 	'radio.*.power': 'How loud each radio sends. Automatic suits nearly every site, and power control can set it by the neighbouring APs. Louder is not better: devices cling to a far AP, and the APs drown each other out.',
 	'radio.*.modes': 'The Wi-Fi generations devices may use here. Leave them all ticked: taking off the oldest turns away devices that speak only it.',
@@ -355,7 +356,7 @@ export function group(path) {
 	if (p[0] === 'concentrators' && p[2] === 'bridged')
 		return { key: 'concentrators.' + p[1], title: 'Tunnel ' + p[1], order: 4.5, label: `VNI on ${p[3] === 'untagged' ? 'the untagged network' : 'VLAN ' + p[3]} (0335)` };
 	if (p[0] === 'concentrators') return { key: 'concentrators.' + p[1], title: 'Tunnel ' + p[1], order: 4.5, label: TUNNEL[p[2]] || p[2] };
-	if (p[0] === 'services') return { key: 'services', title: 'Services', order: 5, label: 'Service folders' };
+	if (p[0] === 'services') return { key: 'services', title: 'Profiles', order: 5, label: 'Uses' };
 	if (p[0] === 'rrm') return { key: 'rrm', title: 'Radio resource management', order: 6, label: RRM[p[1]] || p[1] };
 	if (p[0] === 'apc') return { key: 'apc', title: 'Power control', order: 6.5, label: APC[p[1]] || p[1] };
 	if (p[0] === 'network') {
@@ -454,15 +455,16 @@ export function security(v) {
 	return SECURITY[v] || v;
 }
 
-// origin shows where a value comes from (0012), as in the mockup.
+// origin shows where a value comes from (0012), as in the mockup: set
+// here, locked, a baseline's or a template's. A value merely inherited
+// from the folder above has no chip: the page's top names that folder
+// (Griff, 2026-12-10: "trim it everywhere").
 export function origin(tree, here, r, names) {
 	const from = r.from;
-	const to = (label, cls) => h('a', { class: 'chip ' + cls, href: `#/${tree}/${encodeURIComponent(from)}` }, label);
+	const to = (label, cls) => h('a', { class: 'chip ' + cls, href: '#' + treeHref(tree, from) }, label);
 	switch (r.origin) {
 	case 'self':
 		return h('span', { class: 'chip here' }, 'Set here');
-	case 'inherited':
-		return to('From ' + names(from), 'from');
 	case 'locked':
 		return from === here
 			? h('span', { class: 'chip lockhere' }, icon('lock'), 'Locked here')
@@ -477,17 +479,21 @@ export function origin(tree, here, r, names) {
 }
 
 // whence is where a value comes from in a word, for a dense list of
-// settings (0284): "here" where it is set here; else the folder it comes
-// from, a link there, with a lock where it is locked, or what kind of value
-// it is where it is a branch's baseline or a template's.
+// settings (0284): "here" where it is set here; a lock, linking to the
+// folder, where it is locked; or what kind of value it is where it is a
+// branch's baseline or a template's. A value merely inherited is not
+// marked (see origin).
 export function whence(tree, here, r, names) {
 	const from = r.from;
-	const to = (cls, ...label) => h('a', { class: 'whence ' + cls, href: `#/${tree}/${encodeURIComponent(from)}`, title: `Set at ${names(from)}` }, ...label);
+	const to = (cls, ...label) => h('a', { class: 'whence ' + cls, href: '#' + treeHref(tree, from), title: `Set at ${names(from)}` }, ...label);
 	switch (r.origin) {
 	case 'self':
 		return h('span', { class: 'whence here', title: 'Set here' }, 'here');
 	case 'inherited':
-		return to('from', names(from));
+		// Not said on each row: the page's top names the folder above
+		// (Griff: "get rid of the from Example", "trim it everywhere"). An
+		// empty cell keeps the row's columns.
+		return h('span', { class: 'whence' });
 	case 'locked':
 		return from === here
 			? h('span', { class: 'whence here', title: 'Locked here: nothing below may change it' }, icon('lock'), ' here')
@@ -576,22 +582,49 @@ export function vlanUsers(doc, vlan) {
 	return out;
 }
 
-// dhcpWarnings says what is wrong with a network's DHCP on an AP (0065), one
-// line each: nothing answers its clients' requests; more than one server
-// answers them; clients joined and asked nothing, and show no address.
+// The AP judges the current association. The Clients address column can
+// still carry an address remembered from an earlier one (0454).
+export function dhcpChip(state, address) {
+	let label, title;
+	switch (state) {
+	case 'static':
+		label = address ? `Static IP ${address}` : 'Static IP';
+		title = 'IP seen without a DHCP request. The client may have kept an earlier lease.';
+		break;
+	case 'none':
+		label = 'Unknown IP';
+		title = 'No DHCP request or IPv4 address seen since joining. An earlier address may still be listed.';
+		break;
+	case 'ok':
+		label = 'DHCP';
+		title = 'The AP saw a DHCP request from this client.';
+		break;
+	default:
+		label = 'Not observed';
+		title = 'The AP has too little information to classify this connection.';
+	}
+	return h('span', { class: 'chip ' + (state === 'ok' ? 'ok' : 'idle'), title }, label);
+}
+
+// Only different servers responding to the same request are a conflict.
+export function competingServers(d) {
+	return [...new Set((d.duplicates || []).filter((x) => new Set(x.servers).size > 1).flatMap((x) => x.servers))];
+}
+
+// Warn on observed request failures and competing replies. A client that
+// made no request gives no evidence about whether the server responds.
 export function dhcpWarnings(name, d) {
 	const out = [];
-	const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-	if (d.unanswered > 0 && !d.answered)
-		out.push(`On ${name}, DHCP isn't answering: ${plural(d.unanswered, 'request', 'requests')} from ${plural((d.unanswered_clients || []).length, 'client', 'clients')} in 10 minutes, none answered`);
-	const servers = [...new Set((d.duplicates || []).flatMap((x) => x.servers))];
-	if (servers.length > 1) {
-		const mac = (id) => (d.servers || []).find((s) => s.id === id)?.mac;
-		out.push(`On ${name}, ${servers.length} DHCP servers answer: ${servers.map((s) => mac(s) ? `${s} (${mac(s)})` : s).join(' and ')}`);
+	if (d.unanswered > 0) {
+		const missed = plural(d.unanswered, 'request');
+		out.push(d.answered ? `On ${name}, ${d.answered} answered and ${missed} unanswered in 10 minutes`
+			: `On ${name}, no replies to ${missed} in 10 minutes`);
 	}
-	const stuck = (d.without || []).filter((c) => !c.address);
-	if (stuck.length)
-		out.push(`On ${name}, ${stuck.length === 1 ? 'a client has' : `${stuck.length} clients have`} no address: ${stuck.map((c) => c.mac).join(', ')} joined and asked nothing by DHCP`);
+	const servers = competingServers(d);
+	if (servers.length) {
+		const mac = (id) => (d.servers || []).find((s) => s.id === id)?.mac;
+		out.push(`On ${name}, multiple DHCP servers replied to the same request (${servers.map((s) => mac(s) ? `${s} (${mac(s)})` : s).join(' and ')})`);
+	}
 	return out;
 }
 

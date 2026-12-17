@@ -65,7 +65,7 @@ const HELLO_EVERY = 10000, TRAVEL = 900, LAND = 700;
 
 // kept reads what this browser keeps under name; keep keeps v there, or
 // forgets it for null. Storage may be blocked: then nothing is kept.
-function kept(name, otherwise) {
+export function kept(name, otherwise) {
 	try {
 		return JSON.parse(localStorage.getItem(name) || 'null') ?? otherwise;
 	} catch {
@@ -74,7 +74,7 @@ function kept(name, otherwise) {
 }
 
 // keep remembers a value in the browser under a name, or forgets it for null.
-function keep(name, v) {
+export function keep(name, v) {
 	try {
 		if (v == null) localStorage.removeItem(name);
 		else localStorage.setItem(name, JSON.stringify(v));
@@ -329,24 +329,18 @@ function going(el, layer, list, pos) {
 	requestAnimationFrame(frame);
 }
 
-// draw draws the map for one band: the APs here that broadcast on it, and
-// any other a line on that band runs to. An AP with no radio up on the band
-// has no place on its map (Griff, 2026-10-10: the 6 GHz map showed the APs
-// without 6 GHz). Where this browser keeps an AP was moved to, under where,
-// it is drawn there (0346); again draws the map afresh. It is drawn width
-// wide (0346). It returns the drawing, and the tools for the legend's row.
-function draw(ctx, rows, band, gone, where, again, width) {
+// placing lays out one band's map of the APs in rows: its lines, the APs on
+// it, where each is, and those this browser keeps were moved, under where,
+// put there (0346), each held in the drawing, as far down as DEEPER times
+// its share of the window. The map of clients (0436) puts its APs there too.
+function placing(rows, band, gone, where, width) {
 	const here = new Map(rows.map(({ ap, cfg }) => [ap.id, { ap, report: cfg?.condition?.state?.report }]));
 	const edges = links(rows, gone).filter((l) => l.band === band);
 	const on = [...here.keys()].filter((id) => onBand(here.get(id).report, band));
 	const ids = [...new Set([...on, ...edges.flatMap((e) => [e.a, e.b])])].sort();
-	if (!ids.length) return { parts: h('div', { class: 'sub' }, here.size ? `No AP here broadcasts on ${bandName(band)}.` : 'No APs here yet.') };
 	const tallest = Math.max(MIN_H, Math.round((globalThis.innerHeight || 800) * TALL));
+	if (!ids.length) return { here, edges, ids, tallest };
 	const { pos } = layout(ids, edges, width, tallest);
-	const name = (id) => here.get(id)?.ap.name || ctx.name('locations', id);
-
-	// Where APs were moved to: each is held in the drawing, as far down as
-	// DEEPER times its share of the window.
 	const ok = (v) => v && typeof v === 'object' && !Array.isArray(v);
 	let moved = kept(MOVED + where, null);
 	if (!ok(moved)) {
@@ -360,6 +354,19 @@ function draw(ctx, rows, band, gone, where, again, width) {
 	};
 	const fit = (x, y) => ({ x: Math.max(SIDE, Math.min(width - SIDE, x)), y: Math.max(R + 4, Math.min(DEEPER * tallest - BELOW, y)) });
 	for (const id of ids) if (movedTo(id)) Object.assign(pos.get(id), fit(...movedTo(id)));
+	return { here, edges, ids, pos, tallest, moved, movedTo, fit };
+}
+
+// draw draws the map for one band: the APs here that broadcast on it, and
+// any other a line on that band runs to. An AP with no radio up on the band
+// has no place on its map (Griff, 2026-10-10: the 6 GHz map showed the APs
+// without 6 GHz). Where this browser keeps an AP was moved to, under where,
+// it is drawn there (0346); again draws the map afresh. It is drawn width
+// wide (0346). It returns the drawing, and the tools for the legend's row.
+function draw(ctx, rows, band, gone, where, again, width) {
+	const { here, edges, ids, pos, tallest, moved, movedTo, fit } = placing(rows, band, gone, where, width);
+	if (!ids.length) return { parts: h('div', { class: 'sub' }, here.size ? `No AP here broadcasts on ${bandName(band)}.` : 'No APs here yet.') };
+	const name = (id) => here.get(id)?.ap.name || ctx.name('locations', id);
 
 	const lines = edges.map((e) => {
 		const way = (x, y) => (e.hears[x] != null ? `${name(x)} hears ${name(y)} at ${e.hears[x]} dBm` : `${name(x)} doesn't say how it hears ${name(y)}`);
@@ -389,8 +396,8 @@ function draw(ctx, rows, band, gone, where, again, width) {
 		const held = (at?.report?.rrm?.apc || []).find((x) => x.band === band && x.power != null);
 		const facts = [radio?.channel && `ch ${radio.channel}`, held ? `${held.power} dBm` : null].filter(Boolean).join(' · ');
 		return [id, svg('g', { class: `node${at ? '' : ' away'}`, tabindex: 0, role: 'button',
-			'aria-label': `${name(id)}${facts ? `, ${facts}` : ''}${at ? '' : ', not in this folder'}: drag it, or move it with the arrow keys` },
-		svg('title', null, at ? `${name(id)}${facts ? `: ${facts}` : ''}` : `${name(id)}: not in this folder`),
+			'aria-label': `${name(id)}${facts ? `, ${facts}` : ''}${at ? '' : ', not in this site'}: drag it, or move it with the arrow keys` },
+		svg('title', null, at ? `${name(id)}${facts ? `: ${facts}` : ''}` : `${name(id)}: not in this site`),
 		svg('circle', { cx: 0, cy: 0, r: R }),
 		svg('path', { d: 'M-6 1a8 8 0 0 1 12 0M-9.5 -3a13 13 0 0 1 19 0', class: 'waves' }),
 		svg('circle', { cx: 0, cy: 5, r: 1.8, class: 'dot' }),
@@ -492,14 +499,12 @@ function draw(ctx, rows, band, gone, where, again, width) {
 	};
 }
 
-// neighbourMap is the map's panel, with a switch between the bands, 2.4 GHz
-// first, where APs hear each other furthest. folder is the node whose page
-// it is on, by which where APs were moved to is kept (0346).
-export function neighbourMap(ctx, all, band, folder) {
-	// The APs here that are offline: off the map, named under it.
+// mapped is who of a folder's APs (all) a map leaves off: those offline
+// (away), and the neighbours the Org has not adopted, waiting in Landing
+// Zone (named in unadopted) or gone from the tree; gone is both, and rows
+// the APs left on it.
+function mapped(ctx, all) {
 	const away = all.filter(({ cfg }) => cfg && quiet(cfg.condition?.seen?.at));
-	// The neighbours the Org has not adopted: off the map too, those waiting
-	// in Landing Zone named under it.
 	const t = ctx.trees.locations;
 	const waiting = (id) => {
 		for (let n = t.nodes.get(id); n; n = t.nodes.get(n.parent)) if (n.isolated) return true;
@@ -509,8 +514,39 @@ export function neighbourMap(ctx, all, band, folder) {
 	const strangers = [...new Set(all.flatMap(({ cfg }) => (cfg?.condition?.state?.report?.rrm?.neighbours || []).map((n) => n.ap)))]
 		.filter((id) => !here.has(id) && (!t.nodes.has(id) || waiting(id)));
 	const gone = new Set([...away.map(({ ap }) => ap.id), ...strangers]);
-	const rows = all.filter(({ ap }) => !gone.has(ap.id));
-	const unadopted = strangers.filter(waiting).map((id) => t.nodes.get(id).name);
+	return { away, gone, rows: all.filter(({ ap }) => !gone.has(ap.id)), unadopted: strangers.filter(waiting).map((id) => t.nodes.get(id).name) };
+}
+
+// apPlaces is where a folder's neighbour map for a band has each of its
+// APs, drawn width wide (0436): those this browser keeps were moved where
+// they were put, the rest laid out as it lays them out. The map of clients
+// puts its APs there, so the two read alike. An AP moved on that map is
+// kept here too (put), so the neighbour map has it where it was put;
+// moved says whether one was, and forget forgets them all. Null where no
+// AP is on it.
+export function apPlaces(ctx, all, band, folder, width) {
+	const { gone, rows } = mapped(ctx, all);
+	const where = `${folder || 'all'}.${band}`;
+	const p = placing(rows, band, gone, where, width);
+	if (!p.ids.length) return null;
+	const frac = (v, of) => Math.round((v / of) * 10000) / 10000;
+	return {
+		pos: p.pos, tallest: p.tallest, fit: p.fit,
+		put: (id, x, y) => {
+			p.moved[id] = [frac(x, width), frac(y, p.tallest)];
+			keep(MOVED + where, p.moved);
+			keep(OLD + where, null);
+		},
+		moved: (id) => !!p.movedTo(id),
+		forget: () => { keep(MOVED + where, null); keep(OLD + where, null); },
+	};
+}
+
+// neighbourMap is the map's panel, with a switch between the bands, 2.4 GHz
+// first, where APs hear each other furthest. folder is the node whose page
+// it is on, by which where APs were moved to is kept (0346).
+export function neighbourMap(ctx, all, band, folder) {
+	const { away, gone, rows, unadopted } = mapped(ctx, all);
 	const bands = ['2g', '5g', '6g'].filter((b) => links(rows, gone).some((l) => l.band === b) ||
 		rows.some(({ cfg }) => (cfg?.condition?.state?.report?.radios || []).some((r) => r.band === b)));
 	if (!bands.length) return null;
@@ -571,7 +607,7 @@ export function neighbourMap(ctx, all, band, folder) {
 		h('h2', null, 'Neighbour map', h('span', { class: 'note' }, 'how strongly each pair hears each other, the weaker way'), tabs),
 		body,
 		away.length > 0 && h('div', { class: 'sub' }, `Offline, so not on the map: ${away.map(({ ap }) => ap.name).join(', ')}.`),
-		unadopted.length > 0 && h('div', { class: 'sub' }, `Waiting in Landing Zone, so not on the map: ${unadopted.join(', ')}.`),
+		unadopted.length > 0 && h('div', { class: 'sub' }, `Waiting in New APs, so not on the map: ${unadopted.join(', ')}.`),
 		h('div', { class: 'nmaplegend' },
 			CLASSES.map(([c, , text]) => h('span', { class: `key ${c}` }, text)),
 			h('span', { class: 'key heard' }, 'heard, no hellos both ways'),

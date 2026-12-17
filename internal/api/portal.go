@@ -330,7 +330,7 @@ func (s *Server) portalEnd(w http.ResponseWriter, r *http.Request, c call) error
 		return err
 	}
 	if !may(c, change.Services, c.state.Org.Services, folder, access.Clients) {
-		return &apiError{http.StatusForbidden, "ending a guest's time needs the clients right at the network's folder (0177)"}
+		return &apiError{http.StatusForbidden, "ending a guest's time needs the clients right at the network's profile (0177)"}
 	}
 	mac := strings.ToLower(strings.TrimSpace(body.MAC))
 	if !portalMAC.MatchString(mac) {

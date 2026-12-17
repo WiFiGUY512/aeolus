@@ -21,7 +21,7 @@ export function inheritsBar(ctx, node, page, { prefix, also, tab, box, onToggle,
 	if (!above.length) return { bar: null, open: true };
 	const parent = above[above.length - 1];
 	const parentName = ctx.name('locations', parent);
-	const go = h('a', { class: 'go', href: `#/locations/${encodeURIComponent(parent)}/${tab}`, title: `Go to ${parentName}` }, '→');
+	const go = h('a', { class: 'go', href: `#/sites/${encodeURIComponent(parent)}/${tab}`, title: `Go to ${parentName}` }, '→');
 	let right = null;
 	if (setHere.length) {
 		right = [h('span', { class: 'chip' }, 'Customized here'),

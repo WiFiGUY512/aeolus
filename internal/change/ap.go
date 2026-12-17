@@ -15,8 +15,8 @@ import (
 // What replace-ap refuses (0223).
 var (
 	ErrReplaceItself  = errors.New("an AP cannot take its own place")
-	ErrReplaceAdopted = errors.New("only an AP waiting in Landing Zone can take another's place: one adopted has records of its own")
-	ErrReplaceWaiting = errors.New("an AP waiting in Landing Zone has no place to take: adopt the new one instead")
+	ErrReplaceAdopted = errors.New("only an AP waiting in New APs can take another's place: one adopted has records of its own")
+	ErrReplaceWaiting = errors.New("an AP waiting in New APs has no place to take: adopt the new one instead")
 )
 
 // applyAP handles an AP arriving and leaving (0033, 0038).
@@ -111,7 +111,7 @@ func enrollAgain(s *State, op Op) (Effect, error) {
 		if len(bytes.TrimSpace(op.Value)) > 0 {
 			s.Facts[op.Node] = append([]byte(nil), op.Value...)
 		}
-		return Effect{After: map[string]string{"again": "in Landing Zone", "token": op.TokenID}}, nil
+		return Effect{After: map[string]string{"again": "in New APs", "token": op.TokenID}}, nil
 	}
 	if err := s.Access.AddWaitingAPToken(op.TokenID, op.Node, op.TokenHash); err != nil {
 		return Effect{}, err
@@ -143,7 +143,7 @@ func replaceAP(s *State, op Op) (Effect, error) {
 	case !t.InIsolated(op.With):
 		return Effect{}, fmt.Errorf("%w: %s is adopted already", ErrReplaceAdopted, w.Name)
 	case t.InIsolated(op.Node):
-		return Effect{}, fmt.Errorf("%w: %s waits in Landing Zone itself", ErrReplaceWaiting, n.Name)
+		return Effect{}, fmt.Errorf("%w: %s waits in New APs itself", ErrReplaceWaiting, n.Name)
 	}
 	removed, err := t.RemoveAP(op.With)
 	if err != nil {
@@ -193,7 +193,7 @@ func removeFolder(s *State, op Op) (Effect, error) {
 	// that happens to share its ID is a folder like any; and Sandbox is
 	// built in no more (0333).
 	if op.Tree == Locations && op.Node == LandingZone {
-		return Effect{}, fmt.Errorf("%w: %s is a built-in folder", hierarchy.ErrNotAFolder, op.Node)
+		return Effect{}, fmt.Errorf("%w: %s is built in", hierarchy.ErrNotAFolder, op.Node)
 	}
 	var by []string
 	if op.Tree == Services {
@@ -219,7 +219,7 @@ func removeFolder(s *State, op Op) (Effect, error) {
 	}
 	if len(by) > 0 {
 		sort.Strings(by)
-		return Effect{}, &InUseError{What: "folder " + n.Name, By: by}
+		return Effect{}, &InUseError{What: OneOf(op.Tree) + " " + n.Name, By: by}
 	}
 	removed, err := t.RemoveFolder(op.Node)
 	if err != nil {

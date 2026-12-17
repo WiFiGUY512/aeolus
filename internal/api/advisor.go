@@ -296,7 +296,7 @@ func (s *Server) adviseNow(w http.ResponseWriter, r *http.Request, c call) error
 		if !mayAnywhere(c, access.Administer) {
 			return errNotFound
 		}
-		return &apiError{http.StatusConflict, "no folder has an advisor: set system.advisor.key at a folder first"}
+		return &apiError{http.StatusConflict, "no site has an advisor: set system.advisor.key at a site first"}
 	}
 	if !may(c, change.Locations, t, node, access.Administer) {
 		return errNotFound
@@ -309,7 +309,7 @@ func (s *Server) adviseNow(w http.ResponseWriter, r *http.Request, c call) error
 		isScope = isScope || s == node
 	}
 	if !isScope {
-		return &apiError{http.StatusConflict, "no Anthropic API key is set at this folder: set system.advisor.key here first"}
+		return &apiError{http.StatusConflict, "no Anthropic API key is set at this site: set system.advisor.key here first"}
 	}
 	if !s.review(context.Background(), node, "asked by "+string(c.actor), question) {
 		return &apiError{http.StatusConflict, "a review is under way: try again when it is done"}

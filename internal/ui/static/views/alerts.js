@@ -51,16 +51,21 @@ function lasted(ms) {
 // and when, with their note, and for one who may, a way to take it back.
 function inHand(a, may) {
 	const k = a.acknowledged;
+	// What went wrong, beside the button, which can be tried again (0443).
+	const msg = h('span', { class: 'error' });
 	return h('div', { class: 'sub' }, `In hand: ${k.by}, ${ago(k.at)}`, k.note && `: ${k.note}`,
 		may && [' ', h('button', { type: 'button', class: 'button small', title: 'It needs attention again, and is sent like any other', onclick: async (e) => {
-			e.currentTarget.disabled = true;
+			const trigger = e.currentTarget;
+			trigger.disabled = true;
+			msg.replaceChildren();
 			try {
 				await del(`/v1/alerts/ack?ap=${encodeURIComponent(a.ap)}&key=${encodeURIComponent(a.key)}`);
 				redrawNow();
 			} catch (err) {
-				flash(err.message);
+				trigger.disabled = false;
+				msg.replaceChildren(` ${err.message}`);
 			}
-		} }, 'Take back')]);
+		} }, 'Take back'), msg]);
 }
 
 // acknowledge asks, in an alert's own cell, for a note, and says the
@@ -69,13 +74,15 @@ function acknowledge(a, cell) {
 	const note = h('input', { type: 'text', maxlength: 200, placeholder: 'A note, if you like', 'aria-label': 'A note' });
 	const msg = h('span', { class: 'error' });
 	const go = async (e) => {
-		e.currentTarget.disabled = true;
+		// The button, kept: after the await the event has none (0443).
+		const trigger = e.currentTarget;
+		trigger.disabled = true;
 		try {
 			await post('/v1/alerts/ack', { ap: a.ap, key: a.key, note: note.value.trim() });
 			flash(`${a.name}: in hand. It is no longer counted or sent; its end still is.`);
 			redrawNow();
 		} catch (err) {
-			e.currentTarget.disabled = false;
+			trigger.disabled = false;
 			msg.replaceChildren(err.message);
 		}
 	};
@@ -88,7 +95,7 @@ function acknowledge(a, cell) {
 // testSend sends a test alert where the folder's alerts go (0369), and
 // says of each place whether it went.
 function testSend(id, box) {
-	return h('button', { type: 'button', class: 'button small', title: 'Send a test alert to this folder’s webhook, ntfy topic and mail addresses', onclick: async (e) => {
+	return h('button', { type: 'button', class: 'button small', title: 'Send a test alert to this site’s webhook, ntfy topic and mail addresses', onclick: async (e) => {
 		const b = e.currentTarget;
 		b.disabled = true;
 		box.replaceChildren('Sending…');
@@ -97,7 +104,7 @@ function testSend(id, box) {
 			const NAMES = { webhook: 'the webhook', ntfy: 'the ntfy topic', email: 'mail' };
 			box.replaceChildren(...(r.sent.length ? r.sent.flatMap((s) => [h('span', { class: `chip ${s.sent ? 'ok' : 'bad'}`, title: s.error || null }, `${NAMES[s.to] || s.to}: ${s.sent ? 'sent' : 'not sent'}`),
 				!s.sent && h('span', { class: 'sub' }, ` ${s.error} `), ' '])
-				: ['Nowhere is set for this folder’s alerts to go: Settings, Alerts.']));
+				: ['Nowhere is set for this site’s alerts to go: Settings, Alerts.']));
 		} catch (err) {
 			box.replaceChildren(h('span', { class: 'error' }, err.message));
 		}
@@ -156,7 +163,7 @@ export async function alertsTab(ctx, id, have) {
 // (0357), which is the folder's the switches are set at, that folder's
 // switches.
 function whereOf(a) {
-	const at = `/locations/${encodeURIComponent(a.ap)}`;
+	const at = `/sites/${encodeURIComponent(a.ap)}`;
 	return (a.kind || '').startsWith('switch-') ? `${at}/wired/switches` : at;
 }
 

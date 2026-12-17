@@ -180,7 +180,7 @@ func networkFields(s *State, folder hierarchy.NodeID, network string) (map[strin
 func keyNetwork(s *State, folder hierarchy.NodeID, network string) error {
 	n, ok := s.Org.Services.Node(folder)
 	if !ok || n.Kind == hierarchy.KindAP {
-		return fmt.Errorf("%w: services folder %s", hierarchy.ErrNotFound, folder)
+		return fmt.Errorf("%w: profile %s", hierarchy.ErrNotFound, folder)
 	}
 	f, ok := networkFields(s, folder, network)
 	if !ok {
@@ -197,11 +197,16 @@ func keyNetwork(s *State, folder hierarchy.NodeID, network string) error {
 // device's passphrase from its RADIUS server, not both (0115). A key is
 // refused on a network that does; and a change in the Services tree is
 // refused if after it some key's network would; a batch is judged by what
-// all of its changes together leave (0203). It is not Apply's to hold to: a
-// log from before the rule may have both, and must still replay.
+// all of its changes together leave (0203). And a set that makes a network
+// is refused where its ID is another network's (0443). It is not Apply's to
+// hold to: a log from before the rule may have both, and must still replay.
 func GuardIn(s *State, op Op) error {
 	if s == nil {
 		return nil
+	}
+	// A new network's ID is its own (0443).
+	if err := newNetworks(s, op); err != nil {
+		return err
 	}
 	switch op.Kind {
 	case AddKey, SetKey:

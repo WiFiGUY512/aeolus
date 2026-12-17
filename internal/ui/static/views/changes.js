@@ -1,6 +1,7 @@
 // The change log, newest first (0009): who changed what, when and why.
 
 import { h } from '../dom.js';
+import { titleOf, oneOf } from '../words.js';
 import { get, post, health } from '../api.js';
 import { flash, hurry, redrawNow } from '../refresh.js';
 import { when } from '../format.js';
@@ -53,14 +54,16 @@ async function openNow(ctx) {
 		return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min left` : `${m} min left`;
 	};
 	const act = (e, body, said) => async (ev) => {
-		ev.currentTarget.disabled = true;
+		// The button, kept: after the await the event has none (0443).
+		const trigger = ev.currentTarget;
+		trigger.disabled = true;
 		try {
 			await post(`/v1/ends/${e.seq}`, body);
 			hurry(150);
 			flash(said);
 			redrawNow();
 		} catch (err) {
-			ev.currentTarget.disabled = false;
+			trigger.disabled = false;
 			box.replaceChildren(h('div', { class: 'error' }, `#${e.seq}: ${err.message}`));
 		}
 	};
@@ -118,21 +121,21 @@ function summary(ctx, op) {
 	const node = (id, t = tree) => ctx.name(t, id);
 	const val = (v) => (v && typeof v === 'object' && v.sealed ? '(sealed)' : JSON.stringify(v));
 	switch (op.kind) {
-	case 'set': return `${op.tree} › ${node(op.node)}: ` + (op.values
+	case 'set': return `${titleOf(op.tree)} › ${node(op.node)}: ` + (op.values
 		? Object.keys(op.values).sort().map((p) => `${p} = ${val(op.values[p])}`).join(', ')
 		: `${op.path} = ${val(op.value)}`);
-	case 'unset': return `${op.tree} › ${node(op.node)}: unset ${op.paths ? op.paths.join(', ') : op.path}`;
-	case 'lock': return `${op.tree} › ${node(op.node)}: lock ${op.path}`;
-	case 'unlock': return `${op.tree} › ${node(op.node)}: unlock ${op.path}`;
-	case 'add-folder': return `${op.tree}: add folder ${op.name} under ${node(op.parent)}`;
+	case 'unset': return `${titleOf(op.tree)} › ${node(op.node)}: unset ${op.paths ? op.paths.join(', ') : op.path}`;
+	case 'lock': return `${titleOf(op.tree)} › ${node(op.node)}: lock ${op.path}`;
+	case 'unlock': return `${titleOf(op.tree)} › ${node(op.node)}: unlock ${op.path}`;
+	case 'add-folder': return `${titleOf(op.tree)}: add ${oneOf(op.tree)} ${op.name} under ${node(op.parent)}`;
 	case 'add-ap': return `add AP ${op.name} under ${node(op.parent)}`;
-	case 'move': return `${op.tree}: move ${node(op.node)} to ${node(op.parent)}`;
-	case 'break-hierarchy': return `${op.tree} › ${node(op.node)}: break hierarchy`;
+	case 'move': return `${titleOf(op.tree)}: move ${node(op.node)} to ${node(op.parent)}`;
+	case 'break-hierarchy': return `${titleOf(op.tree)} › ${node(op.node)}: break hierarchy`;
 	case 'assign-services': return `${node(op.node, 'locations')} offers ${(op.services || []).map((s) => node(s, 'services')).join(' + ') || 'nothing'}`;
 	case 'enroll': return `AP ${op.name} enrolled (${op.value?.mac || op.node})`;
 	case 'facts': return `AP ${node(op.node, 'locations')} said what it is again`;
 	case 'remove-ap': return `remove AP ${op.node}`;
-	case 'remove-folder': return `${op.tree}: remove folder ${op.node}`;
+	case 'remove-folder': return `${titleOf(op.tree)}: remove ${oneOf(op.tree)} ${op.node}`;
 	case 'set-concentrator': return `library: set concentrator ${op.concentrator}`;
 	case 'remove-concentrator': return `library: remove concentrator ${op.concentrator}`;
 	case 'set-vni': return `library: VNI ${op.vni} on ${op.concentrator} = ${op.name}`;
@@ -144,8 +147,8 @@ function summary(ctx, op) {
 		: `${op.path} = ${val(op.value)}`);
 	case 'unset-template': return `library: template ${op.template}: unset ${op.paths ? op.paths.join(', ') : op.path}`;
 	case 'remove-template': return `library: remove template ${op.template}`;
-	case 'grant': return `grant ${op.account} ${op.role} on ${op.tree} › ${node(op.node)}`;
-	case 'revoke': return `revoke ${op.account} ${op.role} on ${op.tree} › ${node(op.node)}`;
+	case 'grant': return `grant ${op.account} ${op.role} on ${titleOf(op.tree)} › ${node(op.node)}`;
+	case 'revoke': return `revoke ${op.account} ${op.role} on ${titleOf(op.tree)} › ${node(op.node)}`;
 	case 'add-account': return `add account ${op.account}`;
 	case 'issue-token': return `issue a token for ${op.account}`;
 	case 'revoke-token': return `revoke token ${op.token_id}`;
@@ -160,7 +163,7 @@ function summary(ctx, op) {
 	case 'revoke-invite': return `revoke invite ${op.token_id}`;
 	case 'use-invite': return `${op.account} joins with invite ${op.token_id}`;
 	case 'create-org': return `create the Org ${op.name}, admin ${op.account}`;
-	case 'add-builtins': return 'add the built-in folders';
+	case 'add-builtins': return 'add the built-in sites';
 	// A batch is several changes made as one (0203): sets and unsets, and
 	// since 0320 a new folder and the service folders a location takes.
 	case 'batch': return (op.ops || []).map((o) => summary(ctx, o)).join('; ');

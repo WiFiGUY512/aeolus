@@ -23,13 +23,15 @@ export async function backupsPanel() {
 	if (!b.kept) return null;
 	const msg = h('div', { class: 'sub' });
 	const make = (records) => async (e) => {
-		e.currentTarget.disabled = true;
+		// The button, kept: after the await the event has none (0443).
+		const trigger = e.currentTarget;
+		trigger.disabled = true;
 		try {
 			const made = await post('/v1/backups', records ? { records: true } : {});
 			flash(made.making ? 'Making a backup with the records: it takes minutes, and is listed here once made.' : `Made: ${made.name}, ${size(made.size)}.`);
 			redrawNow();
 		} catch (err) {
-			e.currentTarget.disabled = false;
+			trigger.disabled = false;
 			msg.replaceChildren(h('span', { class: 'error' }, err.message));
 		}
 	};

@@ -134,7 +134,7 @@ func (s *Server) apActivity(w http.ResponseWriter, r *http.Request, c call) erro
 		if !all[i].At.Equal(all[j].At) {
 			return all[i].At.After(all[j].At)
 		}
-		return all[i].ID > all[j].ID
+		return activityNewer(all[i].ID, all[j].ID)
 	})
 	if len(all) > limit {
 		cut := limit
@@ -149,6 +149,39 @@ func (s *Server) apActivity(w http.ResponseWriter, r *http.Request, c call) erro
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"lines": all, "more": more, "groups": activityGroups})
 	return nil
+}
+
+// activityNewer says whether the line of ID a comes before that of ID b,
+// of two lines at the same time: by the letter of its source, then by the
+// number of its row there, which counts up as rows are kept, so e10 was
+// kept after e9 and comes first; then by what follows the number. Times are
+// kept to the millisecond, and a report says more than one thing at once.
+func activityNewer(a, b string) bool {
+	sa, na, ra := activityIDParts(a)
+	sb, nb, rb := activityIDParts(b)
+	switch {
+	case sa != sb:
+		return sa > sb
+	case len(na) != len(nb):
+		return len(na) > len(nb)
+	case na != nb:
+		return na > nb
+	}
+	return ra > rb
+}
+
+// activityIDParts is an activity line's ID in its parts: what comes before
+// its number, the number's digits without leading zeros, and what follows.
+func activityIDParts(id string) (source, number, rest string) {
+	i := strings.IndexAny(id, "0123456789")
+	if i < 0 {
+		return id, "", ""
+	}
+	j := i
+	for j < len(id) && id[j] >= '0' && id[j] <= '9' {
+		j++
+	}
+	return id[:i], strings.TrimLeft(id[i:j], "0"), id[j:]
 }
 
 // activityEvents is what changed between its reports (0119, 0338).

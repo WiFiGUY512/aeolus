@@ -102,6 +102,8 @@ SWAPPING=/etc/aeolus/wpad-swapping    # a wpad swap under way, its TLS library: 
 UPSTREAM=https://downloads.openwrt.org/releases/
 SNAPSHOTS=https://downloads.openwrt.org/snapshots/  # main's, an image built from main names (0230)
 CERT=/etc/ssl/certs/aeolus-manager.crt
+BUNDLE=/etc/ssl/certs/ca-certificates.crt   # ca-bundle's
+APKCA=/etc/apk/ca.pem    # what apk trusts, alone, where it is there: ca-bundle's and the manager's
 if command -v apk >/dev/null 2>&1; then
 	PM=apk ADD='apk add' FEEDS=/etc/apk/repositories.d/distfeeds.list
 else
@@ -377,17 +379,39 @@ wanting() {
 	done
 }
 
+# apk_trust gives apk the manager's certificate in /etc/apk/ca.pem, with
+# ca-bundle's ahead of it. Since OpenWrt main of 11-29 (the port's 255 on),
+# apk downloads through uclient and loads /etc/apk/ca.pem alone where it is
+# there, else ca-bundle's file alone, and every .crt in /etc/ssl/certs only
+# where neither is: so it turned the manager down ("TLS: server certificate
+# not trusted"), no keep fetched a copy, and a sysupgrade put back stale ones
+# (2026-12-10, the W-318 on 267). ca.pem is kept through a sysupgrade
+# (keep.d), and made again where either part changed: feeds runs it, early
+# and before each restore, and keep, each hour.
+apk_trust() {
+	[ "$PM" = apk ] && [ -f /etc/aeolus/manager.crt ] || return 0
+	ca_parts() {
+		[ -f $BUNDLE ] && { cat $BUNDLE; echo; }
+		cat /etc/aeolus/manager.crt
+	}
+	[ -f $APKCA ] && [ "$(ca_parts | md5sum)" = "$(md5sum <$APKCA)" ] && return 0
+	mkdir -p "${APKCA%/*}"
+	ca_parts >$APKCA.new && mv $APKCA.new $APKCA
+	say "apk trusts the manager's certificate, in $APKCA"
+}
+
 # feeds points the AP's feeds at the manager: OpenWrt's release tree, or a
 # manager the AP knew before, becomes this one's /feeds/, and OpenWrt's main
-# snapshots its /feeds/snapshots/ (0230). apk fetches through
-# uclient-fetch, which trusts every certificate in /etc/ssl/certs, so the
-# manager's goes there too.
+# snapshots its /feeds/snapshots/ (0230). uclient-fetch trusts every
+# certificate in /etc/ssl/certs, so the manager's goes there too; apk, since
+# 11-29, only what apk_trust gives it.
 feeds() {
 	url=$(uci -q get aeolus.agent.url) || return 1
 	url=${url%/}
 	if [ -f /etc/aeolus/manager.crt ] && { [ ! -f $CERT ] || [ "$(md5sum </etc/aeolus/manager.crt)" != "$(md5sum <$CERT)" ]; }; then
 		cp /etc/aeolus/manager.crt $CERT
 	fi
+	apk_trust
 	kmods "$url"
 	[ -f $FEEDS ] || return 0
 	sed -e "s|$UPSTREAM|$url/feeds/|" -e "s|$SNAPSHOTS|$url/feeds/snapshots/|" -e "s|^https\{0,1\}://[^/]*/feeds/|$url/feeds/|" $FEEDS >$FEEDS.new
@@ -912,6 +936,87 @@ keep_next() {
 	say "kept $ngot of the $(echo $names | wc -w) packages beyond the image as $ntag has them, $kgot of them kernel modules, to put back before the network after a sysupgrade to it"
 }
 
+# is_on: a uci boolean that is on, as netifd reads one.
+is_on() {
+	case $1 in 1 | true | on | yes | enabled) return 0 ;; esac
+	return 1
+}
+
+# whole is $1 as a JSON number where it is a whole number of up to nine
+# digits, else nothing.
+whole() {
+	case $1 in '' | *[!0-9]*) return 0 ;; esac
+	n=${1#"${1%%[!0]*}"}
+	[ ${#n} -le 9 ] && echo "${n:-0}"
+	return 0
+}
+
+# stp_settings prints, one a line, what netifd tells ustpd of each bridge
+# whose spanning tree ustpd runs, as it creates the bridge (its stp_init
+# notice): the name, the protocol, the times and the priority, netifd's own
+# defaults where the network's config sets none (0433). A bridge whose
+# spanning tree the kernel runs (stp_kernel) is left out, as netifd leaves it
+# out. Only device sections' bridges: Aeolus renders spanning tree on its
+# uplink's bridge (0095), a device section.
+stp_settings() {
+	i=0
+	while [ "$(uci -q get "network.@device[$i]")" = device ]; do
+		d="network.@device[$i]"
+		i=$((i + 1))
+		[ "$(uci -q get "$d.type")" = bridge ] || continue
+		is_on "$(uci -q get "$d.stp")" || continue
+		is_on "$(uci -q get "$d.stp_kernel")" && continue
+		name=$(uci -q get "$d.name")
+		case $name in '' | *[!A-Za-z0-9._-]*) continue ;; esac
+		j="\"name\":\"$name\""
+		proto=$(uci -q get "$d.stp_proto")
+		case $proto in '' | *[!a-z]*) ;; *) j="$j,\"proto\":\"$proto\"" ;; esac
+		# Each as option:netifd's default; ageing_time has none, and is
+		# sent only where it is set.
+		for o in forward_delay:8 hello_time:1 max_age:10 ageing_time: priority:28672; do
+			v=$(whole "$(uci -q get "$d.${o%%:*}")")
+			# netifd takes no priority above 0xffff.
+			[ "${o%%:*}" = priority ] && [ -n "$v" ] && [ "$v" -gt 65535 ] && v=
+			[ -n "$v" ] || v=${o#*:}
+			[ -n "$v" ] && j="$j,\"${o%%:*}\":$v"
+		done
+		echo "{$j}"
+	done
+}
+
+# stp_ready has ustpd hold, before the network starts, what netifd would tell
+# it of each bridge whose spanning tree it runs (0433). ustpd learns that from
+# netifd's notice to those that watch network.device as netifd creates a
+# bridge, and it looks for network.device once a second. Started here, before
+# netifd, it watches only up to a second after netifd is up, and netifd
+# creates its bridges sooner: the kernel, asking ustpd to run a new bridge's
+# spanning tree, was told no (ubus's -4, not found: exit 252), and ran it
+# itself until ustpd watched and netifd started it anew (2026-12-07, both
+# household C-360s after the sysupgrade to -258: "br-lan: failed to start
+# userspace STP (64512)"). Holding the settings, ustpd says yes. Once it
+# watches, netifd sends them again and starts spanning tree anew, as it does
+# wherever ustpd comes up after a bridge.
+stp_ready() {
+	s=$(stp_settings)
+	[ -n "$s" ] || return 0
+	names=$(echo "$s" | sed 's/^{"name":"\([^"]*\)".*/\1/' | tr '\n' ' ')
+	names=${names% }
+	if ! ubus -t 5 wait_for ustp >/dev/null 2>&1; then
+		say "after a sysupgrade, ustpd was not up before the network: the kernel runs spanning tree on $names until it is"
+		return 1
+	fi
+	bad=
+	for j in $s; do
+		ubus call ustp add_bridge "$j" >/dev/null 2>&1 ||
+			bad="$bad $(echo "$j" | sed 's/^{"name":"\([^"]*\)".*/\1/')"
+	done
+	if [ -n "$bad" ]; then
+		say "after a sysupgrade, ustpd would not take the spanning tree settings of$bad: the kernel runs spanning tree on them until netifd gives them"
+		return 1
+	fi
+	say "ustpd holds the spanning tree settings of $names before the network comes up, and runs it from the start"
+}
+
 # early puts back, after a sysupgrade and before the network and the Wi-Fi
 # start, the packages kept in $COPIES, from those copies, in one go, with no
 # network (0248). The full wpad takes the image's basic one's place in the
@@ -919,7 +1024,8 @@ keep_next() {
 # image's older kernel, all but those and vxlan, which needs them, go in.
 # What it cannot put back, restore does once the network is up. The services
 # among them are started here: the boot's list of init scripts was read
-# before they came.
+# before they came. ustpd is given the spanning tree settings of the bridges
+# netifd will create (0433).
 early() {
 	[ $PM = apk ] || return 0
 	[ -f $DONE ] && return 0   # no sysupgrade since restore was last done
@@ -996,12 +1102,16 @@ early() {
 	# apk pins what it took from a file to that very file, in its world:
 	# unpinned, they are as restore would have put them in, by name.
 	sed -i 's/><[^ ]*$//' /etc/apk/world
+	stp=
 	for svc in udebugd ustpd usteer; do
 		[ -x /etc/init.d/$svc ] || continue
 		/etc/init.d/$svc enabled || continue
 		/etc/init.d/$svc start >/dev/null 2>&1
+		[ $svc = ustpd ] && stp=1
 	done
 	say "after a sysupgrade, put back $got packages before the network came up, from the copies kept"
+	[ -n "$stp" ] && stp_ready
+	return 0
 }
 
 install_all() {
@@ -1318,6 +1428,7 @@ restore) restore ;;
 required) required ;;
 early) EARLY=1; early ;;
 keep)
+	apk_trust
 	pm_update >/dev/null 2>&1 && as_built
 	keep_copies
 	rc=$?

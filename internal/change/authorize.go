@@ -172,6 +172,12 @@ func Authorize(s *State, actor string, op Op) error {
 				return err
 			}
 		}
+		// Which switches the Library's logins are used for is the Org's
+		// admin's, as the logins are (0440): naming a switch where a login
+		// applies sends it that login's secret.
+		if op.Tree == Locations && namesSwitchLogin(op) {
+			return need(access.Administer, Locations, s.Org.Locations.Root())
+		}
 		return nil
 	case Rename:
 		if isAP(op.Tree, op.Node) {
@@ -237,6 +243,9 @@ func Authorize(s *State, actor string, op Op) error {
 	case SetConcentrator, RemoveConcentrator, SetVNI, RemoveVNI:
 		// The library serves every network (0037).
 		return need(access.Administer, Services, s.Org.Services.Root())
+	case SetSwitchLogin, RemoveSwitchLogin:
+		// A switch login signs in for the whole Org (0440): its admin's.
+		return need(access.Administer, Locations, s.Org.Locations.Root())
 	case AddTemplate:
 		// A template is its level's, as a setting there is (0085).
 		return need(access.Configure, Locations, op.Parent)
@@ -346,6 +355,19 @@ func authorizeSystem(s *State, op Op) error {
 		return nil
 	case Facts:
 		return nil
+	case SetSwitchLogin:
+		// A site's own switch login moved to the Library (0440): a login
+		// made, never one changed.
+		if _, ok := s.Library.Login(op.Login); ok {
+			return ErrForbidden
+		}
+		return nil
+	case Set, Unset:
+		// And, in one batch, that site's addresses named for it in place of
+		// its own three; a batch is judged a change at a time.
+		if movesSwitchLogin(op) {
+			return nil
+		}
 	case UseInvite:
 		// For one who registered with an invite's link, its secret checked
 		// (0336); whether it is still good is the commit check's, by the
@@ -355,7 +377,53 @@ func authorizeSystem(s *State, op Op) error {
 		}
 		return nil
 	}
-	return fmt.Errorf("%w: the manager itself may only add built-in folders, enroll APs into Landing Zone, record what an AP says it is, make a new kind of AP's template, and make the account of one who registered with an invite", ErrForbidden)
+	return fmt.Errorf("%w: the manager itself may only add built-in sites, enroll APs into New APs, record what an AP says it is, make a new kind of AP's template, make the account of one who registered with an invite, and move a site's own switch login to the Library", ErrForbidden)
+}
+
+// movesSwitchLogin says whether a change is one the manager makes in moving
+// a site's own switch login to the Library (0440): the site's login set, or
+// its own user and password unset.
+func movesSwitchLogin(op Op) bool {
+	switch {
+	case op.Tree != Locations:
+		return false
+	case op.Kind == Set && op.Path == "" && len(op.Values) > 0:
+		for p := range op.Values {
+			if p != SwitchesLogin {
+				return false
+			}
+		}
+		return true
+	case op.Kind == Unset && op.Path == "" && len(op.Paths) > 0:
+		for _, p := range op.Paths {
+			if p != "system.switches.user" && p != "system.switches.password" {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+// namesSwitchLogin says whether a set or unset is of the switches the
+// manager reads, or the logins they are read with: any system.switches
+// field (0440).
+func namesSwitchLogin(op Op) bool {
+	sw := func(p hierarchy.Path) bool { return strings.HasPrefix(string(p), "system.switches.") }
+	if sw(op.Path) {
+		return true
+	}
+	for _, p := range op.Paths {
+		if sw(p) {
+			return true
+		}
+	}
+	for p := range op.Values {
+		if sw(p) {
+			return true
+		}
+	}
+	return false
 }
 
 // settingRights is what setting or unsetting op's fields takes (0177): the

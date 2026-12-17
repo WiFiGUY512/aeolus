@@ -286,11 +286,11 @@ func (s *Server) threatsList(w http.ResponseWriter, r *http.Request, c call) err
 	return nil
 }
 
-// networkSSIDs is each Aeolus network's SSID, by its ID, as Services sets
-// it nearest the root.
+// networkSSIDs is each Aeolus network's SSID, by its ID: a profile's, or
+// where none has the network, a site's (0442).
 func networkSSIDs(state *change.State) map[string]string {
 	out := map[string]string{}
-	state.Org.Services.EachSet(func(_ hierarchy.NodeID, p hierarchy.Path, v hierarchy.Value) {
+	state.Org.EachNetworkSet(func(_ hierarchy.NodeID, p hierarchy.Path, v hierarchy.Value) {
 		ssid, ok := v.(string)
 		rest, found := strings.CutPrefix(string(p), "network.")
 		if !ok || !found {
@@ -308,7 +308,7 @@ func networkSSIDs(state *change.State) map[string]string {
 // blockedBy is, for each client MAC a network blocks, the networks' IDs.
 func blockedBy(state *change.State) map[string][]string {
 	out := map[string][]string{}
-	state.Org.Services.EachSet(func(_ hierarchy.NodeID, p hierarchy.Path, v hierarchy.Value) {
+	state.Org.EachNetworkSet(func(_ hierarchy.NodeID, p hierarchy.Path, v hierarchy.Value) {
 		rest, found := strings.CutPrefix(string(p), "network.")
 		if !found {
 			return

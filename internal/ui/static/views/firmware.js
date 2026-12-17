@@ -471,7 +471,7 @@ export async function kindsPanel(ctx, here, page, save) {
 	}
 	return h('section', { class: 'panel' },
 		h('h2', null, isAP ? 'Its firmware' : 'Firmware by kind of AP', h('span', { class: 'note' }, isAP
-			? 'The release it runs. Named here, it is its own, whatever its folders name for its kind; the manager flashes it in its hours.'
+			? 'The release it runs. Named here, it is its own, whatever its sites name for its kind; the manager flashes it in its hours.'
 			: 'The release each kind of AP here runs. The manager flashes an AP that runs another in its hours, one at a time; an AP may name its own on its page.')),
 		h('table', { class: 'list' },
 			h('tr', null, ['Kind', !isAP && 'APs', 'Runs now', 'Runs here'].filter(Boolean).map((c) => h('th', { class: c === 'APs' ? 'num' : null }, c))),

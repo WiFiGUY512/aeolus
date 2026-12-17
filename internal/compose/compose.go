@@ -281,13 +281,17 @@ func sortedKeys(m map[string]any) []string {
 }
 
 // Node checks what is resolved at one node as a partial config, by the
-// schema's rules. The page guard uses it (0029).
+// schema's rules. The page guard uses it (0029). What a site sets of a
+// network is not checked here as a network: it is a few fields over a
+// profile's, which a site's own may be too (0442). Each AP's config checks
+// the network whole, as profile and site make it.
 func Node(s *change.State, sch *schema.Schema, tree change.TreeName, t *hierarchy.Tree, node hierarchy.NodeID, reveal Reveal) []string {
 	values := map[string]any{}
 	for p, r := range t.ResolveAll(node) {
-		if p != hierarchy.ServicesPath {
-			values[string(p)] = r.Value
+		if p == hierarchy.ServicesPath || tree == change.Locations && strings.HasPrefix(string(p), "network.") {
+			continue
 		}
+		values[string(p)] = r.Value
 	}
 	var problems []string
 	doc, err := schema.Assemble(values, reveal)

@@ -1,5 +1,6 @@
-// Problems (0284): a folder's alerts, and its threats (0160), what the APs
-// here find that should not be here. Rogues is the rogue APs, the suspects
+// Health (0284, 0439): a site's alerts; its threats (0160), what the APs
+// here find that should not be here; and its APs' own tests (assurance,
+// 0350), which were a tab of their own before 0439. Rogues is the rogue APs, the suspects
 // and the known ones the APs hear now, as Networks heard lists them (0362:
 // one list, and one meaning of each word), and the clients heard on them;
 // Rogue DHCP is the networks on which more than one DHCP server answers.
@@ -10,14 +11,17 @@ import { ago, when } from '../format.js';
 import { tabBar, pick } from '../layout.js';
 import { HOURS, KIND, kindChips, networksTable } from './airspace.js';
 import { alertsTab } from './alerts.js';
+import { assuranceTab } from './assurance.js';
 
-// The parts' keys are those of the old Threats tab's, so its links land.
-const PARTS = [['alerts', 'Alerts'], ['wireless', 'Rogues'], ['network', 'Rogue DHCP']];
+// The parts' keys are those of the old Threats tab's, so its links land;
+// tests are Assurance's.
+const PARTS = [['alerts', 'Alerts'], ['wireless', 'Rogues'], ['network', 'Rogue DHCP'], ['tests', 'Tests']];
 
-// problemsTab draws the Problems tab of the Locations folder at base (0284):
-// what needs attention, its Alerts (0099), and what should not be here, its
-// Threats (0160), as the parts sub.
-export async function problemsTab(ctx, base, id, page, sub) {
+// healthTab draws the Health tab of the site at base (0284, 0439): what
+// needs attention, its Alerts (0099); what should not be here, its Threats
+// (0160); and how its APs' own tests go (0350), as the parts sub. edit is
+// whether the tests' settings may be changed here.
+export async function healthTab(ctx, base, id, page, sub, edit) {
 	sub = pick(PARTS, sub);
 	const [res, alerts] = await Promise.all([
 		get(`/v1/threats?under=${encodeURIComponent(id)}&hours=${HOURS}`),
@@ -26,9 +30,10 @@ export async function problemsTab(ctx, base, id, page, sub) {
 	const c = res.counts || {};
 	const a = alerts.counts || {};
 	const count = (n) => (n ? ` (${n})` : '');
-	const bar = tabBar(`${base}/problems`, [['alerts', `Alerts${count((a.critical || 0) + (a.warning || 0))}`],
-		['wireless', `Rogues${count((c.rogue || 0) + (c.suspect || 0))}`], ['network', `Rogue DHCP${count(c.dhcp)}`]], sub, true);
+	const bar = tabBar(`${base}/health`, [['alerts', `Alerts${count((a.critical || 0) + (a.warning || 0))}`],
+		['wireless', `Rogues${count((c.rogue || 0) + (c.suspect || 0))}`], ['network', `Rogue DHCP${count(c.dhcp)}`], ['tests', 'Tests']], sub, true);
 	if (sub === 'alerts') return [bar, await alertsTab(ctx, id, alerts)];
+	if (sub === 'tests') return [bar, ...await assuranceTab(ctx, id, page, edit)];
 	if (sub === 'network') return [bar, dhcpSection(ctx, res.dhcp || [])];
 	const at = { node: id, nodeName: page.node.name, page };
 	return [bar, roguesSection(ctx, at, base, res.rogues || [], c), clientsSection(ctx, res.clients || [])];

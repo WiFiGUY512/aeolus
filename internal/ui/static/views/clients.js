@@ -9,9 +9,10 @@
 
 import { h, link } from '../dom.js';
 import { get, post } from '../api.js';
-import { flash } from '../refresh.js';
+import { flash, redrawNow } from '../refresh.js';
+import { unread, told } from '../coverage.js';
 import { called, given, itsName } from '../names.js';
-import { bandName, ago, size } from '../format.js';
+import { bandName, ago, size, dhcpChip } from '../format.js';
 import { configs } from './sections.js';
 import { ask, confirm } from './confirm.js';
 import { clientLink, renameClient } from './journey.js';
@@ -20,8 +21,6 @@ import { outcomeChip, failedJoins } from './connections.js';
 import { mayAt, mayAnywhere } from '../rights.js';
 import { onNow, unheard } from './onnow.js';
 import { bandOf, pageBand } from '../layout.js';
-
-const DHCP = { ok: ['ok', 'DHCP'], static: ['idle', 'static'], none: ['bad', 'no address'], unknown: ['idle', 'not yet'] };
 
 // What the person chose, kept across the page's refreshes.
 // The weakest signal first (0284).
@@ -42,8 +41,9 @@ const extra = new Map();
 // a folder's page. It shows the clients on now, or everyone ever seen here
 // (0118); either way a client opens its journey and its connections.
 export async function clientsTab(ctx, page, ap) {
-	const rows = ap ? [ap] : await configs(page.hardware?.aps || []);
-	if (!rows.length) return h('div', { class: 'banner info' }, 'No APs here yet.');
+	const org = !ap && page.node?.kind === 'org';
+	const rows = org ? [] : ap ? [ap] : await configs(page.hardware?.aps || []);
+	if (!org && !rows.length) return h('div', { class: 'banner info' }, 'No APs here yet.');
 	const now = Date.now() / 1000;
 	// Each client once, on the AP it was last active on; connected for as
 	// long as it was at the report, and since.
@@ -52,6 +52,13 @@ export async function clientsTab(ctx, page, ap) {
 	// the list says that it leaves them out.
 	const away = unheard(rows);
 	const awaySays = away.map((a) => `${a.ap.name} ${a.why === 'reports' ? 'calls, and has sent no report since' : 'was last heard from'} ${ago(a.since)}.`).join(' ');
+	// And those the page could not read just now (0444): who is on them is
+	// not known either, which is not none. The list says so itself.
+	const lost = unread(rows);
+	told(lost.map((r) => r.ap.id));
+	const lostSays = lost.length ? `${lost.length === 1 ? lost[0].ap.name : `${lost.length} APs`} could not be read just now (${lost[0].err}).` : '';
+	// Who is on is known of none of the APs here.
+	const blind = away.length + lost.length >= rows.length;
 	const on = new Set(all.map((c) => c.mac));
 	const under = ap ? ap.ap.id : page.node?.id;
 	// The list has more columns than a window may be wide: it is scrolled
@@ -65,26 +72,33 @@ export async function clientsTab(ctx, page, ap) {
 	const note = h('span', { class: 'note' });
 	const which = h('span', { class: 'segmented', role: 'group', 'aria-label': 'Which clients' });
 	const title = h('span');
+	let drawNumber = 0;
 	const draw = () => {
+		const mine = ++drawNumber;
+		const current = () => mine === drawNumber;
 		which.replaceChildren(...[['now', 'On now'], ['all', 'Everyone seen'], ['wired', 'On AP ports']].map(([k, name]) => h('button', {
-			type: 'button', class: view.which === k ? 'on' : '', 'aria-pressed': view.which === k, onclick: () => { view.which = k; draw(); },
+			type: 'button', class: view.which === k ? 'on' : '', 'aria-pressed': String(view.which === k), onclick: () => { view.which = k; orgRevision++; draw(); },
 		}, name)));
 		title.textContent = view.which === 'wired' ? 'Wired hosts ' : 'Wi-Fi clients ';
 		if (view.which === 'wired') {
 			note.textContent = 'those there now first';
 			note.title = "What is plugged into the APs' own Ethernet ports, their uplinks aside: each as the port's bridge learned it, listed for a quarter of an hour after it was last heard while its port's link is up.";
-			wiredHosts(ctx, under, !ap, bar, box, out);
+			wiredHosts(ctx, under, !ap, bar, box, out, current);
 			return;
 		}
 		if (view.which === 'all') {
 			note.textContent = 'the latest first, those not on now in grey';
 			note.title = 'Every client an AP here has seen, the latest first, those on now marked and the rest in grey; a client opens its journey and each time it came online.';
-			everyone(ctx, under, !ap, bar, box, on);
+			everyone(ctx, under, !ap, bar, box, org ? null : on, current);
 			return;
 		}
+		if (org) return orgClients(ctx, under, bar, box, out, note, current);
 		// What the rows are made of, on hover (0284).
-		note.textContent = !away.length ? '' : `${away.length === 1 ? away[0].ap.name : `${away.length} APs`} not heard from: ${away.length === 1 ? 'its' : 'their'} clients are not listed`;
-		note.title = `${awaySays ? `${awaySays} Who is on ${away.length === 1 ? 'it' : 'them'} is not known: Everyone seen has when each was last seen. ` : ''}Where each client is follows its AP's minutes, and what it says the moment one joins or leaves; the rest of a row, each AP's report every few minutes. A client opens its journey.`;
+		const unknown = away.length + lost.length;
+		note.replaceChildren(...(!unknown ? [] : [
+			`${unknown === 1 ? (away[0] || lost[0]).ap.name : `${unknown} APs`} ${!lost.length ? 'not heard from' : !away.length ? 'not read' : 'not heard from or not read'}: ${unknown === 1 ? 'its' : 'their'} clients are not listed `,
+			lost.length > 0 && h('button', { type: 'button', class: 'button small', onclick: () => redrawNow() }, 'Retry')].filter(Boolean)));
+		note.title = `${awaySays || lostSays ? `${[awaySays, lostSays].filter(Boolean).join(' ')} Who is on ${unknown === 1 ? 'it' : 'them'} is not known: Everyone seen has when each was last seen. ` : ''}Where each client is follows its AP's minutes, and what it says the moment one joins or leaves; the rest of a row, each AP's report every few minutes. A client opens its journey.`;
 		bar.replaceChildren(all.length ? controls(all, !ap, draw, () => list()) : '');
 		list();
 	};
@@ -94,8 +108,17 @@ export async function clientsTab(ctx, page, ap) {
 	// The table alone, drawn again when more of the clients comes, so that a
 	// search someone is typing is not taken from under them.
 	const list = () => box.replaceChildren(all.length ? table(ctx, all, !ap, draw, out, more)
-		: h('p', { class: 'sub pad' }, away.length === rows.length ? 'No AP here is heard from now: who is on is not known.' : 'No Wi-Fi client is on here now.'));
-	draw();
+		: h('p', { class: 'sub pad' }, blind ? (lost.length ? ['Who is on here now is not known: no AP here could be read or is heard from. ', h('button', { type: 'button', class: 'button small', onclick: () => redrawNow() }, 'Retry')] : 'No AP here is heard from now: who is on is not known.')
+			: away.length + lost.length ? 'No Wi-Fi client is on the APs here that could be read; of the rest, who is on is not known.' : 'No Wi-Fi client is on here now.'));
+	// A background refresh starts while the old panel is still usable.
+	// If its question changed during the read, build the current one
+	// before handing the replacement panel to the page.
+	const route = location.hash;
+	let revision;
+	do {
+		revision = orgRevision;
+		await draw();
+	} while (org && location.hash === route && revision !== orgRevision);
 	// Asked for once the list is drawn, and drawn in as each comes.
 	if (all.length) {
 		const fill = (path, take) => get(path).then((r) => {
@@ -123,17 +146,119 @@ export async function clientsTab(ctx, page, ap) {
 			h('button', { type: 'button', class: 'button small', onclick: go }, 'Trace')));
 }
 
+// One bounded answer for the Org (0445). The cursor survives a refresh
+// of this question. A different band, filter, location or sort starts over.
+let position = { key: '', offset: 0 };
+let orgRevision = 0;
+const orgView = { ...view };
+
+function orgClients(ctx, under, bar, box, out, note, current) {
+	const state = orgView;
+	const route = location.hash;
+	const band = pageBand() || 'all';
+	const limit = 200;
+	const key = () => JSON.stringify([under, band, state.network, state.ap, state.q, state.sort, state.up]);
+	const change = (start) => { orgRevision++; return read(start); };
+	const network = h('select', { 'aria-label': 'Network', 'data-kept': true, onchange: () => { state.network = network.value; change(0); } }, h('option', null, 'Every network'));
+	const ap = h('select', { 'aria-label': 'AP', 'data-kept': true, onchange: () => { state.ap = ap.value; change(0); } }, h('option', null, 'Every AP'));
+	let serial = 0, timer;
+	const q = h('input', { type: 'search', placeholder: 'Find clients', size: 16, title: 'Name, user, MAC, address, network or domain', 'aria-label': 'Find clients', value: state.q, 'data-kept': true, oninput: () => {
+		state.q = q.value;
+		orgRevision++;
+		serial++;
+		clearTimeout(timer);
+		timer = setTimeout(() => read(0), 250);
+	} });
+	const pager = h('span', { role: 'group', 'aria-label': 'Client pages' });
+	const count = h('span', { class: 'note', role: 'status' });
+	bar.replaceChildren(h('div', { class: 'filters' }, network, ap, q, count, pager));
+	const options = (select, label, values, selected) => {
+		if (selected && !values.some(([id]) => id === selected)) values.push([selected, selected]);
+		select.replaceChildren(h('option', { value: '' }, label), ...values.map(([id, text]) => h('option', { value: id, selected: selected === id }, text)));
+	};
+	const retry = () => h('button', { type: 'button', class: 'button small', onclick: () => change(0) }, 'Retry');
+	const format = (n) => n.toLocaleString();
+	const read = async (offset) => {
+		clearTimeout(timer);
+		if (!current() || route !== location.hash) return;
+		const mine = ++serial, asked = key();
+		position = { key: asked, offset };
+		const params = new URLSearchParams({ of: 'clients', node: under, band, network: state.network, ap: state.ap, q: state.q.trim(),
+			sort: state.sort, dir: state.up ? 'asc' : 'desc', limit, cursor: offset, hours: 24 });
+		const valid = () => current() && mine === serial && route === location.hash && asked === key() && position.key === asked && position.offset === offset;
+		box.setAttribute('aria-busy', 'true');
+		count.textContent = 'Reading clients…';
+		try {
+			const r = await get(`/v1/summary?${params}`);
+			if (!valid()) return;
+			const { total, heard, unheard, failed, sources } = r.coverage;
+			const missing = total - heard;
+			const detail = (sources || []).filter((s) => s.why).slice(0, 12).map((s) =>
+				`${ctx.name('locations', s.ap)} · ${s.why}${s.since ? ' · ' + ago(s.since) : ''}`);
+			note.title = [`As of ${new Date(r.asOf).toLocaleTimeString()}`, ...detail].join('\n');
+			const gap = !failed ? 'not heard from' : !unheard ? 'not read' : 'not heard from or unreadable';
+			note.replaceChildren(...[missing && `${missing} of ${total} APs ${gap}. `,
+				r.warning, (failed || r.warning) && retry()].filter(Boolean));
+			pager.replaceChildren();
+			pager.className = '';
+			if (!total || !r.counts) {
+				count.textContent = '';
+				box.replaceChildren(h('p', { class: 'sub pad' }, !total ? 'No APs here yet.' : 'Who is on here now is not known.'));
+				return;
+			}
+			const { matching, total: all } = r.counts;
+			if (offset && offset >= matching) return read(0);
+			options(network, 'Every network', Object.keys(r.counts.network).filter(Boolean).sort().map((s) => [s, s]), state.network);
+			options(ap, 'Every AP', sources.map((s) => [s.ap, ctx.name('locations', s.ap)]).sort((a, b) => a[1].localeCompare(b[1])), state.ap);
+			const n = (v) => (missing ? 'at least ' : '') + format(v);
+			const range = matching ? `${format(offset + 1)}–${format(offset + r.rows.length)} of ` : '';
+			count.textContent = missing && !matching ? 'Total unknown'
+				: `${range}${n(matching)} matching` + (matching === all ? '' : ` · ${n(all)} total`);
+			if (offset || r.next) {
+				pager.className = 'segmented';
+				const move = (text, start, disabled) => h('button', { type: 'button', disabled, onclick: () => change(start) }, text);
+				pager.replaceChildren(move('Previous', Math.max(0, offset - limit), !offset), move('Next', r.next, !r.next));
+			}
+			const more = { under, seen: new Map(), asks: new Map() };
+			const rows = r.rows.map((c) => {
+				more.seen.set(c.mac, c);
+				more.asks.set(c.mac, c.asks);
+				const elapsed = Math.max(0, (Date.parse(r.asOf) - Date.parse(c.at)) / 1000);
+				return { ...c, ap: { id: c.ap, name: ctx.name('locations', c.ap) },
+					connected: c.arrived ? null : c.connected + elapsed,
+					...(c.arrived ? { tx_bytes: null, rx_bytes: null, inactive_ms: null } : { arrived: null }) };
+			});
+			box.replaceChildren(rows.length ? clientTable(ctx, rows, true, () => change(0), out, more, state)
+				: h('p', { class: 'sub pad' }, missing ? 'No matches on reporting APs. Other APs may have clients.'
+					: all ? 'No client matches.' : 'No Wi-Fi client is on here now.'));
+			box.scrollTop = 0;
+		} catch (e) {
+			if (!valid()) return;
+			note.replaceChildren();
+			count.textContent = 'Client count unknown';
+			pager.replaceChildren();
+			pager.className = '';
+			box.replaceChildren(h('div', { class: 'banner problems' }, e.message, ' ', retry()));
+		} finally {
+			if (valid()) box.removeAttribute('aria-busy');
+		}
+	};
+	return read(position.key === key() ? position.offset : 0);
+}
+
 // everyone draws every client ever seen below a node (0118), the latest
 // first, a hundred at a time: when and where each was last seen, what it
 // says of itself, and how its attempts to come online went. Those on now
 // (on, by MAC) are marked, and the rest in grey (0392).
-async function everyone(ctx, under, folder, bar, box, on) {
+async function everyone(ctx, under, folder, bar, box, on, current) {
+	const presence = on === null;
+	let unknown = 0, serial = 0;
 	let rows = [], total = 0;
 	const count = h('span', { class: 'note' });
 	const q = h('input', { type: 'search', placeholder: 'Name, user, MAC or address', value: view.find, 'data-kept': true });
 	bar.replaceChildren(h('div', { class: 'filters' }, q, count));
 	const paint = (err) => {
-		count.textContent = err || `${total} client${total === 1 ? '' : 's'}`;
+		count.textContent = err || `${total} client${total === 1 ? '' : 's'}${unknown ? ' · presence unknown on ' + unknown + ' APs' : ''}`;
 		// What is false is left out: the page writes it as a word otherwise.
 		box.replaceChildren(...[h('table', { class: 'list clients' },
 			h('tr', null, ['Client', 'Last seen', folder && 'Last on', 'Network', 'Address', 'Came online', 'Last time'].filter(Boolean).map((t) => h('th', null, t))),
@@ -152,17 +277,22 @@ async function everyone(ctx, under, folder, bar, box, on) {
 		rows.length < total && h('div', { class: 'below' }, h('button', { type: 'button', class: 'button', onclick: () => load(true) }, `More (${total - rows.length} left)`))].filter(Boolean));
 	};
 	const load = async (more) => {
+		const mine = ++serial;
 		try {
-			const r = await get(`/v1/clients?under=${encodeURIComponent(under || '')}&q=${encodeURIComponent(view.find)}&limit=100&offset=${more ? rows.length : 0}`);
+			const r = await get(`/v1/clients?under=${encodeURIComponent(under || '')}&q=${encodeURIComponent(view.find)}&limit=100&offset=${more ? rows.length : 0}${presence ? '&presence=1' : ''}`);
+			if (!current() || mine !== serial) return;
 			rows = more ? rows.concat(r.clients) : r.clients;
+			if (presence) on = new Set(rows.filter((c) => c.on_now).map((c) => c.mac));
+			unknown = r.unknown || 0;
 			total = r.total;
 			paint();
 		} catch (e) {
-			paint(e.message);
+			if (current() && mine === serial) paint(e.message);
 		}
 	};
 	let timer;
 	q.addEventListener('input', () => {
+		serial++;
 		view.find = q.value.trim();
 		clearTimeout(timer);
 		timer = setTimeout(() => load(false), 250);
@@ -174,7 +304,8 @@ async function everyone(ctx, under, folder, bar, box, on) {
 // those there now first and then the latest heard, a hundred at a time:
 // who each is, as far as its MAC says, the port and VLAN it is on, and
 // when it was heard.
-async function wiredHosts(ctx, under, folder, bar, box, out) {
+async function wiredHosts(ctx, under, folder, bar, box, out, current) {
+	let serial = 0;
 	let rows = [], total = 0, here = 0;
 	const count = h('span', { class: 'note' });
 	const q = h('input', { type: 'search', placeholder: 'Name, MAC, address or port', value: view.wired, 'data-kept': true });
@@ -206,18 +337,21 @@ async function wiredHosts(ctx, under, folder, bar, box, out) {
 		rows.length < total && h('div', { class: 'below' }, h('button', { type: 'button', class: 'button', onclick: () => load(true) }, `More (${total - rows.length} left)`))].filter(Boolean));
 	};
 	const load = async (more) => {
+		const mine = ++serial;
 		try {
 			const r = await get(`/v1/wired?under=${encodeURIComponent(under || '')}&q=${encodeURIComponent(view.wired)}&limit=100&offset=${more ? rows.length : 0}`);
+			if (!current() || mine !== serial) return;
 			rows = more ? rows.concat(r.hosts) : r.hosts;
 			total = r.total;
 			here = r.here;
 			paint();
 		} catch (e) {
-			paint(e.message);
+			if (current() && mine === serial) paint(e.message);
 		}
 	};
 	let timer;
 	q.addEventListener('input', () => {
+		serial++;
 		view.wired = q.value.trim();
 		clearTimeout(timer);
 		timer = setTimeout(() => load(false), 250);
@@ -301,9 +435,16 @@ function table(ctx, all, folder, draw, out, more) {
 		const x = col[2](a, more), y = col[2](b, more);
 		return (x < y ? -1 : x > y ? 1 : 0) * (view.up ? 1 : -1);
 	});
-	const head = COLUMNS.filter(([k]) => folder || k !== 'ap').map(([k, name]) => h('th', {
-		class: 'sortable', onclick: () => { view.up = view.sort === k ? !view.up : true; view.sort = k; draw(); },
-	}, name, view.sort === k ? (view.up ? ' ▴' : ' ▾') : ''));
+	return clientTable(ctx, shown, folder, draw, out, more, view);
+}
+
+function clientTable(ctx, shown, folder, draw, out, more, state) {
+	const head = COLUMNS.filter(([k]) => folder || k !== 'ap').map(([k, name]) => {
+		const sort = () => { state.up = state.sort === k ? !state.up : true; state.sort = k; draw(); };
+		return h('th', { class: 'sortable', tabindex: 0, 'aria-sort': state.sort === k ? (state.up ? 'ascending' : 'descending') : null, onclick: sort,
+			onkeydown: (e) => { if (e.target === e.currentTarget && ['Enter', ' '].includes(e.key)) { e.preventDefault(); sort(); } },
+		}, name, state.sort === k ? (state.up ? ' ▴' : ' ▾') : '');
+	});
 	return h('table', { class: 'list clients', 'data-hide': JSON.stringify(HIDDEN) },
 		h('tr', null, head),
 		shown.map((c) => h('tr', null,
@@ -328,7 +469,7 @@ function table(ctx, all, folder, draw, out, more) {
 			c.arrived != null ? h('td', { class: 'nowrap', title: "On this AP since its last report, by its minutes (0251) or as it joined (0252): how long, its data, MCS and streams at its next report" }, 'new here')
 				: h('td', { title: `reported ${ago(c.at)}` }, duration(c.connected)),
 			c.tx_bytes == null ? h('td', null, '—') : h('td', null, `↓ ${size(c.tx_bytes)}`, h('div', { class: 'sub' }, `↑ ${size(c.rx_bytes)}`)),
-			h('td', null, c.dhcp ? h('span', { class: 'chip ' + DHCP[c.dhcp][0] }, DHCP[c.dhcp][1]) : '—'),
+			h('td', null, c.dhcp ? dhcpChip(c.dhcp) : '—'),
 			joinsCell(ctx, more.seen.get(c.mac), more.under),
 			h('td', { class: 'nowrap' }, more.seen.get(c.mac)?.first_seen ? ago(more.seen.get(c.mac).first_seen) : '—'),
 			h('td', { class: 'nowrap', title: 'How long since the AP last heard anything from it, at its report' }, c.inactive_ms != null ? idle(c.inactive_ms) : '—'),
@@ -346,6 +487,7 @@ function ownName(c) {
 // radioOf is the radio a client is on, as its AP's report has that band's
 // radio, with its channel and width: where the AP has one radio on the band.
 function radioOf(c) {
+	if (!c.cfg) return c;
 	const radios = (c.cfg?.condition?.state?.report?.radios || []).filter((r) => r.band === c.band && r.up !== false && r.channel);
 	return radios.length === 1 ? radios[0] : null;
 }
@@ -357,7 +499,8 @@ function radioOf(c) {
 function joinsCell(ctx, s, under) {
 	if (!s) return h('td', null, '—');
 	const r = s.recent || { attempts: 0, failed: 0 };
-	const title = [`${s.attempts} since it was first seen, ${s.failed} failed`, s.last_outcome && `the last: ${s.last_outcome}`].filter(Boolean).join(' · ');
+	const title = s.attempts == null ? `${r.attempts} attempts here in the last day, ${r.failed} failed`
+		: [`${s.attempts} since it was first seen, ${s.failed} failed`, s.last_outcome && `the last: ${s.last_outcome}`].filter(Boolean).join(' · ');
 	return h('td', { class: 'nowrap', title }, String(r.attempts),
 		r.failed > 0 && h('div', { class: 'sub' }, failedChip(ctx, s, r.failed, { under, hours: 24 })));
 }
@@ -400,7 +543,7 @@ function renameButton(ctx, c, out) {
 // server (0111); otherwise its per-user key (0070).
 function vlanBy(c) {
 	const security = c.network && c.cfg?.networks?.[c.network]?.fields?.security?.value;
-	return String(security || '').endsWith('-enterprise') ? 'the RADIUS server put it in this VLAN' : 'a per-user key put it in this VLAN';
+	return c.enterprise || String(security || '').endsWith('-enterprise') ? 'the RADIUS server put it in this VLAN' : 'a per-user key put it in this VLAN';
 }
 
 // blockButton blocks a client from its network, by MAC (0100), where Aeolus
@@ -408,15 +551,38 @@ function vlanBy(c) {
 // else where the network is, in one change previewed first.
 function blockButton(ctx, c, out) {
 	const net = c.network && c.cfg?.networks?.[c.network];
-	if (!net || !c.mac) return null;
-	const f = net.fields?.blocked;
-	const node = f?.from ?? net.from;
+	if ((!net && !c.block_at) || !c.mac) return null;
+	const f = net?.fields?.blocked;
+	const node = c.block_at ?? f?.from ?? net.from;
 	// Only for someone with the clients right on the network there (0177).
 	if (!mayAt('services', node, 'clients')) return null;
 	const now = f?.value ?? [];
-	if (now.map((m) => m.toLowerCase()).includes(c.mac.toLowerCase())) return h('span', { class: 'chip bad' }, 'blocked');
-	const block = async () => {
-		const op = { kind: 'set', tree: 'services', node, path: `network.${c.network}.blocked`, value: [...now, c.mac.toLowerCase()] };
+	if (c.blocked || now.map((m) => m.toLowerCase()).includes(c.mac.toLowerCase())) return h('span', { class: 'chip bad' }, 'blocked');
+	const block = async (event) => {
+		let list = now;
+		// The summary only says where the list is set. Read it fresh when
+		// opened, before proposing an edit to the complete blocked list.
+		if (!net) {
+			const trigger = event.currentTarget;
+			trigger.disabled = true;
+			try {
+				const cfg = await get(`/v1/aps/${encodeURIComponent(c.ap.id)}/config`);
+				if (!trigger.isConnected) return;
+				const fresh = cfg.networks?.[c.network];
+				const field = fresh?.fields?.blocked;
+				list = field?.value ?? [];
+				if ((field?.from ?? fresh?.from) !== node || list.some((m) => m.toLowerCase() === c.mac.toLowerCase())) {
+					out.replaceChildren(h('p', { class: 'sub' }, 'The network or blocked list has changed. Refresh to check it.'));
+					return;
+				}
+			} catch (e) {
+				out.replaceChildren(h('p', { class: 'error' }, e.message));
+				return;
+			} finally {
+				trigger.disabled = false;
+			}
+		}
+		const op = { kind: 'set', tree: 'services', node, path: `network.${c.network}.blocked`, value: [...list, c.mac.toLowerCase()] };
 		out.scrollIntoView({ block: 'nearest' });
 		const p = await ask(out, op);
 		if (!p) return;
@@ -445,11 +611,15 @@ function reconnectButton(ctx, c, out) {
 	if (!c.mac || !mayAt('locations', c.ap.id, 'clients')) return null;
 	const who = called(c.mac, c.host) || c.mac;
 	const go = async (e) => {
-		e.currentTarget.disabled = true;
+		// The button, kept: after the await the event has none; it is
+		// usable again where the asking failed (0443).
+		const trigger = e.currentTarget;
+		trigger.disabled = true;
 		try {
 			await post(`/v1/aps/${encodeURIComponent(c.ap.id)}/actions`, { kind: 'disconnect', target: c.mac });
 			flash(`Reconnect: asked of ${c.ap.name}. ${who} drops as the AP hears, at once where it holds its line to the manager, and joins again.`);
 		} catch (err) {
+			trigger.disabled = false;
 			out.replaceChildren(h('div', { class: 'error' }, err.message));
 		}
 	};
@@ -494,6 +664,7 @@ function generation(c) {
 // nearest stopped here, an asking under way); last, its latest asking
 // there in the last half hour; and net, its network's ways on that AP.
 function steerOf(c) {
+	if (!c.cfg) return c.steering || {};
 	const steer = c.cfg?.condition?.state?.report?.steer;
 	const since = Date.now() / 1000 - 1800;
 	return {
@@ -506,7 +677,7 @@ function steerOf(c) {
 
 // The ways a network may be steered, as said on hover (0355).
 const STEER_WAYS = [['suggest', 'band steering'], ['hold', '2.4 GHz hold'], ['keep', 'keep on 6 GHz'], ['sticky', 'sticky'], ['scan', 'sticky on the scan radios'], ['community', 'community sharing'], ['balance', 'balance between APs']];
-const STEER_ASKED = { suggest: 'asked up', hold: 'held off 2.4 GHz', sticky: 'asked to move', keep: 'kept on 6 GHz', balance: 'asked to a less full AP' };
+const STEER_ASKED = { suggest: 'asked up', hold: 'held off 2.4 GHz', sticky: 'asked to move', keep: 'steered to 6 GHz', balance: 'asked to a less full AP' };
 const mins = (s) => (s >= 5400 ? `${Math.round(s / 3600)} h` : s >= 90 ? `${Math.round(s / 60)} min` : `${s} s`);
 
 // steerCell is the Steering column (0355): chips for what a person set for
@@ -527,9 +698,12 @@ function steerCell(ctx, c) {
 	else if (rule?.aps?.length) chip('ok', rule.aps.length === 1 ? `pinned${rule.here ? '' : ` to ${ctx.name('locations', rule.aps[0])}`}` : `steered to ${rule.aps.length} APs`,
 		`A person set where it belongs (0319): ${rule.aps.map((a) => ctx.name('locations', a)).join(', ')}`);
 	if (!rule?.alone && rule?.bands?.length) chip('ok', rule.bands.map((b) => bandName(b)).join(', '), 'The bands a person set it on');
-	if (now?.kept != null) chip('from', 'kept on 6 GHz', `Keep on 6 GHz (0300): this AP's lower bands are barred to it while it is heard well on its 6 GHz, for ${mins(now.kept)} so far`);
+	if (now?.kept != null) chip('from', 'steered to 6 GHz', `Keep on 6 GHz (0300): this AP's lower bands are barred to it while it is heard well on its 6 GHz, for ${mins(now.kept)} so far`);
 	if (now?.rest != null) chip('idle', 'resting', `It came back after steering moved it: steering asks nothing of it here for ${mins(now.rest)} more`);
-	if (now?.down != null) chip('idle', 'kept down', `It fell back to a lower band after it was asked up: not asked up again for ${mins(now.down)} more`);
+	// Kept down only where something here would ask it up: its network
+	// asks or holds clients up a band (an agent from 0355's fix also says
+	// it only of a client seen on a higher band).
+	if (now?.down != null && (net?.suggest || net?.hold)) chip('idle', 'kept down', `Steering moved it off lately: it is not asked up a band here for ${mins(now.down)} more, so it does not go up and down`);
 	if (now?.stopped != null) chip('idle', 'nearest paused', `Its rule of the nearest AP put it off here and it came back twice, ${mins(now.stopped)} ago: the rule stops here until it changes, or for a week`);
 	if (now?.asking) chip('warn', 'being asked', `${STEER_ASKED[now.asking.method] || now.asking.method}${now.asking.to?.length ? ` to ${now.asking.to.map((b) => bandName(b)).join(' or ')}` : ''}${now.asking.why ? ` (${now.asking.why})` : ''}, ${mins(now.asking.ago)} before the report`);
 	const lastLine = last && h('div', { class: 'sub' }, `${STEER_ASKED[last.method] || last.method}${last.method === 'suggest' && last.to?.length ? ` to ${last.to.map((b) => bandName(b)).join('/')}` : ''} ${ago(last.at * 1000)}: ${last.outcome}`);

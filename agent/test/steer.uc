@@ -1544,6 +1544,14 @@ printf('  clients: %.J\n', sum.clients);
 printf('  the network: %.J\n', map(sum.networks, n => [n.network, n.suggest, n.hold, n.sticky, n.keep, n.community, n.scan]));
 printf('  without a clock, none said: %J\n', steer.summary(st, cfg, view, WALL + t, WALL).clients);
 
+begin('Kept down is said only where it bears (0355): on a network that asks clients up, of one seen on a higher band; not of one only ever on 2.4 GHz, nor on a network that steers no one up');
+put(B, 'phy1-ap2', -60, { bands: ['2g', '5g'] });
+put(C, 'phy1-ap2', -60, { bands: ['2g'] });
+put(D, 'phy1-ap1', -60, { bands: ['2g', '5g'] });
+look();
+st.down[B] = st.down[C] = st.down[D] = t + 600;
+printf('  kept down: %J\n', map(steer.summary(st, cfg, view, WALL + t, WALL, t).clients, c => [c.mac, c.down]));
+
 // Balance (0381): a radio with many more clients than another AP's radio of
 // its band asks some of its own to go there. This AP's lab is on 5 GHz
 // (phy0-ap1) and 2.4 GHz (phy1-ap1); the other AP's lab, which NR.far
@@ -1652,3 +1660,28 @@ off(A);
 pass(60);
 printf('  32 and 20, and only the client of the network without it: asked %d\n', asked_so());
 printf('  what the AP says of the network: %J\n', filter(steer.summary(st, cfg, view, WALL + t, WALL).networks, n => n.network == 'lab')[0]);
+
+begin('The map of clients (0436): of a client here, the bands it said and what it said it hears, for 900 s; of those heard and not served here, by probe, for 300 s, the strongest first; and none of a client gone');
+reports();
+view.bss['phy1-ap1'].bssid = '36:86:2d:ef:2f:d0';
+put(A, 'phy0-ap1', -60, { bands: ['5g', '2g', 'xx'] });
+look();
+said('phy0-ap1', A, OWN, -62);
+said('phy0-ap1', A, FAR_BSSID, -75);
+hear('phy1-ap1', 'probe', { address: B, signal: -81 });
+hear('phy0-ap1', 'probe', { address: C, signal: -70 });
+hear('phy0-ap1', 'probe', { address: A, signal: -55 });
+function mapped(what) {
+	let m = steer.summary(st, cfg, view, WALL + t, WALL, t);
+	printf('  %s: radios %J; heard %J\n', what, m.radios, m.heard);
+}
+mapped('at first');
+pass(60);
+mapped('a minute on');
+pass(300);
+mapped('six minutes on, the probes let go');
+pass(600);
+mapped('sixteen minutes on, what it said it hears let go');
+off(A);
+look();
+mapped('gone');

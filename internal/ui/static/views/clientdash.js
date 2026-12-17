@@ -37,8 +37,10 @@ export async function minutesOf(mac, hours) {
 
 // clientStrip is the strip over its Overview: where it is now, its signal,
 // rate and traffic over the day, its attempts to come online and its roams.
-// now is its session now, where it has one; latest its last; base its page.
-export function clientStrip(ctx, j, res, mins, now, latest, base) {
+// now is where an AP's latest report or minutes have it on now (0443), as a
+// site's client list has it; latest its last session; base its page;
+// unknown, why whether it is on now is not known, where it is not (0444).
+export function clientStrip(ctx, j, res, mins, now, latest, base, unknown) {
 	const since = Date.now() - DAY;
 	const day = mins.filter((m) => new Date(m.at).getTime() >= since);
 	const tries = (res.connections || []).filter((c) => new Date(c.started).getTime() >= since);
@@ -59,7 +61,9 @@ export function clientStrip(ctx, j, res, mins, now, latest, base) {
 	return h('section', { class: 'nowstrip', 'aria-label': 'This client now' },
 		now ? cell('Now on', now.name || ctx.name('locations', now.ap), [now.ssid || now.network, bandName(now.band), now.signal_avg != null && `${now.signal_avg} dBm`, now.address].filter(Boolean).join(' · '),
 			'', `#/aps/${encodeURIComponent(now.ap)}/clients`)
-			: cell('Now', 'Not on', latest ? `last seen ${ago(latest.to)} on ${latest.name}` : 'not seen in this time', 'warn'),
+			: latest ? cell('Last seen on', latest.name || ctx.name('locations', latest.ap), `${ago(latest.to)} · ${unknown ? `on now not known: ${unknown}` : 'no AP has it on now'}`, 'warn', `#/aps/${encodeURIComponent(latest.ap)}/clients`)
+				: res.client?.last_seen ? cell('Last seen', ago(res.client.last_seen), unknown ? `on now not known: ${unknown}` : 'no AP has it on now', 'warn')
+					: cell('Now', 'Not seen', 'in this time', 'warn'),
 		cell('Signal, 24 h', signal != null ? `${signal} dBm` : '—', weakest != null && Number.isFinite(weakest) ? `typical · weakest ${weakest} dBm` : 'typical',
 			signal != null && signal <= WEAK ? 'warn' : '', `${base}/stays`),
 		cell('Rate, 24 h', toRate != null ? mbit(toRate) : '—', fromRate != null ? `to it, typically · from it ${mbit(fromRate)}` : 'to it, typically'),

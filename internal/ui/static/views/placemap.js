@@ -291,7 +291,7 @@ export function placeMap(ctx, here, page, edit, save) {
 		const p = places.find((x) => x.node === view.picked);
 		const st = p && status.get(p.node);
 		info.replaceChildren(...(p && p.latitude != null ? [
-			h('a', { href: p.kind === 'ap' ? `#/aps/${encodeURIComponent(p.node)}/overview` : `#/locations/${encodeURIComponent(p.node)}/settings` }, p.name),
+			h('a', { href: p.kind === 'ap' ? `#/aps/${encodeURIComponent(p.node)}/overview` : `#/sites/${encodeURIComponent(p.node)}/settings` }, p.name),
 			st && h('span', { class: `chip ${st.chip}`, title: st.detail }, st.label),
 			p.address && h('span', null, p.address),
 			h('span', { class: 'mono sub' }, at(p.latitude, p.longitude)),
@@ -502,7 +502,7 @@ export function placeMap(ctx, here, page, edit, save) {
 	};
 
 	panel.replaceChildren(
-		h('h2', null, 'Map', h('span', { class: 'note' }, isAP ? 'its folder, and where it is' : 'this folder, and all below it')),
+		h('h2', null, 'Map', h('span', { class: 'note' }, isAP ? 'its site, and where it is' : 'this site, and all below it')),
 		map.el, info, editor || null);
 	load();
 	return panel;

@@ -536,7 +536,7 @@ export async function assuranceTab(ctx, here, page, edit) {
 	const set = asSet(page.fields || {});
 	const every = set['assurance.tests.every']?.value;
 	const which = OVER.find(([k]) => k === (set['assurance.tests.over']?.value || 'air'))?.[1] ?? 'Wireless';
-	out.push(fold(`schedule/${here}`, 'How often the APs here are asked for a test, and which tests; where each setting comes from; and, for one set here, the way back to the folder above',
+	out.push(fold(`schedule/${here}`, 'How often the APs here are asked for a test, and which tests; where each setting comes from; and, for one set here, the way back to the site above',
 		'Schedule', every ? `${set['assurance.tests.paused']?.value === true ? 'paused · ' : ''}${value('assurance.tests.every', every)} · ${which.toLowerCase()}` : 'none',
 		fieldPanels(ctx, 'locations', here, only(page.fields, (p) => FIELDS.includes(p)), edit && { ...edit, schema: d }, save)));
 	if (save) out.push(save.bar);

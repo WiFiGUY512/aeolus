@@ -54,6 +54,7 @@ import { connect } from 'ubus';
 import { openlog, LOG_PID, LOG_DAEMON } from 'log';
 import { log, note, store, now, test_window } from 'aeolus.base';   // what every daemon needs, written once
 import * as steer from 'aeolus.steer';
+import * as measure from 'aeolus.measure';   // how a client is asked what it hears (0447)
 import * as sentoff from 'aeolus.sentoff';   // what Aeolus sent a client off for (0255)
 import * as wifinames from 'aeolus.wifinames';   // netifd's Wi-Fi status through a radio being set up again (0301)
 
@@ -408,7 +409,7 @@ function act(a) {
 		if (dry)
 			return;
 		for (let c in a.channels)
-			ask(object, 'rrm_beacon_req', { addr: a.mac, mode: a.mode, op_class: c.op_class, channel: c.channel, duration: a.duration, ssid: a.ssid },
+			ask(object, 'rrm_beacon_req', measure.request(a.mac, a.mode, c.op_class, c.channel, a.duration, null, a.ssid),
 				failed('ask what it hears'));
 		break;
 	}

@@ -1,6 +1,7 @@
 package feeds
 
 import (
+	"context"
 	"io"
 	"net"
 	"net/http"
@@ -110,6 +111,63 @@ func TestManyAskAtOnce(t *testing.T) {
 	wg.Wait()
 	if n := u.count(pkg); n != 1 {
 		t.Fatalf("upstream asked %d times", n)
+	}
+}
+
+// A request that found a file wanting, but reaches the fetch only after
+// another request's fetch of it has ended, takes what that fetch brought
+// rather than asking the upstream again: TestManyAskAtOnce's "once" held
+// only while the first fetch was still going. The late request is held
+// between its look at the file and its fetch by the clock it reads there,
+// so the order is the test's, not the scheduler's.
+func TestALateAskerTakesTheFetchJustEnded(t *testing.T) {
+	u := newUpstream(t, map[string]string{idx: "index v1", pkg: "usteer"})
+	c, clock := open(t, u, 1<<20)
+	get(t, c, "GET", "/feeds/"+idx)
+	*clock = clock.Add(IndexAge) // the index kept is stale now
+
+	now := c.now
+	var hold atomic.Bool
+	held, release := make(chan struct{}), make(chan struct{})
+	c.now = func() time.Time {
+		if hold.CompareAndSwap(true, false) {
+			close(held)
+			<-release
+		}
+		return now()
+	}
+	hold.Store(true)
+	late := make(chan struct{})
+	go func() {
+		defer close(late)
+		if code, body := get(t, c, "GET", "/feeds/"+idx); code != 200 || body != "index v1" {
+			t.Errorf("the late asker: %d %q", code, body)
+		}
+	}()
+	select {
+	case <-held:
+	case <-time.After(10 * time.Second):
+		close(release)
+		t.Fatal("the late asker never looked at the index's age")
+	}
+	// It has found the index stale; meanwhile another asks, and fetches it.
+	if code, body := get(t, c, "GET", "/feeds/"+idx); code != 200 || body != "index v1" {
+		t.Fatalf("the first asker: %d %q", code, body)
+	}
+	close(release)
+	<-late
+	if n := u.count(idx); n != 2 {
+		t.Errorf("index: upstream asked %d times, want 2", n)
+	}
+
+	// A package not kept yet: the asker that found it missing comes to the
+	// fetch after the one that brought it.
+	get(t, c, "GET", "/feeds/"+pkg)
+	if err := c.fetch(context.Background(), pkg); err != nil {
+		t.Fatal(err)
+	}
+	if n := u.count(pkg); n != 1 {
+		t.Fatalf("package: upstream asked %d times, want 1", n)
 	}
 }
 

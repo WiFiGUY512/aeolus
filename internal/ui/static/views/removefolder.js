@@ -4,6 +4,7 @@
 // first. Previewed and logged as any change is.
 
 import { h } from '../dom.js';
+import { treeHref, oneOf } from '../words.js';
 import { group, value } from '../format.js';
 import { ask, confirm } from './confirm.js';
 
@@ -21,7 +22,7 @@ export function removable(ctx, tree, node) {
 // preview opening in box. Once removed, the page is its parent's.
 export function removeFolderButton(ctx, tree, node, box, cls = 'rename') {
 	return h('button', {
-		type: 'button', class: `button small ${cls}`, title: 'Remove this folder: it holds nothing',
+		type: 'button', class: `button small ${cls}`, title: `Remove this ${oneOf(tree)}: it holds nothing`,
 		onclick: async () => {
 			const out = h('div');
 			box.replaceChildren(out);
@@ -31,12 +32,12 @@ export function removeFolderButton(ctx, tree, node, box, cls = 'rename') {
 			const parent = ctx.trees[tree].nodes.get(node.id)?.parent;
 			const set = p.effect?.removed || [];
 			confirm(ctx, out, op, p, [
-				h('div', null, h('strong', null, 'Remove the folder: '), node.name),
+				h('div', null, h('strong', null, `Remove the ${oneOf(tree)}: `), node.name),
 				set.length > 0
 					? h('div', null, h('strong', null, 'What is set at it goes with it: '), set.map((o) => `${group(o.path).title} · ${group(o.path).label} (${value(o.path, o.value, (id) => ctx.name('services', id))})`).join(', '))
 					: h('div', { class: 'sub' }, 'Nothing is set at it.'),
 				h('div', { class: 'sub' }, 'Roles granted on it go with it too. It cannot be brought back, only made again.'),
-			], [], () => { location.hash = `#/${tree}${parent ? `/${encodeURIComponent(parent)}` : ''}`; });
+			], [], () => { location.hash = '#' + treeHref(tree, parent); });
 		},
 	}, 'Remove…');
 }

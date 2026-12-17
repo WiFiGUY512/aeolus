@@ -20,23 +20,35 @@ The manager stays out of the data path. If it is down, the APs keep serving Wi-F
 
 ## Getting started
 
-[Getting started](docs/getting-started.md) goes from a release file to Wi-Fi on your own APs. In short:
+You need:
 
-1. **Put up the manager.** Take the release file for your host, `aeolus-<tag>-linux-amd64.tar.gz` or `-arm64`, and the `SHA256SUMS` beside it, from the [latest release](https://github.com/WiFiGUY512/aeolus/releases/latest). Then, as root:
+- **A host for the manager:** Debian 13 or Ubuntu with systemd, amd64 or arm64, such as a small PC, a virtual machine or a Raspberry Pi 4 or 5. Or a **Proxmox VE** host, which makes a container for it.
+- **APs on OpenWrt 24.10 or later,** each set up as a plain access point on your network ([OpenWrt's "dumb AP" guide](https://openwrt.org/docs/guide-user/network/wifi/dumbap)).
 
-   - **On a Proxmox VE host,** which makes a Debian 13 container for the manager and installs it there:
+**1. Put up the manager.** As root on the host, paste this. It fetches the newest release for the host's architecture, checks it against its `SHA256SUMS` and unpacks it. A fresh Debian may need `apt install -y curl` first.
 
-     ```sh
-     sha256sum -c --ignore-missing SHA256SUMS
-     tar -xzf aeolus-<tag>-linux-amd64.tar.gz
-     sh aeolus-<tag>-linux-amd64/deploy/proxmox.sh
-     ```
+```sh
+TAG=$(curl -fsSL https://api.github.com/repos/WiFiGUY512/aeolus/releases/latest | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p')
+F=aeolus-$TAG-linux-$(dpkg --print-architecture); echo "$F"
+curl -fLO https://github.com/WiFiGUY512/aeolus/releases/download/$TAG/$F.tar.gz
+curl -fLO https://github.com/WiFiGUY512/aeolus/releases/download/$TAG/SHA256SUMS
+sha256sum -c --ignore-missing SHA256SUMS && tar -xzf $F.tar.gz
+```
 
-   - **On Debian or Ubuntu with systemd,** amd64 or arm64: the same, with `deploy/install.sh` in place of `deploy/proxmox.sh`.
+Then install it, with whichever line fits the host:
 
-   From a checkout of this repository, `sh deploy/install.sh` builds the manager first.
-2. **Join each AP** (OpenWrt 24.10 or later) with the one line the installer prints.
-3. **Adopt the APs** into a folder, then **add a network**.
+```sh
+sh $F/deploy/install.sh                  # Debian or Ubuntu: on this host
+sh $F/deploy/proxmox.sh --bridge vmbr0   # Proxmox VE: in a new Debian 13 container
+```
+
+It asks for a name for your setup (the Org), your account and a password. At the end it prints the manager's address and the line that joins an AP to it.
+
+**2. Join each AP.** As root on the AP (`ssh root@<the AP's address>`), paste the line the installer printed. The AP waits in **New APs**.
+
+**3. Adopt the APs and add a network.** Open the manager's address, sign in, and make a site. **Move…** each AP from New APs into it, then click **Add a network** on the site's **Networks** tab.
+
+[Getting started](docs/getting-started.md) walks through each step, and what to do when something is wrong. From a checkout of this repository, `sh deploy/install.sh` builds the manager first.
 
 More:
 

@@ -15,7 +15,7 @@ const view = { hours: 2, cause: '' };
 const HOURS = [[2, '2 hours'], [6, '6 hours'], [24, 'A day']];
 
 // Each cause: what it is called, the chip it wears, and what it means.
-const CAUSES = {
+export const CAUSES = {
 	'no-join': ['Not getting on', 'bad', 'Its latest attempt to get on a network failed.'],
 	rejoins: ['Back again and again', 'warn', 'It came online at one AP more times in the last hour than the line set.'],
 	weak: ['Weak signal', 'warn', 'The AP it is on hears it at or under the line set, over five minutes or more.'],
@@ -56,8 +56,8 @@ export async function healthPanel(id) {
 		}));
 	const by = (list, said) => (list || []).filter((t) => t.affected).slice(0, 6).map((t) => `${said(t)} ${t.affected} of ${t.clients}`).join(' · ');
 	const where = [by(r.by?.band, (t) => bandName(t.key)), by(r.by?.ssid, (t) => t.key), by(r.by?.ap, (t) => t.name || t.key)].filter(Boolean);
-	const about = h('p', { class: 'sub pad' }, 'Each client is judged where it was heard last, over the time shown, by the lines its AP’s folders set: ',
-		link(`/locations/${encodeURIComponent(id)}/settings`, 'Settings, Client health'), '. A client with a name a person gave it that struggles is an alert too.',
+	const about = h('p', { class: 'sub pad' }, 'Each client is judged where it was heard last, over the time shown, by the lines its AP’s sites set: ',
+		link(`/sites/${encodeURIComponent(id)}/settings`, 'Settings, Client health'), '. A client with a name a person gave it that struggles is an alert too.',
 		where.length > 0 && h('span', null, ' With a fault: ', where.join('; '), '.'));
 	const rows = r.list.filter((c) => !view.cause || c.causes.includes(view.cause));
 	if (!rows.length) return h('section', { class: 'panel' }, head, counts, about, h('p', { class: 'sub pad' }, 'No client here has a fault by these lines.'));

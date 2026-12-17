@@ -325,9 +325,10 @@ func printableText(s string, n int) string {
 }
 
 // importOp is the change that makes a network of values: one set, on the
-// Services folder, of every field.
+// Services folder, of every field, that says it makes the network, so no
+// site's network of that ID becomes its (0443).
 func importOp(ask importAsk, values map[string]any) (change.Op, error) {
-	op := change.Op{Kind: change.Set, Tree: change.Services, Node: hierarchy.NodeID(ask.Folder), Values: map[hierarchy.Path]json.RawMessage{}}
+	op := change.Op{Kind: change.Set, Tree: change.Services, Node: hierarchy.NodeID(ask.Folder), Network: ask.Network, Values: map[hierarchy.Path]json.RawMessage{}}
 	for k, v := range values {
 		raw, err := json.Marshal(v)
 		if err != nil {
@@ -349,7 +350,7 @@ func (s *Server) importReady(actor string, state *change.State, ask importAsk, v
 	t := state.Org.Services
 	folder := hierarchy.NodeID(ask.Folder)
 	if n, ok := t.Node(folder); !ok || n.Kind == hierarchy.KindAP {
-		return change.Op{}, badRequest("import-network: folder, the Services folder the network goes in")
+		return change.Op{}, badRequest("import-network: folder, the profile the network goes in")
 	}
 	mark := hierarchy.Path("network." + ask.Network + ".ssid")
 	_, has := t.Resolve(folder, mark)
@@ -359,7 +360,7 @@ func (s *Server) importReady(actor string, state *change.State, ask importAsk, v
 		}
 	}
 	if has {
-		return change.Op{}, &apiError{http.StatusConflict, fmt.Sprintf("there is a network %s there already, or in a folder below: give this one another ID", ask.Network)}
+		return change.Op{}, &apiError{http.StatusConflict, fmt.Sprintf("there is a network %s there already, or in a profile below: give this one another ID", ask.Network)}
 	}
 	op, err := importOp(ask, values)
 	if err != nil {

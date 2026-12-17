@@ -200,8 +200,11 @@ func (e *FieldError) Unwrap() error { return e.Err }
 
 // Field is one settable field of the schema.
 type Field struct {
-	Path    hierarchy.Path
-	Tree    change.TreeName
+	Path hierarchy.Path
+	Tree change.TreeName
+	// Also is the other tree that may set it, where one may: a network's
+	// fields, made in a profile, are set at a site too (0442).
+	Also    change.TreeName
 	Secret  bool
 	pointer string
 	list    []string // the values it takes, where the schema marks x-aeolus-enum
@@ -282,7 +285,8 @@ func (s *Schema) Field(p hierarchy.Path) (Field, error) {
 				return Field{}, &FieldError{Path: p, Err: ErrReadOnly}
 			}
 			tree, _ := node["x-aeolus-tree"].(string)
-			f.Tree = change.TreeName(tree)
+			also, _ := node["x-aeolus-also"].(string)
+			f.Tree, f.Also = change.TreeName(tree), change.TreeName(also)
 		}
 		node, ptr = s.deref(node, ptr)
 	}
@@ -415,7 +419,7 @@ func (s *Schema) checkField(tree change.TreeName, p hierarchy.Path, raw json.Raw
 	if err != nil {
 		return err
 	}
-	if f.Tree != tree {
+	if f.Tree != tree && f.Also != tree {
 		return &FieldError{Path: p, Err: fmt.Errorf("%w: it is set in %s", ErrWrongTree, f.Tree)}
 	}
 	if !set {

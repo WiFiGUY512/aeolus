@@ -18,6 +18,7 @@ import { firmwarePanel, soakPanel, rolloutChip, kindsPanel, kindFirmware } from 
 import { backupsPanel } from './backups.js';
 import { certificatePanel } from './certificate.js';
 import { gone } from './onnow.js';
+import { noteRead } from '../coverage.js';
 import { pageSave } from './pagesave.js';
 import { POWER } from './neighbours.js';
 
@@ -26,10 +27,18 @@ export function only(fields, keep) {
 	return Object.fromEntries(Object.entries(fields || {}).filter(([p]) => keep(p)));
 }
 
-// configs reads each AP's config and condition, for the live views.
+// configs reads each AP's config and condition, for the live views:
+// [{ ap, cfg, err }], err why an AP's could not be read, where it could not
+// (cfg is null then). What could not be read is noted for the page
+// (coverage.js, 0444), so that it is not taken for nothing.
 export async function configs(aps) {
 	const all = await Promise.allSettled(aps.map((a) => get(`/v1/aps/${encodeURIComponent(a.id)}/config`)));
-	return aps.map((a, i) => ({ ap: a, cfg: all[i].status === 'fulfilled' ? all[i].value : null }));
+	return aps.map((a, i) => {
+		const ok = all[i].status === 'fulfilled';
+		const err = ok ? null : all[i].reason?.message || String(all[i].reason);
+		noteRead(a.id, err);
+		return { ap: a, cfg: ok ? all[i].value : null, err };
+	});
 }
 
 // channelsSection lists each AP below a folder on its APs tab (0075), a
@@ -52,7 +61,7 @@ function agentChip(a) {
 	const short = (v) => (v || '').replace(/-[0-9a-f]{7,}$/, '') || 'unknown';
 	const u = runs?.update;
 	const chip = (label, why) => h('span', { class: 'chip warn', title: [`It runs agent ${short(runs?.version)}.`, why].filter(Boolean).join(' ') }, `agent ${label}`);
-	if (a.missing_pin) return chip('pin missing', `Its folder pins ${a.missing_pin}, which the manager no longer keeps, so it stays as it is.`);
+	if (a.missing_pin) return chip('pin missing', `Its site pins ${a.missing_pin}, which the manager no longer keeps, so it stays as it is.`);
 	if (u?.state === 'updating') return chip('updating', `Trying ${short(u.version)}.`);
 	if (runs?.hash && runs.hash === wants?.hash) return null;
 	if (u && u.hash === wants?.hash && u.state === 'rolled-back') return chip('rolled back', u.why);
@@ -111,8 +120,8 @@ export function upFor(s) {
 
 // channelsSection is a folder's APs, a line each: its radio on the page's
 // band, its clients, and Rename and Move where the caller may.
-export function channelsSection(ctx, rows, status, canEdit, noise, fleet, here) {
-	if (!rows.length) return h('div', { class: 'banner info' }, 'No APs here yet.');
+export function channelsSection(ctx, rows, status, canEdit, noise, fleet, here, list) {
+	if (!rows.length && !list) return h('div', { class: 'banner info' }, 'No APs here yet.');
 	// One band's radios, the page's (0284); the clients of all, a total.
 	const shown = pageBand() || '5g';
 	const known = new Map((fleet?.aps || []).map((a) => [a.id, a]));
@@ -128,16 +137,18 @@ export function channelsSection(ctx, rows, status, canEdit, noise, fleet, here) 
 		move.setAttribute('aria-label', `Move ${ap.name}`);
 		return [rename, move];
 	};
-	const lines = rows.map(({ ap, cfg }) => {
-		const rep = cfg?.condition?.state;
+	const lines = rows.map(({ ap, cfg, summary }) => {
+		const a = known.get(ap.id);
+		const rep = summary ? { at: summary.at, report: summary.detail } : cfg?.condition?.state;
 		const radios = rep?.report?.radios || [];
-		const st = status?.get(ap.id);
+		const live = status?.get(ap.id);
+		const st = summary ? { label: summary.status, chip: summary.tone, detail: live?.label === summary.status ? live.detail : summary.status } : live;
 		const state = st && h('span', { class: 'chip ' + st.chip, title: st.detail }, st.label);
 		// Not where its state already speaks of its agent: said once.
-		const agent = cfg && !/^Agent /.test(st?.label || '') && agentChip(cfg.agent);
+		const agent = !/^Agent /.test(st?.label || '') && agentChip((summary ? a : cfg)?.agent);
 		// How it stands in its folders' firmware rollout (0367), where that
 		// is not simply that it runs the release.
-		const fw = cfg && rolloutChip(cfg.firmware);
+		const fw = rolloutChip((summary ? a : cfg)?.firmware);
 		// How it is doing, by its latest report (0119); its Health tab has the rest.
 		const brief = healthBrief(rep?.report?.health);
 		const health = brief && h('a', { class: 'chip ' + brief.grade, href: `#/aps/${encodeURIComponent(ap.id)}/health`, title: 'By its latest report. Open its health and history' }, brief.text);
@@ -152,27 +163,31 @@ export function channelsSection(ctx, rows, status, canEdit, noise, fleet, here) 
 		];
 		// Its scan radio said in a column of its own (Griff, 2026-10-15:
 		// "broken up into 2.4 5 6 and scanning radio columns").
-		const { scanning, serving, clientsOf, stale } = radiosOf(cfg);
+		const { scanning, serving, clientsOf, stale } = summary ? {
+			serving: (summary.radios || []).map((r) => ({ ...r, band: shown })),
+			clientsOf: (r) => summary.detail?.radioClients?.[r.radio],
+			stale: !summary.detail,
+		} : radiosOf(cfg);
 		// A radio: the channel it is on and its width, under its band's
 		// column.
 		const radio = (r) => {
 			const path = `radio.${r.band}.channel`;
-			const set = cfg.location?.[path];
+			const set = summary ? summary.detail?.configured : cfg.location?.[path]?.value;
 			const n = clientsOf(r);
 			// It leads to the AP's radios, where what the chip says on
 			// hover is said in full, for whoever has no pointer.
-			const says = `${bandName(r.band)}: ${r.channel ? `channel ${r.channel}` : 'starting'}${r.width ? `, ${r.width} MHz` : ''}${stale ? ', as it last said' : `, ${n} client${n === 1 ? '' : 's'}`}. Aeolus sets its channel: ${set ? value(path, set.value) : 'not set'}.`;
+			const says = `${bandName(r.band)}: ${r.channel ? `channel ${r.channel}` : 'starting'}${r.width ? `, ${r.width} MHz` : ''}${stale || n == null ? ', as it last said' : `, ${n} client${n === 1 ? '' : 's'}${summary ? ' at report time' : ''}`}. Aeolus sets its channel: ${set != null ? value(path, set) : 'not set'}.`;
 			return h('a', { class: 'chip idle radio', href: `#/aps/${encodeURIComponent(ap.id)}/radios`, title: says, 'aria-label': says },
 				h('span', { class: 'mono' }, r.channel ? `ch${r.channel}${r.width ? `/${r.width}MHz` : ''}` : 'starting'));
 		};
-		const none = () => h('span', { class: 'sub' }, !cfg ? 'You cannot see this AP' : rep?.at ? '—' : 'No report yet');
+		const none = () => h('span', { class: 'sub' }, !summary && !cfg ? 'You cannot see this AP' : rep?.at ? '—' : 'No report yet');
 		// Under a band's channels, each radio's noise floor (Griff,
 		// 2026-10-25).
 		const floors = noise?.aps?.[ap.id] || {};
 		const apcs = rep?.report?.rrm?.apc || [];
 		const band = (b) => {
 			const rs = serving.filter((r) => r.band === b);
-			return h('td', { class: 'nowrap' }, rs.length ? [h('span', { class: 'radiochips' }, rs.map(radio)), rs.map((r) => radioLine(r, floors[r.radio], apcs.find((p) => p.radio === r.radio), noise))]
+			return h('td', { class: 'nowrap' }, rs.length ? [h('span', { class: 'radiochips' }, rs.map(radio)), rs.map((r) => radioLine(r, r.floor || floors[r.radio], apcs.find((p) => p.radio === r.radio), noise))]
 				: radios.length ? h('span', { class: 'sub' }, '—') : none());
 		};
 		// What the scan radio is doing, and how many networks it heard.
@@ -180,7 +195,6 @@ export function channelsSection(ctx, rows, status, canEdit, noise, fleet, here) 
 		const scan = sr && h('a', { class: `chip radio ${sr.networks ? 'idle' : 'warn'}`, href: `#/aps/${encodeURIComponent(ap.id)}/radios`,
 			title: `Its scan radio${scanning ? ` (${scanning.radio}, ${bandName(scanning.band)})` : ''}: ${sr.state || 'unknown'}; it heard ${sr.networks ?? 0} networks in its last look${sr.heals ? `; its driver bound again ${sr.heals} time${sr.heals === 1 ? '' : 's'}` : ''}` },
 			scanWord(sr.state), h('span', { class: 'mono' }, ` ${sr.networks ?? 0}`));
-		const a = known.get(ap.id);
 		const sub = where(a);
 		// The version it runs and the one it was given (0042), and the
 		// template it follows, as the APs page had them.
@@ -193,15 +207,17 @@ export function channelsSection(ctx, rows, status, canEdit, noise, fleet, here) 
 			h('td', { class: 'nowrap' }, uplink || h('span', { class: 'sub' }, '—')),
 			band(shown),
 			h('td', { class: 'nowrap' }, scan || h('span', { class: 'sub' }, '—')),
-			h('td', stale ? { title: 'It is not heard from now: who is on it is not known.' } : null, radios.length && !stale ? String(serving.reduce((n, r) => n + clientsOf(r), 0) + (scanning?.clients || 0)) : '—'),
+			h('td', stale ? { title: 'There is no current report for this AP.' } : null, summary ? summary.clients ?? '—' : radios.length && !stale ? String(serving.reduce((n, r) => n + clientsOf(r), 0) + (scanning?.clients || 0)) : '—'),
 			version || h('td', null, '—'),
 			h('td', { class: 'sub nowrap' }, rep?.at ? ago(rep.at) : '—'),
 			canEdit && h('td', { class: 'rowacts' }, acts(ap)));
 	});
-	return h('section', { class: 'panel' },
+	const columns = ['name', 'status', null, null, 'channel', null, 'clients', null, 'reported'];
+	return h('section', { class: list ? 'panel orgaps' : 'panel' },
 		h('h2', null, 'APs'),
+		list?.coverageLine, list?.filters,
 		h('div', { class: 'widetable' }, h('table', { class: 'list' },
-			h('tr', null, ['AP', 'State', 'Health', 'Uplink', bandName(shown), 'Scan radio', 'Clients', 'Running / its version', 'Reported'].map((c) => h('th', null, c)),
+			h('tr', null, ['AP', 'State', 'Health', 'Uplink', bandName(shown), 'Scan radio', 'Clients', 'Running / its version', 'Reported'].map((c, i) => list ? list.header(c, columns[i]) : h('th', null, c)),
 				canEdit && h('th', null, h('span', { class: 'sr' }, 'Rename or move'))),
 			lines)),
 		box);
@@ -243,7 +259,7 @@ export async function systemSection(ctx, here, page, edit, live, shared) {
 		summary: (values, seen) => [
 			systemLines(d, page.node.name, page.fields || {}, values, 'System settings', !isAP, seen, ctx),
 			!isAP && Object.keys(values).some((p) => p.startsWith('system.place.')) &&
-				h('div', { class: 'sub' }, 'Its APs, and the folders below it, are drawn on the map where it is, unless one is put somewhere of its own.'),
+				h('div', { class: 'sub' }, 'Its APs, and the sites below it, are drawn on the map where it is, unless one is put somewhere of its own.'),
 		],
 		notes: (values) => [systemNote(Object.keys(values))],
 	};

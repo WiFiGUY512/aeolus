@@ -191,6 +191,54 @@ func TestTreeShowsOnlyWhatTheCallerCanView(t *testing.T) {
 	}
 }
 
+func TestNetworkOverrideComparison(t *testing.T) {
+	f := newFixture(t)
+	set := func(tree change.TreeName, node hierarchy.NodeID, path hierarchy.Path, v any) {
+		t.Helper()
+		raw, err := json.Marshal(v)
+		must(t, err)
+		prepared, err := f.api.schema.Prepare(path, raw, f.api.box)
+		must(t, err)
+		_, err = f.log.Commit("griff", "comparison", change.Op{Kind: change.Set, Tree: tree, Node: node, Path: path, Value: prepared})
+		must(t, err)
+	}
+	field := func(actor, node, path string) map[string]any {
+		t.Helper()
+		code, page := f.do("GET", "/v1/trees/"+node, actor, nil)
+		if code != 200 {
+			t.Fatalf("node returned %d", code)
+		}
+		return page["fields"].(map[string]any)[path].(map[string]any)
+	}
+	const enabled = "network.sweet.enabled"
+	const key = "network.sweet.passphrase"
+	const profile = "services/nodes/household"
+	set(change.Services, "example", enabled, false)
+	set(change.Services, "household", enabled, true)
+	set(change.Services, "example", key, "inherited-secret-42")
+	if r := field("griff", profile, enabled); r["inherited"] != false || r["value"] != true {
+		t.Fatalf("boolean comparison = %v", r)
+	}
+	for _, side := range []string{"inherited", "value"} {
+		v, ok := field("griff", profile, key)[side].(map[string]any)
+		if !ok || len(v) != 1 || v["sealed"] != true {
+			t.Fatalf("%s secret must be masked", side)
+		}
+	}
+	if r := field("tenant", profile, enabled); r["inherited"] != nil || r["inherited_hidden"] != true {
+		t.Fatal("tenant must not see the value from outside its grant")
+	}
+	set(change.Locations, "house", enabled, true)
+	set(change.Locations, "office", enabled, false)
+	const ap = "locations/nodes/office-ap"
+	if r := field("griff", ap, enabled); r["from"] != "office" || r["inherited"] != true || r["value"] != false {
+		t.Fatalf("site setting on AP = %v", r)
+	}
+	if r := field("griff", ap, "radio.5g.width"); r["inherited"] != nil {
+		t.Fatal("unrelated settings must not include comparisons")
+	}
+}
+
 func TestNodePage(t *testing.T) {
 	f := newFixture(t)
 	code, body := f.do("GET", "/v1/trees/locations/nodes/office-ap", "claude", nil)

@@ -38,7 +38,9 @@ func (s *Server) whoami(w http.ResponseWriter, _ *http.Request, c call) error {
 	writeJSON(w, http.StatusOK, map[string]any{"account": acc.ID, "name": acc.Name, "grants": grants, "owner": acc.Owner, "must_change": acc.MustChange, "has_password": acc.Password != "",
 		"rights": access.Rights(), "gives": access.Gives(), "anywhere": c.state.Access.RightsAnywhere(c.actor), "version": s.version,
 		// Where a suggestion goes on to, for the form to say before it is sent (0323).
-		"suggest_to": s.suggestHost()})
+		"suggest_to": s.suggestHost(),
+		// Where the manager's code is kept, for the About box (0441).
+		"source": Source})
 	return nil
 }
 
@@ -83,6 +85,9 @@ type resolvedView struct {
 	Value  any              `json:"value"`
 	From   hierarchy.NodeID `json:"from"`
 	Origin string           `json:"origin"`
+	// Network cards compare a setting with what it replaces at From (0453).
+	Inherited       any  `json:"inherited,omitempty"`
+	InheritedHidden bool `json:"inherited_hidden,omitempty"`
 }
 
 var originNames = map[hierarchy.Origin]string{
@@ -151,7 +156,19 @@ func (s *Server) node(w http.ResponseWriter, r *http.Request, c call) error {
 	resolved := t.ResolveAll(id)
 	fields := make(map[hierarchy.Path]resolvedView, len(resolved))
 	for p, res := range resolved {
-		fields[p] = viewResolved(res)
+		field := viewResolved(res)
+		// A profile and a location each inherit within their own tree. The
+		// card also knows the selected profile when a site has no value above.
+		if strings.HasPrefix(string(p), "network.") && res.Origin != hierarchy.OriginBaseline {
+			if prior, ok := t.Inherited(res.From, p); ok {
+				if may(c, name, t, prior.From, access.View) {
+					field.Inherited = mask(prior.Value)
+				} else {
+					field.InheritedHidden = true
+				}
+			}
+		}
+		fields[p] = field
 	}
 	// An AP's page shows what its template gives it, where the template
 	// wins (0085).
@@ -228,6 +245,11 @@ func (s *Server) compose(state *change.State, ap hierarchy.NodeID, reveal compos
 	if err != nil || st == nil {
 		return res, err
 	}
+	return withReported(res, st.Report), nil
+}
+
+// withReported also checks an already-read report in a fleet snapshot.
+func withReported(res compose.Result, raw json.RawMessage) compose.Result {
 	var report struct {
 		VXLAN *struct {
 			UplinkMTU int   `json:"uplink_mtu"`
@@ -238,8 +260,8 @@ func (s *Server) compose(state *change.State, ap hierarchy.NodeID, reveal compos
 		} `json:"steering"`
 		PortAuth *bool `json:"port_auth"`
 	}
-	if json.Unmarshal(st.Report, &report) != nil {
-		return res, nil
+	if json.Unmarshal(raw, &report) != nil {
+		return res
 	}
 	var r compose.Reported
 	if v := report.VXLAN; v != nil {
@@ -250,7 +272,7 @@ func (s *Server) compose(state *change.State, ap hierarchy.NodeID, reveal compos
 	}
 	r.PortAuth = report.PortAuth
 	res.Problems = append(res.Problems, compose.ReportedProblems(res.Doc, r)...)
-	return res, nil
+	return res
 }
 
 // apConfig is what an AP is set to run, and where each value comes from:
@@ -277,7 +299,11 @@ func (s *Server) apConfig(w http.ResponseWriter, r *http.Request, c call) error 
 		for f, res := range net.Fields {
 			fields[f] = viewResolved(res)
 		}
-		networks[nid] = map[string]any{"from": net.From, "fields": fields}
+		n := map[string]any{"from": net.From, "fields": fields}
+		if net.Site {
+			n["site"] = true
+		}
+		networks[nid] = n
 	}
 	version, _ := s.log.Version(id)
 	checked, err := s.compose(c.state, id, s.reveal)
@@ -438,7 +464,9 @@ func (s *Server) changes(w http.ResponseWriter, r *http.Request, c call) error {
 // Locations node, made there or above it, nearest first; without, those made
 // where the caller may view. Each has the APs the caller may view that take
 // it, and whether each follows it, or has fields of it replaced; and
-// whether the caller may change it.
+// whether the caller may change it. switch_logins are the Library's switch
+// logins (0440), to whoever may view the Org, each with its secrets said to
+// be set and never what they are, and the switches read with it, by site.
 func (s *Server) library(w http.ResponseWriter, r *http.Request, c call) error {
 	st, t := c.state, c.state.Org.Locations
 	var list []library.Template
@@ -488,8 +516,41 @@ func (s *Server) library(w http.ResponseWriter, r *http.Request, c call) error {
 		out = append(out, map[string]any{"id": tm.ID, "name": tm.Name, "at": tm.At, "boards": tm.Boards, "values": values, "aps": aps,
 			"can_edit": may(c, change.Locations, t, tm.At, access.Configure)})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"templates": out})
+	t0 := st.Org.Locations
+	writeJSON(w, http.StatusOK, map[string]any{"templates": out, "switch_logins": switchLoginsOf(c, st),
+		"switch_logins_edit": may(c, change.Locations, t0, t0.Root(), access.Administer)})
 	return nil
+}
+
+// switchLoginsOf are the Library's switch logins as the caller may see
+// them (0440): none to one who may not view the Org. Each is used by the
+// sites it is the login of, {node, site: true}, and by those that pick it
+// for switches of their own, {node, switches}.
+func switchLoginsOf(c call, st *change.State) []map[string]any {
+	t := st.Org.Locations
+	out := []map[string]any{}
+	if !may(c, change.Locations, t, t.Root(), access.View) {
+		return out
+	}
+	used := map[string][]map[string]any{}
+	t.EachSet(func(n hierarchy.NodeID, p hierarchy.Path, v hierarchy.Value) {
+		if id, ok := change.SwitchLoginOf(p); ok {
+			used[id] = append(used[id], map[string]any{"node": n, "switches": stringsOf(v)})
+		} else if id, ok := v.(string); ok && p == change.SwitchesLogin {
+			used[id] = append(used[id], map[string]any{"node": n, "site": true})
+		}
+	})
+	edit := may(c, change.Locations, t, t.Root(), access.Administer)
+	for _, k := range st.Library.Logins() {
+		one := change.LoginView(k)
+		u := used[k.ID]
+		if u == nil {
+			u = []map[string]any{}
+		}
+		one["id"], one["can_edit"], one["used"] = k.ID, edit, u
+		out = append(out, one)
+	}
+	return out
 }
 
 // anyMap turns a nil document into an empty one for display.

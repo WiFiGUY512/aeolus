@@ -5,25 +5,18 @@
 // reaches the APs in seconds and drops no one; passphrases are sealed, and
 // never shown again once set, so new ones are shown once, to hand out.
 
-import { h, link } from '../dom.js';
+import { h } from '../dom.js';
 import { get, post } from '../api.js';
 import { when } from '../format.js';
 
-// keysSection is a Services folder's per-user keys: a panel for each WPA2-PSK
-// network the folder offers.
-export async function keysSection(ctx, folder, page) {
-	const nets = Object.keys(page.fields || {})
-		.map((p) => p.match(/^network\.([^.]+)\.security$/))
-		.filter((m) => m && page.fields[m[0]].value === 'wpa2-psk')
-		.map((m) => m[1]).sort();
-	if (!nets.length) return null;
-	return nets.map((id) => keysPanel(folder, id, page.fields[`network.${id}.ssid`]?.value || id, page.fields[`network.${id}.keys.vlans`]?.value || []));
-}
-
-// keysBlock is a network card's line for its keys, which opens to the list;
-// they are managed on the network's Services folder.
-export function keysBlock(ctx, n) {
+// keysBlock is a network card's line for its keys, under its Access (0434),
+// which opens to the list, to add, rotate and revoke them, and add many at
+// once.
+export function keysBlock(n) {
 	const box = h('div', null);
+	// What a paste of many keys made, and the lines it could not add: kept
+	// here, outside the list, which is drawn again after each change.
+	const bulk = { notice: h('div', null), draft: '' };
 	const vlans = n.fields?.['keys.vlans']?.value || [];
 	const count = h('span', { class: 'sub' }, '…');
 	let open = false;
@@ -31,42 +24,28 @@ export function keysBlock(ctx, n) {
 	const load = async () => {
 		const r = await fetchKeys(n.from, n.id);
 		count.textContent = r ? `${r.keys.length} ${r.keys.length === 1 ? 'key' : 'keys'}${vlans.length ? ` · VLANs ${vlans.join(', ')}` : ''}` : '';
-		if (open) box.replaceChildren(r ? list(n.from, n.id, r, vlans, load) : h('div', { class: 'sub' }, 'Cannot read the keys.'));
+		if (open) box.replaceChildren(r ? list(n.from, n.id, r, vlans, load, bulk) : h('div', { class: 'sub' }, 'Cannot read the keys.'));
 	};
 	toggle.onclick = () => {
 		open = !open;
 		toggle.textContent = open ? 'Hide keys' : 'Keys';
-		if (open) load(); else box.replaceChildren();
+		if (open) load();
+		else {
+			box.replaceChildren();
+			bulk.notice.replaceChildren();
+		}
 	};
 	load();
 	return h('div', { class: 'keys' },
 		h('div', { class: 'row' }, h('div', { class: 'label' }, 'Per-user keys'),
-			h('div', { class: 'value' }, count, ' ', toggle, ' ', link(`/services/${encodeURIComponent(n.from)}`, 'manage'))),
-		box);
+			h('div', { class: 'value' }, count, ' ', toggle)),
+		box,
+		bulk.notice);
 }
 
 // fetchKeys reads a network's per-user keys in a folder: null where it cannot.
 function fetchKeys(folder, network) {
 	return get(`/v1/keys?folder=${encodeURIComponent(folder)}&network=${encodeURIComponent(network)}`).catch(() => null);
-}
-
-// keysPanel is a network's per-user keys (0070): the list, read and drawn
-// again after each change.
-function keysPanel(folder, network, ssid, vlans) {
-	const body = h('div', null, h('div', { class: 'sub' }, '…'));
-	// What a paste of many keys made, and the lines it could not add: kept
-	// here, outside the list, which is drawn again after each change.
-	const bulk = { notice: h('div', null), draft: '' };
-	const load = async () => {
-		const r = await fetchKeys(folder, network);
-		body.replaceChildren(r ? list(folder, network, r, vlans, load, bulk) : h('div', { class: 'sub' }, 'Cannot read the keys.'));
-	};
-	load();
-	return h('section', { class: 'panel keys' },
-		h('h2', null, `Per-user keys · ${ssid}`, h('span', { class: 'note' },
-			vlans.length ? `a key may put its client in VLAN ${vlans.join(', ')}, or on the network's own segment` : 'every key puts its client on the network\'s own segment; VLANs for keys are set on the network')),
-		body,
-		bulk.notice);
 }
 
 // generate makes a passphrase that is easy to read out: four groups of four

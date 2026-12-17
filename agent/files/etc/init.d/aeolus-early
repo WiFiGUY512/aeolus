@@ -2,7 +2,9 @@
 # After a sysupgrade, the packages Aeolus put in beyond the image go back
 # from the copies it kept, at the start of boot, before the network and the
 # Wi-Fi start: put back once they are up, the full wpad and vxlan restart
-# every radio (0248). On any other boot it does nothing.
+# every radio (0248). ustpd, put back with them, is given the spanning tree
+# settings of the bridges netifd will create, so that their spanning tree runs
+# in ustpd from the start (0433). On any other boot it does nothing.
 
 START=11
 

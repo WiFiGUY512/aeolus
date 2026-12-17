@@ -279,7 +279,7 @@ func TestRolloutStanding(t *testing.T) {
 		{"another flash under way", func(a *rolloutAP) {
 			p, _ := json.Marshal(firmwareAsk{SHA256: "cc", Release: "25.12.5-r0"})
 			a.Last = &conditions.Action{State: "running", At: now.Add(-time.Minute), Params: p}
-		}, fwAsked, "a flash with 25.12.5-r0, asked of it apart from its folders, is under way", false},
+		}, fwAsked, "a flash with 25.12.5-r0, asked of it apart from its sites, is under way", false},
 		{"its last flash was of another", func(a *rolloutAP) {
 			p, _ := json.Marshal(firmwareAsk{SHA256: "cc", Release: "25.12.5-r0"})
 			a.Last = &conditions.Action{State: "failed", At: now.Add(-time.Hour), Params: p}

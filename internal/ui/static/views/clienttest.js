@@ -295,7 +295,7 @@ export async function clientTestPanel(ctx, id, page, cfg, canAct) {
 		farRow.hidden = wired || !remote;
 		how.textContent = wired ? 'From its uplink, on the network’s VLAN or into its tunnel, it asks for an address, its gateway and a name, as a client would. No radio is used, nothing is joined, and it takes a few seconds.'
 			: speed || remote ? `Its speed is measured against ${[speed && `${String(speed).replace(/^[a-z]+:\/\//, '')}, the local speed server`, remote && chosen.remote && `${String(remote).replace(/^[a-z]+:\/\//, '')}, the remote one`].filter(Boolean).join(', and ') || 'no server'}, as set for this AP.`
-				: 'No speed server is set here (System › Client tests, or its folder’s Assurance tab), so it measures no speed: it joins, takes an address, and tries its gateway and DNS.';
+				: 'No speed server is set here (System › Client tests, or its site’s Health › Tests), so it measures no speed: it joins, takes an address, and tries its gateway and DNS.';
 		run.disabled = busy || !net.value;
 		run.textContent = busy ? 'A test is under way' : 'Run the test';
 	};

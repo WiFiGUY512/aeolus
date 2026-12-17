@@ -72,6 +72,8 @@ var Coverage = map[string]string{
 	"system.switches.addresses":      "not in UCI, and not sent to an AP: the manager reads the switches itself (0168)",
 	"system.switches.user":           "not in UCI, and not sent to an AP: the manager reads the switches itself (0168)",
 	"system.switches.password":       "not in UCI, and not sent to an AP: the manager reads the switches itself (0168)",
+	"system.switches.login":          "not in UCI, and not sent to an AP: the manager reads the switches itself, with the Library's logins (0440)",
+	"system.switches.by.*":           "not in UCI, and not sent to an AP: the manager reads the switches itself, with the Library's logins (0440)",
 	"system.place.address":           "not in UCI, and not sent to an AP: only the manager's map draws it (0169)",
 	"system.place.latitude":          "not in UCI, and not sent to an AP: only the manager's map draws it (0169)",
 	"system.place.longitude":         "not in UCI, and not sent to an AP: only the manager's map draws it (0169)",

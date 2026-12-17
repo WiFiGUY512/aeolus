@@ -30,7 +30,7 @@ func TestSwitchesListedAndAlerted(t *testing.T) {
 	up := func(name string, speed int, desc string) eapi.Port {
 		return eapi.Port{Name: name, Description: desc, Up: true, Speed: speed, Full: true}
 	}
-	f.api.switches.read = func(_ context.Context, host, _, _ string) (*eapi.Switch, error) {
+	f.api.switches.read = func(_ context.Context, host string, _ switchHow) (*eapi.Switch, error) {
 		if host == "sw2.example.com" {
 			return &eapi.Switch{Address: host, Hostname: "sw2", FQDN: host, At: time.Now(), Ports: []eapi.Port{up("Ethernet5", 10000, "")}}, nil
 		}

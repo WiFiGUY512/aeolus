@@ -226,7 +226,7 @@ func (a *rolloutAP) stand(now time.Time) {
 		if !mine {
 			switch flashState(*l, ask.Release, runs, a.Reported, a.Up, now) {
 			case "asked", "flashing":
-				a.State, a.Why = fwAsked, "a flash with "+ask.Release+", asked of it apart from its folders, is under way"
+				a.State, a.Why = fwAsked, "a flash with "+ask.Release+", asked of it apart from its sites, is under way"
 				return
 			}
 		}

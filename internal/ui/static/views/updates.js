@@ -58,7 +58,7 @@ export function updateBanner(ctx, u) {
 			whatsNew(u)),
 		h('span', { class: 'controls' },
 			h('button', { type: 'button', class: 'button small primary', onclick: () => updateNow(u) }, 'Update now'),
-			link(`/locations/${encodeURIComponent(root)}/settings`, 'Details'),
+			link(`/sites/${encodeURIComponent(root)}/settings`, 'Details'),
 			h('button', { type: 'button', class: 'button small', title: 'Not now: shown again for the next release', onclick: () => {
 				try { localStorage.setItem(DISMISSED, u.target); } catch { /* storage blocked */ }
 				box.remove();

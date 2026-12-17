@@ -9,7 +9,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/WiFiGUY512/aeolus/internal/access"
@@ -213,7 +212,7 @@ func (s *Server) clientLookups(w http.ResponseWriter, r *http.Request, c call) e
 	// Both set on one node, so that no one below where the token is set can
 	// send it elsewhere (0168).
 	if !together(base, sealed) {
-		server["error"] = "the DNS server's address and token are set in different places: set both on one folder (System, What clients look up)"
+		server["error"] = "the DNS server's address and token are set in different places: set both on one site (System, What clients look up)"
 		writeJSON(w, http.StatusOK, out)
 		return nil
 	}
@@ -273,17 +272,21 @@ type topKept struct {
 // The logs read, by server and time asked about. One is read at a time: a
 // page that asks again while one is read waits for it.
 var topLogs = struct {
-	sync.Mutex
+	busy chan struct{}
 	kept map[string]*topKept
-}{kept: map[string]*topKept{}}
+}{busy: make(chan struct{}, 1), kept: map[string]*topKept{}}
 
 // topOf is what a server's log says every address asked for over the last
 // hours: read anew where what is kept is old.
 func topOf(ctx context.Context, base, token string, hours int) *topKept {
 	sum := sha256.Sum256([]byte(token))
 	key := base + "|" + strconv.Itoa(hours) + "|" + hex.EncodeToString(sum[:6])
-	topLogs.Lock()
-	defer topLogs.Unlock()
+	select {
+	case topLogs.busy <- struct{}{}:
+		defer func() { <-topLogs.busy }()
+	case <-ctx.Done():
+		return &topKept{err: ctx.Err().Error()}
+	}
 	now := time.Now()
 	if k := topLogs.kept[key]; k != nil && (now.Sub(k.at) < topRetry || (k.err == "" && now.Sub(k.at) < topEvery)) {
 		return k
@@ -295,7 +298,10 @@ func topOf(ctx context.Context, base, token string, hours int) *topKept {
 	} else {
 		k.by, k.total, k.read = dnslog.ByClient(entries, topDomains), total, len(entries)
 	}
-	topLogs.kept[key] = k
+	// A short summary deadline must not cache a failure for other readers.
+	if ctx.Err() == nil {
+		topLogs.kept[key] = k
+	}
 	return k
 }
 

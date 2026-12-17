@@ -78,8 +78,8 @@ func TemplateFieldOK(p hierarchy.Path) bool {
 
 var (
 	ErrNoTemplateID    = errors.New("change needs a template")
-	ErrTemplateLevel   = errors.New("a template is made at the Org or a Locations folder, outside Landing Zone")
-	ErrTemplateField   = errors.New("a template sets radios, ports, the uplink, system settings, radio resource management and power control, not tunnels, names, service folders, templates or the agent's release")
+	ErrTemplateLevel   = errors.New("a template is made at the Org or a site, outside New APs")
+	ErrTemplateField   = errors.New("a template sets radios, ports, the uplink, system settings, radio resource management and power control, not tunnels, names, profiles, templates or the agent's release")
 	ErrTemplateName    = errors.New("a template's name is 1 to 64 characters, none of them control characters")
 	ErrDefaultTemplate = errors.New("the manager makes a template only for a kind of AP no template is for, at the Org, picked there")
 )

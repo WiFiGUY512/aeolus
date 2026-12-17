@@ -210,6 +210,15 @@ const KNOWN_MOST = 4096;
 const EVENTS_KEPT = 200;
 const EVENTS_SAID = 50;
 const CLIENTS_SAID = 64;           // clients said in the summary with what steering does to them now (0355)
+// The map of clients and the radios that hear them (0436): how long the
+// AP keeps what it heard of a client it does not serve, by probe or scan
+// radio, and what a client it serves said it hears (802.11k); and how many
+// of each the summary says, the latest or strongest first.
+const HEARD_FOR = 300;
+const HEARS_FOR = 900;
+const HEARD_SAID = 128;
+const RADIOS_SAID = 128;
+const OTHERS_SAID = 8;
 
 // fresh is steering's state as it starts, with nothing known of any client.
 function fresh() {
@@ -229,6 +238,7 @@ function fresh() {
 		scans: {},    // and by the scan radio, as the radio it would be on would hear it, by band, for a client with a rule of the nearest (0321)
 		cal: {},      // by band: each client this AP serves, what the radio it is on hears more than the scan radio does, and when (0321)
 		reports: {},  // what each client on this AP said it hears, by BSSID, and of this AP (802.11k, 0289)
+		hears: {},    // the same, kept HEARS_FOR for the map of clients (0436), where reports holds PROBE_FRESH
 		reported: {}, // when each was last asked what it hears
 		ask_gap: {},  // and how long until it is asked again, twice as long each time (0289)
 		ask_bss: {},  // and where it was then
@@ -303,6 +313,16 @@ function siblings(view, ifname) {
 	return out;
 }
 
+// said_bands keeps the bands a client said it can use as it joined, apart
+// from those it was seen on (0436): one that said 2.4 GHz alone is so, where
+// one seen only on 2.4 GHz may use more, and the map says which. A client
+// that said none is left as it was.
+function said_bands(st, mac, bands) {
+	let said = filter(type(bands) == 'array' ? bands : [], b => RANK[b] != null);
+	if (length(said))
+		(st.known[mac] ??= { bands: {} }).said = sort(said, (a, b) => RANK[a] - RANK[b]);
+}
+
 // learn keeps that a client was seen on a band, and when.
 function learn(st, mac, band, now) {
 	let k = st.known[mac] ??= { bands: {} };
@@ -324,6 +344,7 @@ function learned(st, mac, what, now) {
 	for (let band in what?.bands ?? [])
 		if (RANK[band] != null)
 			learn(st, mac, band, now);
+	said_bands(st, mac, what?.bands);
 	if (what?.own) {
 		let k = st.known[mac] ??= { bands: {} };
 		k.at = now;
@@ -952,12 +973,12 @@ function heard(st, cfg, view, now, ifname, type, data) {
 		let r = measure.notified(data), o = st.on[mac];
 		if (!r || o?.bss != ifname)
 			break;
-		let said = st.reports[mac] ??= { bss: {} };
+		let said = st.reports[mac] ??= { bss: {} }, kept = st.hears[mac] ??= { bss: {} };
 		let dbm = r.dbm >= 0 ? int(r.dbm + 0.5) : -int(-r.dbm + 0.5);
 		if (r.bssid == lc(b.bssid ?? ''))
-			said.own = { dbm: dbm, at: now };
+			said.own = kept.own = { dbm: dbm, at: now };
 		else
-			said.bss[r.bssid] = { dbm: dbm, at: now };
+			said.bss[r.bssid] = kept.bss[r.bssid] = { dbm: dbm, at: now };
 		break;
 	}
 	}
@@ -1464,6 +1485,7 @@ function tick(st, cfg, view, now, wall) {
 		for (let band in c.bands ?? [])
 			if (RANK[band] != null)
 				learn(st, mac, band, now);
+		said_bands(st, mac, c.bands);
 		if (c.btm != null)
 			st.known[mac].btm = !!c.btm;
 		if (c.own)
@@ -1510,12 +1532,13 @@ function tick(st, cfg, view, now, wall) {
 			if (r?.kind != 'scan' && type(r?.age) in ['int', 'double'] && r.age >= 0 && r.age <= PROBE_FRESH && now - r.age > (st.elsewhere[mac] ?? -ELSEWHERE_FOR - 1))
 				st.elsewhere[mac] = now - r.age;
 
-	// What is heard of clients by probe, or by the scan radio, and too
-	// old to tell is let go.
+	// What is heard of clients by probe, or by the scan radio, is let go
+	// after HEARD_FOR, for the map of clients (0436); steering takes only
+	// what is PROBE_FRESH of it.
 	for (let heard in [st.probes, st.scans])
 		for (let mac, p in heard) {
 			for (let band, r in p)
-				if (now - r.at > PROBE_FRESH)
+				if (now - r.at > HEARD_FOR)
 					delete p[band];
 			if (!length(p))
 				delete heard[mac];
@@ -1758,6 +1781,17 @@ function tick(st, cfg, view, now, wall) {
 		if (!st.on[mac] || (!said.own && !length(said.bss)))
 			delete st.reports[mac];
 	}
+	// And what a client said it hears, for the map of clients (0436):
+	// HEARS_FOR, while it is on here.
+	for (let mac, said in st.hears) {
+		for (let bssid, x in said.bss)
+			if (now - x.at > HEARS_FOR)
+				delete said.bss[bssid];
+		if (said.own && now - said.own.at > HEARS_FOR)
+			delete said.own;
+		if (!st.on[mac] || (!said.own && !length(said.bss)))
+			delete st.hears[mac];
+	}
 	for (let mac, t in st.rest)
 		if (now >= t)
 			delete st.rest[mac];
@@ -1783,14 +1817,30 @@ function tick(st, cfg, view, now, wall) {
 	return acts;
 }
 
+// down_bears says whether a client's being kept down bears on anything
+// here (0355): its network on this AP asks or holds clients up a band, and
+// it was seen on a band above the one it is on. Nothing asks a client up
+// that has only been on 2.4 GHz, or one on a network that steers no one
+// up, such as an IoT network: its being kept down is not said.
+function down_bears(st, cfg, mac, now) {
+	let o = st.on[mac], net = cfg?.networks?.[o?.network];
+	if (!o || (!net?.suggest && !net?.hold))
+		return false;
+	for (let band, r in RANK)
+		if (r > RANK[o.band] && can(st, mac, band, now))
+			return true;
+	return false;
+}
+
 // holding is what steering does to each client on this AP now (0355), for
 // the client list: of those with something to say, the latest joined first,
 // at most CLIENTS_SAID. Each in seconds: kept on 6 GHz for so long (0300);
 // left alone, having come back after a move, for so long yet; not asked or
-// held up, having fallen back down, for so long yet; its rule of the
-// nearest stopped here so long ago (0321); and an asking under way, its way,
-// the bands it was pointed to and why, so long ago.
-function holding(st, now) {
+// held up, having fallen back down, for so long yet, where that bears
+// (down_bears); its rule of the nearest stopped here so long ago (0321);
+// and an asking under way, its way, the bands it was pointed to and why,
+// so long ago.
+function holding(st, cfg, now) {
 	let out = [];
 	for (let mac in sort(keys(st.on), (a, b) => (st.on[b].since - st.on[a].since) || (a < b ? -1 : 1))) {
 		let e = { mac: mac };
@@ -1798,7 +1848,7 @@ function holding(st, now) {
 			e.kept = int(now - st.kept[mac].since);
 		if ((st.rest[mac] ?? 0) > now)
 			e.rest = int(st.rest[mac] - now + 0.5);
-		if ((st.down[mac] ?? 0) > now)
+		if ((st.down[mac] ?? 0) > now && down_bears(st, cfg, mac, now))
 			e.down = int(st.down[mac] - now + 0.5);
 		if (st.stopped[mac])
 			e.stopped = int(now - st.stopped[mac].at);
@@ -1814,6 +1864,54 @@ function holding(st, now) {
 			break;
 	}
 	return out;
+}
+
+// radios_out is what the map of clients (0436) is told of each client on
+// this AP, the latest come first, at most RADIOS_SAID: the bands it said it
+// can use as it joined, where it said; and what it said it hears (802.11k)
+// of this AP, and of others by BSSID, the strongest first, at most
+// OTHERS_SAID, each with how many seconds ago. One with none of it is left
+// out.
+function radios_out(st, now) {
+	let out = [];
+	for (let mac in sort(keys(st.on), (a, b) => (st.on[b].since - st.on[a].since) || (a < b ? -1 : 1))) {
+		let e = { mac: mac }, k = st.known[mac], h = st.hears[mac];
+		if (length(k?.said))
+			e.said = k.said;
+		if (h?.own) {
+			e.hears = h.own.dbm;
+			e.hears_ago = int(now - h.own.at);
+		}
+		let others = sort(map(keys(h?.bss ?? {}), b => ({ bssid: b, dbm: h.bss[b].dbm, ago: int(now - h.bss[b].at) })),
+			(x, y) => y.dbm - x.dbm || (x.bssid < y.bssid ? -1 : 1));
+		if (length(others))
+			e.others = slice(others, 0, OTHERS_SAID);
+		if (length(keys(e)) > 1)
+			push(out, e);
+		if (length(out) >= RADIOS_SAID)
+			break;
+	}
+	return out;
+}
+
+// heard_out is what the map of clients is told of the clients this AP
+// heard and does not serve, within HEARD_FOR (0436): each by band, how
+// strongly, how many seconds ago, and whether the scan radio heard it
+// rather than its probe; the strongest first, at most HEARD_SAID, as a
+// client of the place is heard better than a passer-by.
+function heard_out(st, now) {
+	let out = [];
+	for (let i, heard in [st.probes, st.scans])
+		for (let mac, p in heard)
+			for (let band, r in p)
+				if (now - r.at <= HEARD_FOR && !st.on[mac]) {
+					let e = { mac: mac, band: band, signal: r.signal, ago: int(now - r.at) };
+					if (i == 1)
+						e.scan = true;
+					push(out, e);
+				}
+	out = sort(out, (x, y) => y.signal - x.signal || x.ago - y.ago || (x.mac < y.mac ? -1 : x.mac > y.mac ? 1 : (x.band < y.band ? -1 : 1)));
+	return slice(out, 0, HEARD_SAID);
 }
 
 // summary is what the agent reports: each steered network, what is on for
@@ -1847,8 +1945,11 @@ function summary(st, cfg, view, wall, since, now) {
 		push(nets, e);
 	}
 	let out = { at: wall, since: since, networks: nets, events: slice(st.events, -EVENTS_SAID), known: length(st.known) };
-	if (now != null)
-		out.clients = holding(st, now);
+	if (now != null) {
+		out.clients = holding(st, cfg, now);
+		out.radios = radios_out(st, now);
+		out.heard = heard_out(st, now);
+	}
 	return out;
 }
 

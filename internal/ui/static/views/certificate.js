@@ -27,13 +27,15 @@ export async function certificatePanel() {
 	const msg = h('div', { class: 'sub' });
 	const act = (action, said, sure, force) => async (e) => {
 		if (sure && !window.confirm(sure)) return;
-		e.currentTarget.disabled = true;
+		// The button, kept: after the await the event has none (0443).
+		const trigger = e.currentTarget;
+		trigger.disabled = true;
 		try {
 			await post('/v1/system/certificate', force ? { action, force: true } : { action });
 			flash(said);
 			redrawNow();
 		} catch (err) {
-			e.currentTarget.disabled = false;
+			trigger.disabled = false;
 			msg.replaceChildren(h('span', { class: 'error' }, err.message));
 		}
 	};

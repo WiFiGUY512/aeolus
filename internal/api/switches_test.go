@@ -29,11 +29,12 @@ func TestSwitchPortsWatched(t *testing.T) {
 	}
 	ports := []eapi.Port{port("Ethernet1", true, 1000, 1000, 2000, 0, 0, 1), port("Ethernet2", false, 0, 0, 0, 0, 0, 0),
 		port("Ethernet3", true, 1000, 900000, 900000, 5, 0, 1), port("Ethernet4", true, 2500, 10, 10, 0, 0, 1), port("Ethernet5", true, 100, 0, 0, 0, 0, 1)}
-	f.api.switches.read = func(_ context.Context, host, user, password string) (*eapi.Switch, error) {
+	sw1Down := false
+	f.api.switches.read = func(_ context.Context, host string, how switchHow) (*eapi.Switch, error) {
 		mu.Lock()
 		defer mu.Unlock()
-		asked = append(asked, host+" "+user+" "+password)
-		if host == "sw2.example.com" {
+		asked = append(asked, host+" "+how.user+" "+how.password)
+		if host == "sw2.example.com" || sw1Down && host == "sw1.example.com" {
 			return nil, errors.New("sw2.example.com refuses the user or password")
 		}
 		return &eapi.Switch{Address: host, Hostname: "sw1", At: at, Ports: append([]eapi.Port{}, ports...)}, nil
@@ -103,6 +104,28 @@ func TestSwitchPortsWatched(t *testing.T) {
 	if ms, _ := f.conds.SwitchMinutes("sw1.example.com", "Ethernet1", t0.Add(-time.Hour), 100); len(ms) != 2 || *ms[1].Rx != 0.1 {
 		t.Errorf("Ethernet1's minutes: %+v", ms)
 	}
+
+	// The manager starts again, and sw1 now refuses it: it failed since it
+	// was last read, as its minutes kept say, not since the manager started;
+	// sw2, never read, has failed since the manager first asked it.
+	f.api.switches.Lock()
+	f.api.switches.seen = nil
+	f.api.switches.Unlock()
+	mu.Lock()
+	sw1Down = true
+	mu.Unlock()
+	before := time.Now()
+	f.api.readSwitchPorts(ctx)
+	f.api.switches.Lock()
+	one, two = f.api.switches.seen["sw1.example.com"], f.api.switches.seen["sw2.example.com"]
+	if !one.read.Equal(t0.Add(32*time.Minute)) || !one.failing.Equal(one.read) || one.err == "" ||
+		!two.read.IsZero() || two.failing.Before(before) {
+		t.Errorf("after a start again: %+v %+v", one, two)
+	}
+	f.api.switches.Unlock()
+	mu.Lock()
+	sw1Down = false
+	mu.Unlock()
 
 	// One no longer set is no longer asked, and is forgotten.
 	if code, b := f.change("griff", map[string]any{"kind": "set", "tree": "locations", "node": "office", "path": "system.switches.addresses", "value": []any{"sw1.example.com"}}); code != 200 {

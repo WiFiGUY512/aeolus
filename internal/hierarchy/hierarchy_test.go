@@ -140,6 +140,25 @@ func TestBreakHierarchyEscapesLocks(t *testing.T) {
 	}
 }
 
+func TestInheritedBeneathSetting(t *testing.T) {
+	tree := example(t).Locations
+	const path = "radio.5g.width"
+	must(t, tree.Set("gate", path, "20"))
+	before, ok := tree.Inherited("gate", path)
+	if !ok || before != (Resolved{"80", "example", OriginInherited}) {
+		t.Fatalf("before break = %+v", before)
+	}
+	must(t, tree.BreakHierarchy("gate"))
+	must(t, tree.Set("example", path, "40"))
+	must(t, tree.Set("example", "new.field", "never copied"))
+	if _, ok := tree.Inherited("gate", "new.field"); ok {
+		t.Fatal("inherited past a break")
+	}
+	if r, ok := tree.Inherited("gate", path); !ok || r != (Resolved{"80", "gate", OriginBaseline}) {
+		t.Fatalf("after break = %+v", r)
+	}
+}
+
 func TestBreakHierarchyStopsInheritance(t *testing.T) {
 	L := example(t).Locations
 	must(t, L.BreakHierarchy("gate"))
@@ -245,6 +264,79 @@ func TestResolveAPNetworks(t *testing.T) {
 	}
 	if got := sweet.Fields["ssid"]; got != (Resolved{"Home Wi-Fi", "household", OriginInherited}) {
 		t.Fatalf("gate sweet ssid = %v", got)
+	}
+}
+
+// TestSiteNetworks: what a site sets of a network lies over its profile's
+// (0442). It reaches the sites and APs below, and one below may set it
+// again; a profile's lock wins; a network a site names the SSID of is its
+// own; what a site sets of a network none of its profiles has reaches no
+// AP; and a site that uses no profile has only its own.
+func TestSiteNetworks(t *testing.T) {
+	o := example(t)
+	L := o.Locations
+	must(t, L.Set("house", "network.sweet.hidden", true))
+	must(t, L.Set("office-ap", "network.sweet.segment", "vlan 30"))
+
+	office, err := o.ResolveAP("office-ap")
+	must(t, err)
+	sweet := office.Networks["sweet"]
+	if sweet.From != "household" || sweet.Site {
+		t.Fatalf("office sweet from %s, site %v", sweet.From, sweet.Site)
+	}
+	if got := sweet.Fields["hidden"]; got != (Resolved{true, "house", OriginInherited}) {
+		t.Fatalf("office sweet hidden = %v", got)
+	}
+	if got := sweet.Fields["segment"]; got != (Resolved{"vlan 30", "office-ap", OriginSelf}) {
+		t.Fatalf("office sweet segment = %v", got)
+	}
+	if got := sweet.Fields["ssid"]; got != (Resolved{"Home Wi-Fi", "household", OriginSelf}) {
+		t.Fatalf("office sweet ssid = %v", got)
+	}
+	for p := range office.Location {
+		if _, _, ok := splitNetworkPath(p); ok {
+			t.Fatalf("a network's field %s stayed among the Location ones", p)
+		}
+	}
+
+	// The profile's household, untouched, is what the pump house has.
+	must(t, o.AssignServices("pump", []NodeID{"household", "guest"}))
+	pump, err := o.ResolveAP("pump-ap")
+	must(t, err)
+	if _, ok := pump.Networks["sweet"].Fields["hidden"]; ok {
+		t.Fatal("a site's setting reached a site beside it")
+	}
+
+	// A profile's lock wins over a site.
+	must(t, L.Set("pump", "network.guest.isolation", false))
+	pump, err = o.ResolveAP("pump-ap")
+	must(t, err)
+	if got := pump.Networks["guest"].Fields["isolation"]; got != (Resolved{true, "guest", OriginLocked}) {
+		t.Fatalf("pump guest isolation = %v, want the profile's lock", got)
+	}
+
+	// A site's own network, and what a site sets of one no profile here has.
+	setAll(t, L, "pump", map[Path]Value{
+		"network.well.ssid":    "Well",
+		"network.well.enabled": true,
+	})
+	must(t, L.Set("pump", "network.lost.hidden", true))
+	pump, err = o.ResolveAP("pump-ap")
+	must(t, err)
+	well := pump.Networks["well"]
+	if !well.Site || well.From != "pump" || well.Fields["ssid"] != (Resolved{"Well", "pump", OriginInherited}) {
+		t.Fatalf("pump well = %+v", well)
+	}
+	if _, ok := pump.Networks["lost"]; ok {
+		t.Fatal("a network no profile has and no site names reached an AP")
+	}
+
+	// No profile: only the site's own.
+	must(t, o.AssignServices("pump", []NodeID{}))
+	pump, err = o.ResolveAP("pump-ap")
+	must(t, err)
+	if !reflect.DeepEqual(pump.NetworkIDs(), []string{"well"}) {
+		t.Fatalf("pump with no profile has %v", pump.NetworkIDs())
 	}
 }
 

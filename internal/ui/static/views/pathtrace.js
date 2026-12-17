@@ -68,7 +68,7 @@ function node(x, net) {
 	case 'internet':
 		return net
 			? { kind: 'internet', top: 'Internet', name: net.target, sub: [net.state === 'up' ? took(net.ms) : SAYS[net.state]], state: STATE[net.state] || 'idle', title: `As the AP last asked it${x.note ? `, ${x.note}` : ''}` }
-			: { kind: 'internet', top: 'Internet', name: 'internet', sub: [x.note], state: 'idle', title: 'The AP asks no internet target: set one in a folder\'s System settings (The way out).' };
+			: { kind: 'internet', top: 'Internet', name: 'internet', sub: [x.note], state: 'idle', title: 'The AP asks no internet target: set one in a site\'s System settings (The way out).' };
 	default: {
 		// Named by an address alone, it is known by its maker. One reached
 		// by a route is a router; one LLDP names on the way, a switch not
@@ -160,7 +160,7 @@ export function pathWindow(mac, name) {
 				? ['Switches read: ', ...d.switches.flatMap((s, i) => [i > 0 && ' · ',
 					s.error ? h('span', { class: 'chip bad', title: s.error }, `${s.address}: ${s.error.replace(`${s.address} `, '').replace(`${s.address}: `, '')}`)
 						: h('span', null, `${s.name} (${s.address}), ${ago(s.at)}`)].filter(Boolean))]
-				: 'No switches are set for where this client is (System, Switches the manager reads): the way is followed as far as its AP\'s LLDP says.'),
+				: 'No switches are read for where this client is (they are added under Wired, Switches): the way is followed as far as its AP\'s LLDP says.'),
 		].filter(Boolean));
 	};
 

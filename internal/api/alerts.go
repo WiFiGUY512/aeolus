@@ -45,7 +45,7 @@ func (s *Server) fleetOwn(state *change.State) *alerts.Fleet {
 			}
 		}
 	}
-	state.Org.Services.EachSet(func(_ hierarchy.NodeID, p hierarchy.Path, v hierarchy.Value) {
+	state.Org.EachNetworkSet(func(_ hierarchy.NodeID, p hierarchy.Path, v hierarchy.Value) {
 		if ssid, ok := v.(string); ok && strings.HasPrefix(string(p), "network.") && strings.HasSuffix(string(p), ".ssid") {
 			f.SSIDs[alerts.Heard(ssid)] = true
 		}

@@ -8,16 +8,17 @@
 // month, is shown below them (0138, 0139). A VXLAN transport picks one of
 // the tunnels set where it is being edited (0055). The Org's tab also shows
 // what the manager hears from DHCP relays (0068). The tab has one save
-// (0204): each network's edits and switches, on the Services folder it lives
-// in, and the service folders it takes (0320), are drafts, saved as one
-// change; adding or deleting a network is a change of its own. Where no
-// service folder applies yet, Add a network makes one, and has this
-// location take it, in the same change (0320).
+// (0204): each network's edits and switches, and the service folders it
+// takes (0320), are drafts, saved as one change; adding or deleting a
+// network is a change of its own. On a site's tab, what is changed of a
+// network, and a network added, is the site's own, over its profiles', for
+// it and what is below it alone (0442); a profile's networks are changed on
+// the profile's page.
 
-import { h, link } from '../dom.js';
+import { h, icon, link } from '../dom.js';
 import { spanPicker } from '../chart.js';
 import { get, schema } from '../api.js';
-import { bandName, security, group, value, ago, when, lasts, secondsAgo, probeOnly, PROBE_ONLY, dhcpWarnings } from '../format.js';
+import { bandName, security, group, value, ago, when, lasts, secondsAgo, probeOnly, PROBE_ONLY } from '../format.js';
 import { editing } from './fields.js';
 import { configs } from './sections.js';
 import { fieldsForm, changedValues, put } from './edit.js';
@@ -27,11 +28,16 @@ import { keysBlock } from './keys.js';
 import { portalBlock } from './portal.js';
 import { vxlanPath, vlanPath, probed } from './path.js';
 import { othersPanel } from './others.js';
+import { fleetList, networkList } from './fleetlist.js';
+import { dhcpStatus } from './dhcp.js';
 import { iotNetworks } from './otherradios.js';
 import { clientLink } from './journey.js';
 import { called } from '../names.js';
+import { networksAt, netsOf } from './sitenets.js';
 import { servicesPanel } from './servicefolders.js';
-import { idFor } from './newfolder.js';
+import { treeHref } from '../words.js';
+import { redrawNow } from '../refresh.js';
+import { leave } from '../leave.js';
 
 const BANDS = ['2g', '5g', '6g'];
 
@@ -173,44 +179,84 @@ function heldOn(r) {
 const PORTAL_KINDS = { click: 'Click-through: guests agree on a page', voucher: 'Voucher: guests type a code' };
 
 // networksTab is the Networks tab of a Locations folder or AP (0047).
-export async function networksTab(ctx, id, page) {
+export async function networksTab(ctx, id, page, fleet) {
 	const org = id === ctx.trees.locations.root;
-	const [d, at, reports, relayed, steered] = await Promise.all([schema(), networksAt(page), configs(page.hardware?.aps || []),
+	const edit = editing(ctx, 'locations', page);
+	const home = siteHome(ctx, id, page);
+	const [d, at, read, relayed, steered] = await Promise.all([schema(), networksAt(page, home, !!edit),
+		org ? fleetList('networks', id) : configs(page.hardware?.aps || []),
 		org ? get('/v1/dhcp/relayed').catch(() => null) : null, steeringOver(id, STEERING_HOURS[0][0]).catch(() => null)]);
+	const summary = org ? read : null;
+	// Only the AP diagnostics on this page use these observations. The
+	// editable cards and steering panel use whole-scope indicators below.
+	const byID = new Map((fleet?.aps || []).map((a) => [a.id, a]));
+	const reports = org ? summary.reports.map((r) => ({
+		ap: { id: r.id, name: r.name },
+		cfg: { condition: { state: { at: r.at, report: r }, seen: byID.get(r.id)?.seen }, document: { network: r.networks } },
+	})) : read;
 	const lib = tunnelsAt(page.fields);
 	// The bands some AP here has a radio for: one a folder only offers ahead of its APs is not here yet.
 	const bandsHere = new Set((page.hardware?.bands || []).filter((b) => !b.ahead).map((b) => b.band));
 	const writable = at.folders.filter((f) => f.canEdit);
-	const edit = editing(ctx, 'locations', page);
-	// One save for the tab: a batch where it changes more than one folder
-	// (0203).
-	const save = edit || writable.length ? pageSave(ctx, 'locations', id) : null;
+	// One save for the tab, of what is set here (0203, 0442).
+	const save = edit ? pageSave(ctx, 'locations', id) : null;
 	const addBox = h('div', { class: 'edit flush' });
 	// Each network's card by its ID, for the service folders' draft to mark
 	// the ones it takes away (0320).
-	const cards = new Map(at.nets.map((n) => [n.id, networkCard(ctx, d, n, bandsHere, lib, reports, page.node?.kind === 'ap', save)]));
-	// Where no service folder this person may change applies, one who may
-	// change this location adds a network in a new one (0320).
-	const where = writable.length ? { folders: writable } : edit ? { folders: [], fresh: { loc: id, locName: page.node?.name || ctx.name('locations', id), takes: page.fields?.services?.value || [] } } : null;
+	// The services folders below the ones offered here, read once for the
+	// card override counts (0453).
+	const variants = variantsBelow(ctx, at.folders.map((f) => f.id));
+	const cards = new Map(at.nets.map((n) => [n.id, networkCard(ctx, d, n, bandsHere, lib, reports, page.node?.kind === 'ap', save, variants, summary?.paths)]));
+	// A network added here is this site's own (0442): no profile is made
+	// or changed for it.
+	const where = edit ? { site: home } : null;
+	// A profile not read leaves what reaches here unknown (0443): what was
+	// read is shown, and what rests on knowing every network here, adding
+	// one, deleting or importing one, waits for it.
+	const short = at.failed.length > 0;
+	const waiting = short && 'Waits until every profile used here is read';
+	// Add a network sits on the line that says where a change is saved,
+	// above the cards, so it is in sight as the tab opens (0444); its form
+	// opens under it.
 	return [
+		short && unreadBanner(ctx, at.failed),
 		servicesPanel(ctx, id, page, edit, save, cards),
-		at.nets.length === 0
-			? h('div', { class: 'banner info' }, 'No network reaches here yet.')
-			: h('div', { class: 'bands' }, [...cards.values()]),
-		where && h('div', { class: 'below' },
-			h('button', { type: 'button', class: at.nets.length ? 'button' : 'button primary', onclick: () => addForm(ctx, d, where, at.nets, addBox, lib) }, 'Add a network')),
+		edit && h('div', { class: 'scopeline' }, destination(home, page.node?.kind === 'ap'),
+			where && h('button', { type: 'button', class: at.nets.length ? 'button small' : 'button small primary', disabled: short, title: waiting || 'A network of this site’s own: no profile is made or changed', onclick: () => addForm(ctx, d, where, at.nets, addBox, lib) }, 'Add a network')),
 		addBox,
+		at.nets.length === 0
+			? h('div', { class: 'banner info' }, short ? 'No network could be shown here: see above.' : org ? 'No network is configured at the Org level.' : 'No network reaches here yet.')
+			: h('div', { class: 'bands' }, [...cards.values()]),
+		summary && networkList(summary),
+		dhcpStatus(id, reports, summary),
+		summary?.details,
 		// The networks the radios beside the Wi-Fi's are part of (0386).
 		...iotNetworks(reports, page.node?.kind === 'ap'),
 		// What the APs here have of their own, that is not Aeolus's (0137).
-		othersPanel(page, reports, { folders: writable.map((f) => ({ id: f.id, name: ctx.name('services', f.id) })), taken: new Set(at.nets.map((n) => n.id)), bands: bandsHere }),
-		steeringPanel(id, reports, at.nets, steered),
+		othersPanel(page, reports, { folders: writable.map((f) => ({ id: f.id, name: ctx.name('services', f.id) })), taken: new Set(at.nets.map((n) => n.id)), bands: bandsHere, waiting, own: summary?.own }),
+		steeringPanel(id, reports, at.nets, steered, summary),
 		transportsStatus(reports),
 		radiusStatus(reports),
-		dhcpStatus(reports),
 		relayStatus(relayed),
 		save?.bar,
 	];
+}
+
+// unreadBanner says which profiles used here could not be read, and why,
+// with Retry, which reads the page again (0443).
+function unreadBanner(ctx, failed) {
+	return h('div', { class: 'banner problems', role: 'alert' },
+		h('strong', null, failed.length === 1 ? 'A profile used here could not be read' : `${failed.length} profiles used here could not be read`),
+		h('ul', null, failed.map((f) => h('li', null, `Profiles › ${ctx.name('services', f.id)}: ${f.why}`))),
+		h('div', null, 'Its networks are left out below, and a network that looks this site’s own may be one of them. Adding, deleting and importing a network wait until it is read; what is shown can still be changed. ',
+			h('button', { type: 'button', class: 'button small', onclick: () => leave(() => redrawNow()) }, 'Retry')));
+}
+
+// destination says, before any editing, where what is changed on this tab
+// is saved (0443): here, for here and below, over the profiles'.
+function destination(home, ap) {
+	return h('div', { class: 'sub destination' }, 'Changes made here are saved ', h('strong', null, home.at),
+		ap ? ', for this AP alone' : ', for it and the sites and APs below it', '. The profiles stay as they are.');
 }
 
 // tunnelsAt lists the tunnels set at a Locations node, from the values in
@@ -226,37 +272,75 @@ export function tunnelsAt(fields) {
 	return [...out.values()].sort((a, b) => a.id.localeCompare(b.id));
 }
 
-// networksAt reads the networks offered by the service folders that apply at
-// a node, as each folder resolves them, and whether the person may change
-// each folder.
-async function networksAt(page) {
-	const assigned = page.fields?.services?.value || [];
-	const pages = await Promise.allSettled(assigned.map((sid) => get(`/v1/trees/services/nodes/${encodeURIComponent(sid)}`)));
-	const folders = [];
-	const nets = new Map();
-	pages.forEach((p, i) => {
-		if (p.status !== 'fulfilled') return;
-		const sid = assigned[i];
-		const canEdit = !!p.value.may?.includes('configure');
-		folders.push({ id: sid, canEdit });
-		for (const [path, r] of Object.entries(p.value.fields || {})) {
-			const m = path.match(/^network\.([^.]+)\.(.+)$/);
-			if (!m) continue;
-			if (!nets.has(m[1])) nets.set(m[1], { id: m[1], from: sid, canEdit, fields: {} });
-			const n = nets.get(m[1]);
-			if (n.from === sid) n.fields[m[2]] = r;
-		}
-	});
-	return { folders, nets: [...nets.values()] };
+// A network card's home is where what is changed on it is saved (0442): on
+// a profile's page, the profile, for every site that uses it; on a site's
+// or an AP's, there, over its profiles', for it and what is below it alone
+// (Griff, 2026-12-13: "if we add a network at the folder level it should
+// not add to the profile, but should remain as a customization at that
+// folder"). self is what it calls itself; at, where a change is.
+function profileHome(ctx, id) {
+	const label = `Profiles › ${ctx.name('services', id)}`;
+	return { tree: 'services', node: id, self: 'this profile', label, at: `in ${label}`,
+		reach: () => `This changes the network in ${label}, for every site that uses it.` };
+}
+
+function siteHome(ctx, id, page) {
+	const label = page.node?.name || ctx.name('locations', id);
+	const ap = page.node?.kind === 'ap';
+	return { tree: 'locations', node: id, self: ap ? 'this AP' : 'this site', label, at: `at ${label}`,
+		reach: (n) => `This changes it at ${label} alone${ap ? '' : ', and the sites and APs below it'}${n.site ? '' : `; Profiles › ${ctx.name('services', n.from)} stays as it is`}.` };
+}
+
+// place says where a value of a network comes from: a profile, or a site
+// or AP (0442).
+const place = (ctx, r) => (r.tree === 'locations' ? ctx.name('locations', r.from) : `Profiles › ${ctx.name('services', r.from)}`);
+
+// atHome says whether a value of a network is its home's: set there, or
+// locked there.
+const atHome = (n, r) => !!r && r.from === n.home.node && (r.tree || 'services') === n.home.tree;
+
+// setHere says whether a value of a network is set at its home, and can be
+// taken away there.
+const setHere = (n, r) => atHome(n, r) && r.origin === 'self';
+
+// folderNetworksTab is a services folder's Networks tab (0435): its networks
+// as Locations › Networks draws them, each a card with its Access and where
+// it differs below, editable here, and Add a network into this folder. It is
+// no AP's, so every band is drawn as one it may be offered on. A VXLAN
+// network's tunnels are those in force at the Org and at each place that
+// offers this folder, set there; where two have one name, the first read.
+export async function folderNetworksTab(ctx, id, page) {
+	const root = ctx.trees.locations.root;
+	const places = [...new Set([root, ...(page.placements || []).filter((p) => p.from === p.node && p.services.includes(id)).map((p) => p.node)])].filter(Boolean);
+	const [d, ...pages] = await Promise.all([schema(), ...places.map((x) => get(`/v1/trees/locations/nodes/${encodeURIComponent(x)}`).catch(() => null))]);
+	const tunnels = new Map();
+	for (const t of pages.flatMap((p) => tunnelsAt(p?.fields))) if (!tunnels.has(t.id)) tunnels.set(t.id, t);
+	const lib = [...tunnels.values()].sort((a, b) => a.id.localeCompare(b.id));
+	const canEdit = !!page.may?.includes('configure');
+	const nets = [...netsOf(id, page, canEdit, profileHome(ctx, id)).values()];
+	const save = canEdit ? pageSave(ctx, 'services', id) : null;
+	const variants = variantsBelow(ctx, [id]);
+	const every = new Set(BANDS);
+	const addBox = h('div', { class: 'edit flush' });
+	return [
+		canEdit && h('div', { class: 'scopeline' },
+			h('div', { class: 'sub destination' }, 'Changes made here are saved ', h('strong', null, profileHome(ctx, id).at), ', for every site that uses it.'),
+			h('button', { type: 'button', class: nets.length ? 'button small' : 'button small primary', onclick: () => addForm(ctx, d, { folder: profileHome(ctx, id) }, nets, addBox, lib) }, 'Add a network')),
+		addBox,
+		nets.length
+			? h('div', { class: 'bands' }, nets.map((n) => networkCard(ctx, d, n, every, lib, [], false, save, variants)))
+			: h('div', { class: 'banner info' }, 'No network is made here or in the profiles above.'),
+		save?.bar,
+	];
 }
 
 // networkCard is a network: what it is, with its switches, or, once Edit is
 // pressed, its form; each a draft of the page's save.
-function networkCard(ctx, d, n, bandsHere, lib, reports, isAP, save) {
+function networkCard(ctx, d, n, bandsHere, lib, reports, isAP, save, variants, paths) {
 	const box = h('div', { class: 'edit' });
 	const live = n.canEdit && save ? switches(ctx, n, save) : null;
 	// Drawn once, so its switches keep their draft while the form is open.
-	const face = h('div', null, view(ctx, n, bandsHere, live, lib, reports, isAP));
+	const face = h('div', null, view(ctx, n, bandsHere, live, lib, reports, isAP, paths));
 	const body = h('div', null, face);
 	let edits = null;
 	const close = () => {
@@ -270,15 +354,27 @@ function networkCard(ctx, d, n, bandsHere, lib, reports, isAP, save) {
 		edits = editForm(ctx, d, n, close, lib, save);
 		body.replaceChildren(edits.el);
 	};
-	return h('section', { class: 'panel' },
+	// Made where it is saved: deleted there. A profile's network a site
+	// sets some of goes back to the profile's, there (0442).
+	const made = n.site ? n.from === n.home.node : n.home.tree === 'services' && n.fields.ssid?.origin === 'self';
+	const varies = !n.site && n.home.tree === 'locations' && Object.values(n.fields).some((r) => setHere(n, r));
+	const overrides = networkOverrides(ctx, n, variants);
+	return h('section', { class: 'panel netcard' },
 		h('h2', null, n.fields.ssid?.value || n.id, n.fields.enabled?.value === false && h('span', { class: 'chip idle' }, 'off'),
-			h('span', { class: 'note' }, 'from ', link(`/services/${encodeURIComponent(n.from)}`, ctx.name('services', n.from))),
+			n.uncertain
+				? h('span', { class: 'chip warn', title: 'A profile used here could not be read, and this may be its network: it can be changed once the profile is read (0443)' }, 'unsure')
+				: n.site
+				? h('span', { class: 'note', title: 'A network no profile has: made and changed here (0442)' },
+					n.from === n.home.node ? `${n.home.self}’s own` : ['from ', link(treeHref('locations', n.from, 'networks'), ctx.name('locations', n.from))])
+				: h('span', { class: 'note' }, 'from ', link(`/profiles/${encodeURIComponent(n.from)}`, ctx.name('services', n.from))),
+			overrides.toggle,
 			n.canEdit && save && h('span', { class: 'controls' },
 				h('button', { type: 'button', class: 'button small', onclick: editIt }, 'Edit'),
-				n.fields.ssid?.origin === 'self' && h('button', { type: 'button', class: 'button small danger', onclick: () => { close(); deleteNetwork(ctx, n, box); } }, 'Delete'))),
+				varies && h('button', { type: 'button', class: 'button small', title: `Takes away what ${n.home.label} sets of it, so it is as its profile has it`, onclick: () => { close(); asProfile(ctx, n, box); } }, 'Use the profile’s'),
+				made && h('button', { type: 'button', class: 'button small danger', onclick: () => { close(); deleteNetwork(ctx, n, box); } }, 'Delete'))),
+		overrides.panel,
 		body,
-		n.fields.security?.value === 'wpa2-psk' && keysBlock(ctx, n),
-		(n.fields.portal?.value === 'click' || n.fields.portal?.value === 'voucher') && portalBlock(ctx, n),
+		accessBlock(ctx, n),
 		box);
 }
 
@@ -286,21 +382,48 @@ function networkCard(ctx, d, n, bandsHere, lib, reports, isAP, save) {
 // folder sets for it is unset, in one change (0046, 0048). Every location
 // that uses the folder stops offering it, and each AP removes the
 // interfaces Aeolus made for it.
+// A site's own network (0442) is deleted at the site: its APs, and those
+// below that take it from there, stop offering it.
 async function deleteNetwork(ctx, n, box) {
-	const folderName = ctx.name('services', n.from);
-	const own = Object.keys(n.fields).filter((k) => n.fields[k].origin === 'self').map((k) => `network.${n.id}.${k}`).sort();
+	const own = Object.keys(n.fields).filter((k) => setHere(n, n.fields[k])).map((k) => `network.${n.id}.${k}`).sort();
 	box.replaceChildren(h('div', { class: 'sub', 'data-editing': true }, 'Checking…'));
-	const below = await settingsBelow(ctx, n);
-	const ops = [{ kind: 'unset', tree: 'services', node: n.from, paths: own }, ...below.map((b) => ({ kind: 'unset', tree: 'services', node: b.node, paths: b.paths }))];
+	const below = n.site ? [] : await settingsBelow(ctx, n);
+	const ops = [{ kind: 'unset', tree: n.home.tree, node: n.home.node, paths: own }, ...below.map((b) => ({ kind: 'unset', tree: 'services', node: b.node, paths: b.paths }))];
 	const op = ops.length === 1 ? ops[0] : { kind: 'batch', ops };
 	const p = await ask(box, op);
 	if (!p) return;
 	confirm(ctx, box, op, p, [
 		h('div', null, h('strong', null, `Delete ${ssidOf(n)}`)),
-		h('div', { class: 'sub' }, `It is removed from Services › ${folderName}, so every location that uses that folder stops offering it, and each AP listed removes its interfaces for it.`),
-		below.length > 0 && h('div', { class: 'sub' }, `What ${below.map((b) => `Services › ${ctx.name('services', b.node)}`).join(', ')} set${below.length === 1 ? 's' : ''} for it goes with it.`),
+		h('div', { class: 'sub' }, n.site
+			? `It is removed from ${n.home.label}, so its APs, and those below that have it from there, stop offering it, and each AP listed removes its interfaces for it.`
+			: `It is removed from ${n.home.label}, so every site that uses that profile stops offering it, and each AP listed removes its interfaces for it.`),
+		below.length > 0 && h('div', { class: 'sub' }, `What ${below.map((b) => `Profiles › ${ctx.name('services', b.node)}`).join(', ')} set${below.length === 1 ? 's' : ''} for it goes with it.`),
 	], [
 		h('div', { class: 'sub warn' }, 'Its clients on each AP listed are disconnected, and the other networks on those APs drop for a few seconds while the Wi-Fi restarts.'),
+	]);
+}
+
+// asProfile takes away what a site sets of a profile's network (0442), in
+// one change: each value goes back to what is above it, a site's, or the
+// profile's.
+async function asProfile(ctx, n, box) {
+	const own = Object.keys(n.fields).filter((k) => setHere(n, n.fields[k])).sort();
+	const paths = own.map((k) => `network.${n.id}.${k}`);
+	const op = { kind: 'unset', tree: n.home.tree, node: n.home.node, paths };
+	box.replaceChildren(h('div', { class: 'sub', 'data-editing': true }, 'Checking…'));
+	const p = await ask(box, op);
+	if (!p) return;
+	confirm(ctx, box, op, p, [
+		h('div', null, h('strong', null, `${ssidOf(n)} at ${n.home.label}, as Profiles › ${ctx.name('services', n.from)} has it`)),
+		h('ul', { class: 'becomes' }, own.map((k, i) => {
+			const path = paths[i], was = n.profile?.[k];
+			return h('li', null, `${group(path).label}: `, SECRET.test(path)
+				? `its own → ${was ? 'the profile’s' : 'none'}`
+				: [value(path, n.fields[k].value), ' → ', was?.value != null ? value(path, was.value) : 'unset']);
+		})),
+		h('div', { class: 'sub' }, `What a site above ${n.home.label} sets of it, if anything, stands over the profile’s here.`),
+	], [
+		h('div', { class: 'sub warn' }, probeOnly(paths) ? PROBE_ONLY : RESTART),
 	]);
 }
 
@@ -312,15 +435,7 @@ async function deleteNetwork(ctx, n, box) {
 // the Gate's off). A folder below that broke hierarchy keeps its own copy
 // of the network, a branch of its own, with what is below it.
 async function settingsBelow(ctx, n) {
-	const list = ctx.trees.services.list;
-	const under = [];
-	const walk = (id) => {
-		for (const c of list.filter((x) => x.parent === id && !x.broken)) {
-			under.push(c.id);
-			walk(c.id);
-		}
-	};
-	walk(n.from);
+	const under = foldersBelow(ctx, n.from);
 	const pages = await Promise.allSettled(under.map((id) => get(`/v1/trees/services/nodes/${encodeURIComponent(id)}`)));
 	const prefix = `network.${n.id}.`;
 	return under.map((id, i) => ({
@@ -331,9 +446,143 @@ async function settingsBelow(ctx, n) {
 	})).filter((b) => b.paths.length > 0);
 }
 
+// foldersBelow is every services folder below id, depth first, but not
+// one that broke hierarchy: that keeps its own copy of what it has, a
+// branch of its own, with what is below it.
+function foldersBelow(ctx, id) {
+	const list = ctx.trees.services.list;
+	const under = [];
+	const walk = (at) => {
+		for (const c of list.filter((x) => x.parent === at && !x.broken)) {
+			under.push(c.id);
+			walk(c.id);
+		}
+	};
+	walk(id);
+	return under;
+}
+
+// variantsBelow reads each services folder below those offered here, once
+// for the tab: a Map of its pages by ID, each with what it sets and where it
+// is offered. One that cannot be read is left out.
+async function variantsBelow(ctx, folders) {
+	const under = [...new Set(folders.flatMap((f) => foldersBelow(ctx, f)))];
+	const pages = await Promise.allSettled(under.map((id) => get(`/v1/trees/services/nodes/${encodeURIComponent(id)}`)));
+	return new Map(under.map((id, i) => [id, pages[i].status === 'fulfilled' ? pages[i].value : null]).filter(([, p]) => p));
+}
+
+// Group the settings by who supplied them (0453). A profile used at
+// several sites, or setting several fields, is one override on this card.
+function networkOverrides(ctx, n, variants) {
+	if (n.site) return {};
+	const groups = [];
+	const prefix = `network.${n.id}.`;
+	const own = (r, at) => r.from === at && (r.origin === 'self' || r.origin === 'locked');
+	const profile = n.profile || n.fields;
+	const profileLink = (id) => link(treeHref('services', id, 'networks'), `Profiles › ${ctx.name('services', id)}`);
+	const add = (title, fields) => {
+		if (fields.length) groups.push({ title, fields });
+	};
+	// A profile may itself rename an inherited SSID.
+	if (profile.ssid && (profile.ssid.from !== n.from || profile.ssid.inherited != null || profile.ssid.inherited_hidden)) {
+		add(profileLink(n.from), Object.entries(profile).filter(([, r]) => own(r, n.from)));
+	}
+	const sites = new Map();
+	for (const [k, r] of Object.entries(n.fields)) {
+		if (r.tree !== 'locations') continue;
+		if (!sites.has(r.from)) sites.set(r.from, []);
+		sites.get(r.from).push([k, r]);
+	}
+	for (const [id, fields] of sites) {
+		const name = ctx.name('locations', id);
+		const at = id === n.home.node ? `${name} (here)` : name;
+		add([at, ' · ', profileLink(n.from)], fields);
+	}
+
+	const cell = (path, v) => {
+		if (v == null) return h('span', { class: 'sub' }, 'Not set');
+		if (SECRET.test(path) || v?.sealed) return h('span', { class: 'sub' }, 'Hidden');
+		return value(path, v);
+	};
+	const row = ([k, r]) => {
+		const path = prefix + k;
+		// The nearest location setting wins over the profile (0442). A
+		// restricted ancestor gives no permission to guess the old value.
+		const before = r.inherited ?? (r.tree === 'locations' ? profile[k]?.value : undefined);
+		return h('tr', null,
+			h('th', { scope: 'row' }, group(path).label),
+			h('td', null, r.inherited_hidden ? 'Unavailable' : cell(path, before)),
+			h('td', null, cell(path, r.value)));
+	};
+	const table = ({ title, fields }) => h('table', null,
+		h('caption', null, title),
+		h('thead', null, h('tr', null, ['Setting', 'Inherited', 'Override'].map((label) => h('th', { scope: 'col' }, label)))),
+		h('tbody', null, fields.map(row)));
+
+	const panel = h('div', { class: 'net-overrides', id: `net-overrides-${encodeURIComponent(n.id)}`, hidden: true });
+	const toggle = h('button', { type: 'button', class: 'net-override-count', hidden: true,
+		'aria-expanded': 'false', 'aria-controls': panel.id, onclick: () => {
+			if (!panel.hasChildNodes()) panel.append(...groups.map(table));
+			panel.hidden = !panel.hidden;
+			toggle.setAttribute('aria-expanded', String(!panel.hidden));
+		} });
+	variants.then((pages) => {
+		for (const id of foldersBelow(ctx, n.from)) {
+			const page = pages.get(id);
+			if (!page) continue;
+			const fields = Object.entries(page.fields || {}).filter(([path, r]) => path.startsWith(prefix) && own(r, id));
+			if (!fields.length) continue;
+			const places = (page.placements || []).filter((p) => p.from === p.node && p.services.includes(id)).map((p) => ctx.name('locations', p.node));
+			add([profileLink(id), places.length ? ` · At ${places.join(', ')}` : ' · No sites yet'],
+				fields.map(([path, r]) => [path.slice(prefix.length), r]));
+		}
+		if (!groups.length) {
+			toggle.remove();
+			panel.remove();
+			return;
+		}
+		const count = groups.length === 1 ? '1 override' : `${groups.length} overrides`;
+		toggle.append(count, icon('chevron'));
+		toggle.title = 'Compare settings supplied by each profile or location with inherited values';
+		toggle.setAttribute('aria-label', `${count} for ${ssidOf(n)}`);
+		toggle.hidden = false;
+	});
+	return { toggle, panel };
+}
+
+// accessBlock is a network card's Access (0434): who gets on, and how, in
+// one place. Its security; the RADIUS server its clients, or their devices'
+// MACs, sign in at; its per-user keys, managed here, many at once too; its
+// portal, and the vouchers and guests the portal keeps. The keys were managed
+// on the services folder's page, and the vouchers and guests here, apart from
+// how the network lets anyone on at all.
+function accessBlock(ctx, n) {
+	const f = (k) => n.fields?.[k]?.value;
+	const row = (label, v) => h('div', { class: 'row' }, h('div', { class: 'label' }, label), h('div', { class: 'value' }, v));
+	const sec = f('security');
+	const enterprise = String(sec || '').endsWith('-enterprise');
+	const server = (enterprise || f('radius.mac_auth')) && f('radius.auth_server');
+	const portal = f('portal');
+	const parts = [
+		row('Security', security(sec)),
+		server && row(enterprise ? 'Signs in at' : 'Devices’ MACs at',
+			`${server}:${f('radius.auth_port') ?? 1812}${f('radius.backup.auth_server') ? `, then ${f('radius.backup.auth_server')}` : ''}`),
+		// Per-user keys are kept in a profile (0070): a site's own network
+		// has none (0442).
+		sec === 'wpa2-psk' && !n.site && keysBlock(n),
+		// A portal its guests agree at (0371), or type a voucher's code at (0372).
+		portal === 'click' && row('Portal', `guests agree on a page, and are let on for ${lasts((f('portal_session') ?? 1440) * 60)}`),
+		portal === 'voucher' && row('Portal', n.site
+			? 'guests type a voucher’s code; vouchers are made for a profile’s network, so none can be made for this one'
+			: 'guests type a voucher’s code, and are let on for its time'),
+	];
+	// Its vouchers and guests are kept by a profile's network (0442).
+	return h('div', { class: 'access' }, h('h3', null, 'Access'), parts, (portal === 'click' || portal === 'voucher') && !n.site && portalBlock(ctx, n));
+}
+
 // view is one network as it is read: its settings a row each, and its
 // transports drawn.
-function view(ctx, n, bandsHere, live, lib, reports = [], isAP = false) {
+function view(ctx, n, bandsHere, live, lib, reports = [], isAP = false, paths) {
 	const f = (k) => n.fields?.[k]?.value;
 	const asks = f('bands') || BANDS;
 	const row = (label, v) => v != null && v !== '' && h('div', { class: 'row' }, h('div', { class: 'label' }, label), h('div', { class: 'value' }, v));
@@ -347,7 +596,7 @@ function view(ctx, n, bandsHere, live, lib, reports = [], isAP = false) {
 		const id = f(`transport.${slot}.concentrator`), vni = f(`transport.${slot}.vni`), ask = f(`transport.${slot}.probe`);
 		const t = lib.find((c) => c.id === id) || {};
 		return vxlanPath({ start: t.underlay_vlan, tunnel: id, port: t.port, mtu: t.mtu, vnis: [{ vni, by: ask ? `asks ${ask}` : null }], address: t.address },
-			probed(reports, [vni], isAP));
+			paths?.[vni] || probed(reports, [vni], isAP));
 	};
 	const primary = transport('primary'), fallback = transport('fallback');
 	const switching = f('transport.switching') === 'automatic'
@@ -373,7 +622,6 @@ function view(ctx, n, bandsHere, live, lib, reports = [], isAP = false) {
 					? h('span', { class: 'chip band' }, bandName(b))
 					: h('span', { class: 'chip band none', title: 'No radio here for this band' }, bandName(b) + ' (no radio here)');
 			}))),
-		row('Security', security(f('security'))),
 		primary && h('div', { class: 'pathbox' },
 			h('div', { class: 'label' }, fallback ? 'Travels over, first' : 'Travels over'), primary,
 			fallback && [h('div', { class: 'label' }, 'then', h('span', { class: 'sub' }, ` · ${switching}`)), fallback]),
@@ -384,9 +632,6 @@ function view(ctx, n, bandsHere, live, lib, reports = [], isAP = false) {
 		f('isolation') && row('Client isolation', 'on'),
 		// Held to the internet by each AP's firewall (0370).
 		f('reach') === 'internet' && row('Clients reach', `the internet, nothing local${(f('reach_also') || []).length ? `; and ${f('reach_also').join(', ')}` : ''}`),
-		// A portal its guests agree at (0371).
-		f('portal') === 'click' && row('Portal', `guests agree on a page, and are let on for ${lasts((f('portal_session') ?? 1440) * 60)}`),
-		f('portal') === 'voucher' && row('Portal', 'guests type a voucher’s code, and are let on for its time (0372)'),
 		// Off the air on an AP that cannot reach its way on (0201).
 		f('transport.down_when_lost') && row('When lost', 'off the air on an AP that cannot reach it'),
 		limits.length > 0 && row('Rate limit', limits.join(', ')),
@@ -435,14 +680,25 @@ export function tunnelName(lib, id) {
 	return t?.address ? `${id} (${t.address})` : id;
 }
 
-// lockedAbove says whether a network's field is locked above its folder,
-// so it cannot be changed there.
-const lockedAbove = (n, k) => n.fields[k]?.origin === 'locked' && n.fields[k].from !== n.from;
+// lockedAbove says whether a network's field is locked other than where it
+// is saved, so it cannot be changed there: above its profile, or by its
+// profile for a site (0442).
+const lockedAbove = (n, k) => n.fields[k]?.origin === 'locked' && !atHome(n, n.fields[k]);
 
-// whence says where a value in force comes from, when it is not the
-// network's own folder.
+// whence marks a value locked other than where the network is saved, the
+// reason it cannot be changed here. Where a value merely comes from is not
+// said on each row (Griff: "trim it everywhere").
 function whence(ctx, n, r) {
-	return r && r.from !== n.from ? h('span', { class: 'sub' }, `from ${ctx.name('services', r.from)}`) : null;
+	return r && r.origin === 'locked' && !atHome(n, r) ? h('span', { class: 'sub' }, `locked by ${place(ctx, r)}`) : null;
+}
+
+// afterUnset is what a field of a network becomes where what its home sets
+// of it is taken away: what is above there, as the manager says; at a site,
+// with none above, its profile's (0442).
+function afterUnset(n, seen, path) {
+	const a = seen.after(path);
+	if (n.home.tree !== 'locations') return a;
+	return a?.value != null ? { ...a, tree: 'locations' } : n.profile?.[path.slice(`network.${n.id}.`.length)] || null;
 }
 
 const RESTART = 'Applying restarts the Wi-Fi on each AP listed; its clients drop for a few seconds and reconnect.';
@@ -459,13 +715,12 @@ const WAYS = [
 ];
 
 // switches is a network's steering and multicast to unicast (0051, 0138) as
-// a part of the page's save, on its Services folder: want is what each is
+// a part of the page's save, where it is saved (0442): want is what each is
 // to be, by path, a value or UNSET; paint, what draws them again.
 function switches(ctx, n, save) {
 	const want = {};
 	const paints = [];
 	const prefix = `network.${n.id}.`;
-	const folderName = ctx.name('services', n.from);
 	const is = (k) => n.fields[k]?.value === true;
 	// A way of steering, as set: band_steering is the older name of suggest
 	// (0050), in force where suggest is not set.
@@ -493,8 +748,8 @@ function switches(ctx, n, save) {
 		changed: () => save.changed(part),
 	};
 	const part = {
-		tree: 'services',
-		node: n.from,
+		tree: n.home.tree,
+		node: n.home.node,
 		changes: () => ({ ...want }),
 		dirty: () => Object.keys(want).length > 0,
 		undo: () => {
@@ -511,18 +766,18 @@ function switches(ctx, n, save) {
 			live.paint();
 		},
 		summary: (values, seen) => [
-			h('div', null, h('strong', null, `${ssidOf(n)} in Services › ${folderName}`)),
+			h('div', null, h('strong', null, `${ssidOf(n)} ${n.home.at}`)),
 			h('ul', { class: 'becomes' }, Object.entries(values).map(([path, v]) => {
 				const k = path.slice(prefix.length);
-				const after = v === UNSET ? seen.after(path) : null;
+				const after = v === UNSET ? afterUnset(n, seen, path) : null;
 				if (k === 'multicast_to_unicast') return h('li', null, `Multicast to unicast: ${MULTICAST.find(([x]) => x === mcKey(n.fields[k]?.value))[1]} → ${MULTICAST.find(([x]) => x === mcKey(v === UNSET ? undefined : v))[1]}`);
 				const [key, label] = WAYS.find(([x]) => `steering.${x}` === k);
 				return h('li', null, `${label}: ${wayOn(key) ? 'on' : 'off'} → ${(v === UNSET ? after?.value === true : v === true) ? 'on' : 'off'}`,
-					after && after.from !== n.from ? ` (from ${ctx.name('services', after.from)})` : '');
+					after && !atHome(n, after) ? ` (from ${place(ctx, after)})` : '');
 			})),
 			Object.entries(values).some(([path, v]) => v === true && !path.endsWith('.hold_back') && path !== mcPath && !kv(path.split('.').pop())) &&
 				h('div', { class: 'sub' }, 'It also turns on 802.11k and 802.11v for the network, by which a client is asked.'),
-			h('div', { class: 'sub' }, `This changes the network in Services › ${folderName}, for every location that uses it.`),
+			h('div', { class: 'sub' }, n.home.reach(n)),
 		],
 		// The Wi-Fi restarts for multicast, and for a way that asks where
 		// 802.11k and 802.11v are not on already.
@@ -544,13 +799,16 @@ function steeringRow(ctx, n, live) {
 		const k = `steering.${key}`, path = `network.${n.id}.${k}`;
 		const own = n.fields[k];
 		const older = key === 'suggest' && n.fields.band_steering?.value === true;
+		// What it would be with this one's taken away, at a site: its
+		// profile's (0442).
+		const under = n.home.tree === 'locations' ? n.profile?.[k] : undefined;
 		const field = own ?? (key === 'suggest' ? n.fields.band_steering : undefined);
 		const on = live ? live.on(key) : field?.value === true;
 		return h('span', { class: 'each' },
 			h('button', {
 				type: 'button', class: 'switch' + (on ? ' on' : ''), role: 'switch', 'aria-checked': String(on), 'aria-label': label,
 				title: about, disabled: !live || lockedAbove(n, k), onclick: () => {
-					live.set(path, on ? (own?.origin === 'self' && !older ? UNSET : false) : true);
+					live.set(path, on ? (setHere(n, own) && !older && under?.value !== true ? UNSET : false) : true);
 					live.paint();
 					live.changed();
 				},
@@ -582,8 +840,9 @@ function multicastRow(ctx, n, live) {
 		const now = live ? live.multicast() : field?.value === true ? 'all' : field?.value === false ? 'none' : 'default';
 		seg.replaceChildren(...MULTICAST.map(([key, text, help]) => h('button', {
 			type: 'button', class: key === now ? 'on' : null, 'aria-pressed': String(key === now), title: help,
-			// The default is unset here; a value set above cannot be unset here.
-			disabled: key === now || fixed || (key === 'default' && field?.origin !== 'self'),
+			// The default is unset here; a value set above cannot be unset
+			// here, nor at a site one its profile sets (0442).
+			disabled: key === now || fixed || (key === 'default' && (!setHere(n, field) || (n.home.tree === 'locations' && n.profile?.[k]?.value != null))),
 			onclick: () => {
 				live.set(path, key === 'default' ? UNSET : key === 'all');
 				live.paint();
@@ -605,7 +864,7 @@ const STEERED = {
 	suggest: ['Suggest', ['moved'], 'moved up'],
 	hold: ['Hold back', ['moved'], 'took a higher band'],
 	sticky: ['Sticky clients', ['moved', 'left'], 'moved off'],
-	keep: ['Keep on 6 GHz', ['stayed', 'left'], 'kept on 6 GHz'],
+	keep: ['Keep on 6 GHz', ['stayed', 'left'], 'steered to 6 GHz'],
 	// Asked to a less full AP (0381): it went, or took another band here.
 	balance: ['Balance', ['left', 'moved'], 'went to a less full AP'],
 };
@@ -656,12 +915,13 @@ const steeringOver = (id, hours) => get(`/v1/steering?under=${encodeURIComponent
 // Which ways are on, and where steering is not running, is as each AP last
 // reported (0138). The rest is a click down: the same an AP at a time, the
 // clients asked most, and the latest askings.
-function steeringPanel(id, reports, nets, first) {
+function steeringPanel(id, reports, nets, first, summary) {
 	const ssid = (n) => nets.find((x) => x.id === n)?.fields.ssid?.value || n;
 	// What the APs say now: the ways on for each network, and the APs whose
 	// config has them steer and whose steering is not running.
-	const on = new Map(), stopped = [];
+	const on = new Map(Object.entries(summary?.steering || {}).map(([id, ways]) => [id, new Set(ways)])), stopped = [];
 	for (const { ap, cfg } of reports) {
+		if (summary && cfg.condition.state.report.stopped) stopped.push(ap);
 		const s = cfg?.condition?.state?.report?.steer;
 		if (!s) continue;
 		if (!s.running) {
@@ -674,7 +934,8 @@ function steeringPanel(id, reports, nets, first) {
 			if (ways.size) on.set(n.network, ways);
 		}
 	}
-	if (!on.size && !stopped.length && !first?.networks?.length) return null;
+	const stoppedCount = summary?.counts?.stopped ?? stopped.length;
+	if (!on.size && !stoppedCount && !first?.networks?.length) return null;
 	const chips = (counts, ways) => Object.keys(STEERED).filter((w) => ways?.has(w) || counts?.[w]).map((w) => {
 		const [name, good, did] = STEERED[w], c = counts?.[w] || {};
 		const asked = c.asked || 0, worked = good.reduce((sum, g) => sum + (c[g] || 0), 0);
@@ -720,7 +981,8 @@ function steeringPanel(id, reports, nets, first) {
 			rows.length > 0 && h('table', { class: 'list' },
 				h('tr', null, ['Network', 'What came of it'].map((t) => h('th', null, t))),
 				rows),
-			stopped.length > 0 && h('p', { class: 'sub pad' }, h('span', { class: 'chip warn' }, 'not running'), ' on ',
+			stoppedCount > 0 && h('p', { class: 'sub pad' }, h('span', { class: 'chip warn' }, 'not running'), ' on ',
+				stoppedCount > stopped.length && `${stoppedCount} APs${stopped.length ? ' including ' : ''}`,
 				stopped.map((ap, i) => [i > 0 && ', ', link(`/aps/${encodeURIComponent(ap.id)}`, ap.name)]),
 				': clients join there as on a network that is not steered.'),
 			most.length > 0 && fold(`The ${most.length === 1 ? 'client' : `${most.length} clients`} asked most`, h('table', { class: 'list' },
@@ -776,7 +1038,8 @@ function transportsStatus(reports) {
 			const how = (slot) => {
 				const t = n?.transport?.[slot];
 				const [cls, word] = VERDICT[s[slot]] || ['idle', s[slot] || 'not reported'];
-				const p = t?.type === 'vlan' ? vlans.get(t.vlan) : t?.type === 'vxlan' ? tunnels.get(t.vni) : null;
+				const lease = t && report?.leases?.[t.type + (t.type === 'vlan' ? t.vlan : t.vni)];
+				const p = lease ? { lease } : t?.type === 'vlan' ? vlans.get(t.vlan) : t?.type === 'vxlan' ? tunnels.get(t.vni) : null;
 				return [
 					h('span', { class: 'chip ' + cls }, `${!t ? slot : t.type === 'vlan' ? 'VLAN ' + t.vlan : 'VNI ' + t.vni}: ${word}`),
 					p?.lease && h('div', { class: 'sub' }, `leased ${p.lease.address}${p.lease.server ? ' from ' + p.lease.server : ''}`),
@@ -853,40 +1116,6 @@ const RADIUS_SAYS = {
 	unverified: "It takes no status requests, and no client has signed in lately: nothing says it is down.",
 	unknown: 'The AP has not asked it three times yet.',
 };
-
-// dhcpStatus shows, for each network on each AP here, what its Wi-Fi
-// clients' DHCP looks like (0065): the servers that answer, the requests of
-// the last 10 minutes, answered or not, and the clients that don't use DHCP,
-// with the address each shows. A warning is in red.
-function dhcpStatus(reports) {
-	const rows = [];
-	for (const { ap, cfg } of reports) {
-		const st = cfg?.condition?.state;
-		for (const [id, d] of Object.entries(st?.report?.dhcp || {}).sort()) {
-			const name = cfg.document?.network?.[id]?.ssid || id;
-			const warn = dhcpWarnings(name, d);
-			const dup = new Set((d.duplicates || []).flatMap((x) => x.servers));
-			rows.push(h('tr', null,
-				h('td', null, rows.length === 0 || rows[rows.length - 1].dataset.ap !== ap.id ? link(`/aps/${encodeURIComponent(ap.id)}`, ap.name) : null),
-				h('td', null, name),
-				h('td', null, (d.servers || []).map((s) => h('div', null,
-					h('span', { class: 'chip ' + (dup.size > 1 && dup.has(s.id) ? 'bad' : 'ok'), title: `${s.answers} answers, last ${s.ago} s ago` }, s.id), ` ${s.mac}`))),
-				h('td', null, d.unanswered > 0 && !d.answered
-					? h('span', { class: 'chip bad' }, `none of ${d.unanswered} answered`)
-					: d.answered || d.unanswered ? `${d.answered} answered${d.unanswered ? `, ${d.unanswered} not` : ''}` : '—'),
-				h('td', null, (d.without || []).map((c) => h('div', null,
-					h('span', { class: 'chip ' + (c.address ? 'idle' : 'bad') }, c.address ? `static ${c.address}` : 'no address'), ` ${c.mac}`))),
-				h('td', { title: warn.join('\n') }, ago(st.at))));
-			rows[rows.length - 1].dataset.ap = ap.id;
-		}
-	}
-	if (!rows.length) return null;
-	return h('section', { class: 'panel' },
-		h('h2', null, 'DHCP on each AP', h('span', { class: 'note' }, "its Wi-Fi clients' DHCP")),
-		h('table', { class: 'list' },
-			h('tr', null, ['AP', 'Network', 'Servers', 'Requests, 10 min', 'Without DHCP', 'Reported'].map((c) => h('th', null, c))),
-			rows));
-}
 
 // relayStatus shows, for each subnet a DHCP relay copies the manager
 // requests from (0068): the relay, the requests of the last 10 minutes, the
@@ -992,7 +1221,7 @@ function pickers(prefix, rows, inputs, lib) {
 // its type uses; sync shows the right ones after a type is set, and the
 // switching settings only with a fallback. A VXLAN transport's tunnel is
 // picked from lib, the tunnels set here.
-function form(d, net, fields, folder, lib, names) {
+function form(d, net, fields, folder, lib, names, self = 'this profile') {
 	const prefix = `network.${net}.`;
 	const keys = Object.keys(d.fields).filter((k) => k.startsWith('network.*.')).map((k) => k.slice('network.*.'.length));
 	const placed = new Set(SECTIONS.flatMap(([, ks]) => ks));
@@ -1016,20 +1245,20 @@ function form(d, net, fields, folder, lib, names) {
 	// Set in this folder, locked there or not: a lock here is this folder's.
 	const here = (k) => !!fields[k] && fields[k].from === folder && (fields[k].origin === 'self' || fields[k].origin === 'locked');
 	const goes = Object.keys(fields).filter((k) => (k.startsWith('transport.fallback.') || WITH_FALLBACK.includes(k) || WITH_AUTOMATIC.includes(k)) && here(k));
-	const where = (id) => (names ? `Services › ${names(id)}` : 'a folder above');
+	const where = (r) => (names ? names(r) : 'a profile above');
 	// Kept from when a folder broke hierarchy, this one or one above: that
 	// folder's own copy of what was above it, which can be unset nowhere.
 	const kept = (k) => (fields[k]?.origin !== 'baseline' ? null
-		: `kept from when ${fields[k].from === folder ? 'this folder' : where(fields[k].from)} broke hierarchy`);
+		: `kept from when ${fields[k].from === folder ? self : where(fields[k])} broke hierarchy`);
 	// Why it cannot be taken away in this folder, where it cannot: it is
 	// set above, or kept from above; or switching is automatic by a folder
 	// above, which needs a fallback, so the config would be held.
 	const sw = fields['transport.switching'];
 	const stuck = !hadFallback ? null
 		: kept('transport.fallback.type') ? `${kept('transport.fallback.type')}: it cannot be taken away`
-			: !here('transport.fallback.type') ? `it is set in ${where(typeField.from)}`
+			: !here('transport.fallback.type') ? `it is set in ${where(typeField)}`
 				: sw?.value === 'automatic' && !here('transport.switching')
-					? `switching is automatic${kept('transport.switching') ? `, ${kept('transport.switching')}` : ` in ${where(sw.from)}`}, which needs a fallback`
+					? `switching is automatic${kept('transport.switching') ? `, ${kept('transport.switching')}` : ` in ${where(sw)}`}, which needs a fallback`
 					: null;
 	// What is left of a fallback that has no type, set in this folder: a
 	// VLAN, a tunnel. Cleared with any other change: see editForm.
@@ -1297,19 +1526,19 @@ function switched(parts, rows, prefix, security) {
 	}
 }
 
-// setOp is the change that sets a network's fields in a service folder: one
-// path, or several at once.
-function setOp(folder, values) {
+// setOp is the change that sets a network's fields where it is saved, a
+// profile or a site (0442): one path, or several at once.
+function setOp(home, values) {
 	const paths = Object.keys(values);
 	return paths.length === 1
-		? { kind: 'set', tree: 'services', node: folder, path: paths[0], value: values[paths[0]] }
-		: { kind: 'set', tree: 'services', node: folder, values };
+		? { kind: 'set', tree: home.tree, node: home.node, path: paths[0], value: values[paths[0]] }
+		: { kind: 'set', tree: home.tree, node: home.node, values };
 }
 
 // shown writes a value for the preview; a secret is never shown.
 // SECRET is the network fields whose values are never shown (0027): the
 // passphrase, and a RADIUS server's secrets (0098).
-const SECRET = /\.(passphrase|radius\.(auth|acct)_secret|radius\.das\.secret|radius\.test\.password)$/;
+const SECRET = /\.(passphrase|radius\.(backup\.)?(auth|acct)_secret|radius\.das\.secret|radius\.test\.password)$/;
 
 // shown is a value as a preview says it: of a secret, only that it is new.
 function shown(path, v) {
@@ -1338,8 +1567,8 @@ function leftovers(n, values) {
 	return out;
 }
 
-// editForm is a network's form, a part of the page's save on its Services
-// folder (0204), until it is cancelled, or the page's Undo closes it. Its
+// editForm is a network's form, a part of the page's save where it is saved
+// (0204, 0442), until it is cancelled, or the page's Undo closes it. Its
 // fallback taken away (None) unsets what this folder sets of it, in the
 // same change as the rest: Switching set to report here stays, as unset it
 // would be what is above, which may be automatic and need a fallback. What
@@ -1347,8 +1576,7 @@ function leftovers(n, values) {
 // rests on None for every network without one. It returns the form, el, and
 // off(), which takes its draft off the page.
 function editForm(ctx, d, n, close, lib, save) {
-	const folderName = ctx.name('services', n.from);
-	const { body, inputs, rows, clash, dropped } = form(d, n.id, n.fields, n.from, lib, (id) => ctx.name('services', id));
+	const { body, inputs, rows, clash, dropped } = form(d, n.id, n.fields, n.home.node, lib, (r) => place(ctx, r), n.home.self);
 	const msg = h('div', { class: 'error' });
 	const typePath = `network.${n.id}.transport.fallback.type`, swPath = `network.${n.id}.transport.switching`;
 	const field = (path) => n.fields[path.split('.').slice(2).join('.')];
@@ -1363,19 +1591,19 @@ function editForm(ctx, d, n, close, lib, save) {
 			for (const k of dropped()) if (!keeps(k)) values[k] = UNSET;
 		return values;
 	};
-	// Whose a value is: a folder's, or what one kept when it broke
-	// hierarchy, this folder or one above.
+	// Whose a value is: a profile's or a site's, or what one kept when it
+	// broke hierarchy, this one or one above.
 	const whose = (r) => (r.origin === 'baseline'
-		? `kept from when ${r.from === n.from ? 'this folder' : `Services › ${ctx.name('services', r.from)}`} broke hierarchy`
-		: `from Services › ${ctx.name('services', r.from)}`);
+		? `kept from when ${atHome(n, r) ? n.home.self : place(ctx, r)} broke hierarchy`
+		: `from ${place(ctx, r)}`);
 	let off = null;
 	const shut = () => {
 		off?.();
 		close();
 	};
 	const part = draftPart(read, shut, {
-		tree: 'services',
-		node: n.from,
+		tree: n.home.tree,
+		node: n.home.node,
 		// What the network's switches set, shown here too.
 		take: (values) => {
 			for (const [path, v] of Object.entries(values)) if (inputs.has(path)) put(inputs.get(path).el, v);
@@ -1387,12 +1615,12 @@ function editForm(ctx, d, n, close, lib, save) {
 			// What the fallback becomes: none, or what a folder above sets,
 			// or what a folder kept when it broke hierarchy, which this
 			// one's stood over.
-			const after = seen.after(typePath);
+			const after = afterUnset(n, seen, typePath);
 			const above = after?.value != null;
-			const sw = seen.after(swPath);
+			const sw = afterUnset(n, seen, swPath);
 			const locked = unsets.filter((k) => field(k)?.origin === 'locked').map((k) => group(k).label);
 			return [
-				h('div', null, h('strong', null, `${ssidOf(n)} in Services › ${folderName}`)),
+				h('div', null, h('strong', null, `${ssidOf(n)} ${n.home.at}`)),
 				h('ul', { class: 'becomes' },
 					sets.map((path) => h('li', null, `${group(path).label}: `, field(path) && !SECRET.test(path) ? [value(path, field(path).value), ' → '] : '', shown(path, values[path]))),
 					dropping && h('li', null, `Fallback: ${value(typePath, had.value)} → ${above ? `${value(typePath, after.value)}, ${whose(after)}` : 'none'}`),
@@ -1406,16 +1634,16 @@ function editForm(ctx, d, n, close, lib, save) {
 					dropping && dropped().includes(swPath) && keeps(swPath) && h('li', null, `Switching: stays ${value(swPath, field(swPath).value)} here.`)),
 				dropping && h('div', { class: 'sub' }, above
 					? (after.origin === 'baseline'
-						? `What this folder sets of the fallback goes, and the one ${whose(after)} takes its place: the network still has a fallback, and that one cannot be taken away.`
-						: `What this folder sets of the fallback goes, and the folder above’s takes its place: the network still has a fallback. To have none, take it away in Services › ${ctx.name('services', after.from)}.`)
+						? `What ${n.home.self} sets of the fallback goes, and the one ${whose(after)} takes its place: the network still has a fallback, and that one cannot be taken away.`
+						: `What ${n.home.self} sets of the fallback goes, and the one ${whose(after)} takes its place: the network still has a fallback. To have none, take it away in ${place(ctx, after)}.`)
 					: 'The network travels over its first transport alone.'),
 				// Automatic in this folder as well as above it: with the fallback
 				// gone, switching would be automatic still, and every AP's config
 				// held for it.
 				dropping && !above && sw?.value === 'automatic' && h('div', { class: 'sub warn' },
 					`Switching would be automatic still, ${whose(sw)}, which needs a fallback. Set Switching to report there, or here first, and then take the fallback away.`),
-				locked.length > 0 && h('div', { class: 'sub' }, `This folder’s lock${locked.length === 1 ? '' : 's'} on ${locked.join(', ')} ${locked.length === 1 ? 'goes' : 'go'} with ${locked.length === 1 ? 'it' : 'them'}.`),
-				h('div', { class: 'sub' }, `This changes the network in Services › ${folderName}, for every location that uses it.`),
+				locked.length > 0 && h('div', { class: 'sub' }, `The lock${locked.length === 1 ? '' : 's'} ${n.home.self} put on ${locked.join(', ')} ${locked.length === 1 ? 'goes' : 'go'} with ${locked.length === 1 ? 'it' : 'them'}.`),
+				h('div', { class: 'sub' }, n.home.reach(n)),
 			];
 		},
 		notes: (values) => {
@@ -1454,17 +1682,11 @@ function editForm(ctx, d, n, close, lib, save) {
 	return { el, off };
 }
 
-// addForm offers a new network in one of the service folders that apply
-// here and that the person may change. Its name in the schema comes from
-// its SSID.
-// addForm adds a network, where ({ folders, fresh }) says: in one of the
-// folders, or, with none, in a new Services folder fresh.loc takes, all as
-// one change (0320).
+// addForm adds a network, where ({ folder, site }) says: in a profile, on
+// its own page; or at a site, its own, on the site's (0442), no profile
+// made or changed for it. Its name in the schema comes from its SSID.
 function addForm(ctx, d, where, nets, box, lib) {
-	const { folders, fresh } = where;
-	const pickFolder = h('select', null, folders.map((f) => h('option', { value: f.id }, `Services › ${ctx.name('services', f.id)}`)));
-	const svc = ctx.trees.services;
-	const newName = h('input', { type: 'text', maxlength: 64, value: `${ctx.name('services', svc.root)} networks`, 'aria-label': "The new services folder's name" });
+	const home = where.folder || where.site;
 	const { body, inputs, rows, sync, clash } = form(d, 'new', {}, null, lib);
 	// A new network travels over a VLAN unless the person picks otherwise.
 	const primary = inputs.get('network.new.transport.primary.type');
@@ -1492,44 +1714,28 @@ function addForm(ctx, d, where, nets, box, lib) {
 			msg.replaceChildren('Give it an SSID.');
 			return;
 		}
-		const id = name(ssid, d.names.network, new Set(nets.map((n) => n.id)));
-		const renamed = Object.fromEntries(Object.entries(values).map(([p, v]) => [p.replace(/^network\.new\./, `network.${id}.`), v]));
-		if (fresh) {
-			const folderName = newName.value.trim();
-			if (!folderName || [...folderName].length > 64) {
-				msg.replaceChildren("A folder's name is 1 to 64 characters.");
-				return;
-			}
-			const folder = idFor(ctx, 'services', folderName);
-			// The folder, the location taking it beside what it takes now,
-			// and the network in it: one change (0320).
-			const op = { kind: 'batch', ops: [
-				{ kind: 'add-folder', tree: 'services', node: folder, name: folderName, parent: svc.root },
-				{ kind: 'assign-services', node: fresh.loc, services: [...fresh.takes, folder] },
-				setOp(folder, renamed),
-			] };
-			const p = await ask(out, op);
-			if (!p) return;
-			confirm(ctx, out, op, p, [
-				h('div', null, h('strong', null, `Add ${ssid}, in three steps`)),
-				h('ol', { class: 'becomes' },
-					h('li', null, `New services folder ${folderName}, in Services`),
-					h('li', null, `${fresh.locName} takes ${[...fresh.takes.map((x) => ctx.name('services', x)), folderName].join(' + ')}`),
-					h('li', null, `Network ${ssid} in it: `, Object.entries(renamed).map(([path, v], i) => [i ? ', ' : '', `${group(path).label} `, shown(path, v)]))),
-				h('div', { class: 'sub' }, `It is saved as network "${id}", in Services › ${folderName}. Another location offers it too once it takes that folder.`),
-			], [
-				h('div', { class: 'sub warn' }, 'Applying restarts the Wi-Fi on each AP listed; its clients drop for a few seconds and reconnect.'),
-			]);
-			return;
-		}
-		const op = setOp(pickFolder.value, renamed);
-		const p = await ask(out, op);
+		// The set says it makes a network, and the manager refuses it where
+		// the ID is one a site or profile it would be laid together with has
+		// already, which this page may not show (0443): the next is tried.
+		const taken = new Set(nets.map((n) => n.id));
+		let id, renamed, op;
+		const next = () => {
+			id = name(ssid, d.names.network, taken);
+			taken.add(id);
+			renamed = Object.fromEntries(Object.entries(values).map(([p, v]) => [p.replace(/^network\.new\./, `network.${id}.`), v]));
+			op = { ...setOp(home, renamed), network: id };
+			return op;
+		};
+		next();
+		let tries = 0;
+		const p = await ask(out, op, box, (e) => (e.status === 409 && /with that ID already/.test(e.message) && ++tries < 20 ? next() : null));
 		if (!p) return;
-		const folderName = ctx.name('services', pickFolder.value);
 		confirm(ctx, out, op, p, [
-			h('div', null, h('strong', null, `Add ${ssid} to Services › ${folderName}`)),
+			h('div', null, h('strong', null, where.site ? `Add ${ssid} at ${home.label}` : `Add ${ssid} to ${home.label}`)),
 			h('ul', { class: 'becomes' }, Object.entries(renamed).map(([path, v]) => h('li', null, `${group(path).label}: `, shown(path, v)))),
-			h('div', { class: 'sub' }, `Every location that uses Services › ${folderName} offers it. It is saved as network "${id}".`),
+			h('div', { class: 'sub' }, where.site
+				? `It is ${home.label}’s own, saved there as network "${id}": no profile has it.`
+				: `Every site that uses ${home.label} offers it. It is saved as network "${id}".`),
 		], [
 			h('div', { class: 'sub warn' }, 'Applying restarts the Wi-Fi on each AP listed; its clients drop for a few seconds and reconnect.'),
 		]);
@@ -1537,12 +1743,9 @@ function addForm(ctx, d, where, nets, box, lib) {
 	box.replaceChildren(h('section', { class: 'panel', 'data-editing': true },
 		h('h2', null, 'Add a network'),
 		h('div', { class: 'fieldform' },
-			fresh
-				? [h('label', { class: 'field' }, h('span', { class: 'label' }, 'In a new services folder'), newName),
-					h('div', { class: 'sub' }, `No services folder applies at ${fresh.locName} yet. This one is made in Services, and ${fresh.locName} takes it.`)]
-				: folders.length > 1
-					? h('label', { class: 'field' }, h('span', { class: 'label' }, 'In'), pickFolder)
-					: h('div', { class: 'sub' }, `In Services › ${ctx.name('services', folders[0].id)}, for every location that uses it.`),
+			h('div', { class: 'sub' }, where.site
+				? `${home.label}’s own: it and what is below it offer it. No profile changes; a network for many sites is added in its profile.`
+				: `In ${home.label}, for every site that uses it.`),
 			body,
 			msg,
 			h('div', { class: 'actions' },

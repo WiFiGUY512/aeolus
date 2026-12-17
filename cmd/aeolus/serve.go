@@ -219,6 +219,8 @@ func newServer(args []string, stderr io.Writer) (*http.Server, func(), func() er
 	slog.Info("aeolus loaded", "seq", log.Seq(), "keep_state_days", *keepDays)
 	// The captures people start (0148) are kept as files beside the databases.
 	apiServer := api.New(log, sch, box, conds).WithWatch(watch).WithPcaps(filepath.Join(filepath.Dir(*db), "pcaps")).WithSessions(signins).WithVersion(version).WithUpdates(filepath.Join(filepath.Dir(*db), "update")).WithFiles(*db, *condsPath)
+	// A site's own switch login moves to the Library's logins (0440).
+	apiServer.MoveSwitchLogins()
 	// What people ask Aeolus to do is kept here, and sent on where this
 	// says (0323).
 	if _, err := apiServer.WithSuggestTo(*suggestTo); err != nil {

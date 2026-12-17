@@ -52,7 +52,7 @@ export function pathTab(cond) {
 	if (p) {
 		hops.push(p.internet
 			? hop('Internet', p.internet.target, p.internet, p.internet.address && p.internet.address !== p.internet.target && `${p.internet.target} is ${p.internet.address}.`)
-			: { top: 'Internet', main: 'not asked', sub: 'no target set', title: 'Set the internet check in a folder\'s System settings, and its APs ask it.' });
+			: { top: 'Internet', main: 'not asked', sub: 'no target set', title: 'Set the internet check in a site\'s System settings, and its APs ask it.' });
 	}
 	const said = hops.map((x) => `${x.top} ${x.main}${x.sub ? `, ${x.sub}` : ''}`).join('; ');
 

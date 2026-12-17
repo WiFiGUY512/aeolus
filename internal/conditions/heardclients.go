@@ -113,6 +113,13 @@ func nullInt(v *int) sql.NullInt64 {
 	return sql.NullInt64{Int64: int64(*v), Valid: true}
 }
 
+// heardSince reads what aps heard since a time by heard_clients_last. The
+// +ap keeps SQLite from the primary key (ap, mac, first): by that it reads
+// every row an AP has kept, a week of them, to keep the last day's. On the
+// lab's manager that was 4.5 s a call, where by time it is 8 ms (2026-12-10).
+const heardSince = `SELECT ap, mac, first, last, count, network, ssids, any, band, channel, signal, best FROM heard_clients
+		WHERE +ap IN (SELECT value FROM json_each(?1)) AND last >= ?2 ORDER BY last DESC, mac, ap LIMIT ?3`
+
 // HeardClients is what aps heard of clients asking (0413) since a time, the
 // latest heard first, at most limit.
 func (s *Store) HeardClients(aps []hierarchy.NodeID, since time.Time, limit int) ([]HeardRow, error) {
@@ -120,8 +127,7 @@ func (s *Store) HeardClients(aps []hierarchy.NodeID, since time.Time, limit int)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.db.Query(`SELECT ap, mac, first, last, count, network, ssids, any, band, channel, signal, best FROM heard_clients
-		WHERE ap IN (SELECT value FROM json_each(?1)) AND last >= ?2 ORDER BY last DESC, mac, ap LIMIT ?3`, string(ids), since.UnixMilli(), limit)
+	rows, err := s.db.Query(heardSince, string(ids), since.UnixMilli(), limit)
 	if err != nil {
 		return nil, err
 	}

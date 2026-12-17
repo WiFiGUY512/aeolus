@@ -156,7 +156,9 @@ func keyRefs(state *change.State, ap hierarchy.NodeID, now time.Time) (map[strin
 	if state.Keys != nil && state.Keys.Len() > 0 {
 		if cfg, err := state.Org.ResolveAP(ap); err == nil && !cfg.Unassigned {
 			for id, net := range cfg.Networks {
-				if net.Fields["security"].Value != "wpa2-psk" || net.Fields["enabled"].Value == false {
+				// A key is kept in a profile: a site's own network has none
+				// (0442).
+				if net.Site || net.Fields["security"].Value != "wpa2-psk" || net.Fields["enabled"].Value == false {
 					continue
 				}
 				ssid, _ := net.Fields["ssid"].Value.(string)

@@ -102,7 +102,7 @@ export async function templatePage(ctx, id) {
 		const op = { kind: 'unset-template', template: t.id, path: p };
 		const pv = await ask(box, op);
 		if (pv) confirm(ctx, box, op, pv, [h('div', null, h('strong', null, `${t.name}: clear ${group(p).title} · ${group(p).label}`)),
-			h('div', { class: 'sub' }, 'Its APs go back to what their folders set.')]);
+			h('div', { class: 'sub' }, 'Its APs go back to what their sites set.')]);
 	} }, 'Clear');
 	return {
 		main: [
@@ -111,7 +111,7 @@ export async function templatePage(ctx, id) {
 				h('div', null,
 					h('h1', null, t.name),
 					h('div', { class: 'sub' }, 'AP template ', h('span', { class: 'mono' }, t.id), ' · for ', t.boards.join(', '),
-						' · made at ', link(`/locations/${encodeURIComponent(t.at)}`, ctx.name('locations', t.at)),
+						' · made at ', link(`/sites/${encodeURIComponent(t.at)}`, ctx.name('locations', t.at)),
 						' · offered there and below')),
 				h('div', { class: 'below', style: { display: 'flex', gap: '8px' } },
 					t.can_edit && h('button', { type: 'button', class: 'button primary', onclick: () => templateEditor(ctx, d, t, fields, box) }, 'Edit settings'),
@@ -121,9 +121,9 @@ export async function templatePage(ctx, id) {
 			note,
 			box,
 			h('section', { class: 'panel' },
-				h('h2', null, 'Its settings', h('span', { class: 'note' }, 'counted as set where it is picked, ahead of that folder’s own')),
+				h('h2', null, 'Its settings', h('span', { class: 'note' }, 'counted as set where it is picked, ahead of that site’s own')),
 				paths.length === 0
-					? h('div', { class: 'sub' }, 'None yet: its APs take what their folders set.')
+					? h('div', { class: 'sub' }, 'None yet: its APs take what their sites set.')
 					: paths.map((p) => h('div', { class: 'row' },
 						h('div', { class: 'label' }, `${group(p).title} · ${group(p).label}`),
 						h('div', { class: 'value' }, value(p, t.values[p])),
@@ -131,7 +131,7 @@ export async function templatePage(ctx, id) {
 			h('section', { class: 'panel' },
 				h('h2', null, 'APs that take it'),
 				t.aps.length === 0
-					? h('div', { class: 'sub' }, 'None: no folder above an AP of its boards picks it.')
+					? h('div', { class: 'sub' }, 'None: no site above an AP of its boards picks it.')
 					: h('table', { class: 'list' },
 						h('tr', null, ['AP', 'Follows it?'].map((c) => h('th', null, c))),
 						t.aps.map((a) => h('tr', null,
@@ -165,7 +165,7 @@ function templateEditor(ctx, d, t, fields, box) {
 			return;
 		}
 		const op = { kind: 'set-template', template: t.id, values };
-		const p = await ask(out, op);
+		const p = await ask(out, op, box);
 		if (!p) return;
 		const secret = (path) => describe(d, path)?.writeOnly;
 		confirm(ctx, out, op, p, [
@@ -173,7 +173,7 @@ function templateEditor(ctx, d, t, fields, box) {
 			h('ul', { class: 'becomes' }, paths.map((path) => h('li', null,
 				`${group(path).title} · ${group(path).label}: `,
 				secret(path) ? 'a new one' : [fields[path] ? [value(path, fields[path].value), ' → '] : '', value(path, values[path])]))),
-			h('div', { class: 'sub' }, 'Its APs take these unless a folder below where it is picked, or the AP itself, sets its own.'),
+			h('div', { class: 'sub' }, 'Its APs take these unless a site below where it is picked, or the AP itself, sets its own.'),
 		], [h('div', { class: 'sub warn' }, 'Applying a radio or country setting restarts the Wi-Fi on each AP listed; clients drop for a few seconds and reconnect.')]);
 	};
 	box.replaceChildren(h('section', { class: 'panel', 'data-editing': true },
@@ -194,7 +194,7 @@ function aboutEditor(ctx, t, box) {
 	const out = h('div', { class: 'edit flush' });
 	const review = async () => {
 		const op = { kind: 'edit-template', template: t.id, name: name.value.trim(), boards: boardsOf(boards.value) };
-		const p = await ask(out, op);
+		const p = await ask(out, op, box);
 		if (p) confirm(ctx, out, op, p, [h('div', null, h('strong', null, `${op.name}, for ${op.boards.join(', ')}`))]);
 	};
 	box.replaceChildren(h('section', { class: 'panel', 'data-editing': true },
@@ -241,7 +241,7 @@ export async function templatesTab(ctx, here, page, edit, shared) {
 				return h('div', null, h('strong', null, `${path.slice('templates.'.length)} APs below ${page.node.name} take `,
 					t ? templates.find((x) => x.id === t)?.name ?? t : 'no template: none is picked above', t && id === UNSET ? ', the one picked above' : ''));
 			}),
-			h('div', { class: 'sub' }, 'A template’s settings count as set here, ahead of this folder’s own; folders below and the APs themselves keep what they set.'),
+			h('div', { class: 'sub' }, 'A template’s settings count as set here, ahead of this site’s own; sites below and the APs themselves keep what they set.'),
 		],
 	};
 	let save = edit && shared;
@@ -322,7 +322,7 @@ function importForm(ctx, here, nodeName, f, taken, box) {
 	const review = async () => {
 		const op = { kind: 'add-template', template: freeID(name.value, taken), name: name.value.trim(), parent: here,
 			boards: boardsOf(boards.value), default: pick.checked, values: f.values };
-		const p = await ask(out, op);
+		const p = await ask(out, op, box);
 		if (p) confirm(ctx, out, op, p, [h('div', null, h('strong', null, `Import ${op.name} at ${nodeName}`)),
 			h('div', { class: 'sub' }, `For ${op.boards.join(', ')}, offered at ${nodeName} and below${op.default ? ', and picked here for those boards nothing is picked for here yet' : ''}, with ${paths.length} setting${paths.length === 1 ? '' : 's'}.`)],
 		[h('div', { class: 'sub warn' }, 'Where it is picked, its radio and country settings restart the Wi-Fi on the APs it reaches; clients drop for a few seconds and reconnect.')]);
@@ -370,7 +370,7 @@ function newTemplate(ctx, here, nodeName, seen, box) {
 	const out = h('div', { class: 'edit flush' });
 	const review = async () => {
 		const op = { kind: 'add-template', template: slug(name.value), name: name.value.trim(), parent: here, boards: boardsOf(boards.value), default: pick.checked };
-		const p = await ask(out, op);
+		const p = await ask(out, op, box);
 		if (p) confirm(ctx, out, op, p, [h('div', null, h('strong', null, `New template ${op.name} at ${nodeName}`)),
 			h('div', { class: 'sub' }, `For ${op.boards.join(', ')}, offered at ${nodeName} and below${op.default ? ', and picked here for those boards nothing is picked for here yet' : ''}. It has no settings until you give it some.`)]);
 	};

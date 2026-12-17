@@ -9,6 +9,7 @@
 /etc/hotplug.d/net/60-aeolus-gi
 /etc/hotplug.d/net/61-aeolus-power
 /etc/ssl/certs/aeolus-manager.crt
+/etc/apk/ca.pem
 /usr/sbin/aeolus-agent
 /usr/sbin/aeolus-prober
 /usr/sbin/aeolus-rrm

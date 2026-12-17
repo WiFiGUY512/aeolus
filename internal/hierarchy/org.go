@@ -37,7 +37,7 @@ func (o *Org) Clone() *Org {
 func (o *Org) AssignServices(at NodeID, folders []NodeID) error {
 	for _, f := range folders {
 		if _, ok := o.Services.Node(f); !ok {
-			return fmt.Errorf("%w: service folder %s", ErrNotFound, f)
+			return fmt.Errorf("%w: profile %s", ErrNotFound, f)
 		}
 	}
 	return o.Locations.Set(at, ServicesPath, append([]NodeID(nil), folders...))
@@ -81,14 +81,17 @@ type TemplateUse struct {
 }
 
 // Network is one network's fields as resolved at the service folder that
-// provides it.
+// provides it, with what the AP's sites set of it over those (0442). Site
+// says the network is a site's own, which no profile of the AP's has: From
+// is then the Locations node that names its SSID.
 type Network struct {
 	From   NodeID
+	Site   bool
 	Fields map[string]Resolved
 }
 
 // ResolveAP resolves an AP's Location fields, then the networks of every
-// service folder assigned to it.
+// service folder assigned to it, with what its sites set of them (0442).
 func (o *Org) ResolveAP(ap NodeID) (APConfig, error) {
 	n, ok := o.Locations.Node(ap)
 	if !ok || n.Kind != KindAP {
@@ -100,35 +103,107 @@ func (o *Org) ResolveAP(ap NodeID) (APConfig, error) {
 		return cfg, nil
 	}
 	delete(cfg.Location, ServicesPath)
+	services, networks, err := o.networksAt(ap, cfg.Location)
+	if err != nil {
+		return APConfig{}, err
+	}
+	cfg.Services, cfg.Networks = services, networks
+	for p := range cfg.Location {
+		if _, _, ok := splitNetworkPath(p); ok {
+			delete(cfg.Location, p)
+		}
+	}
+	return cfg, nil
+}
 
-	if r, ok := o.Locations.Resolve(ap, ServicesPath); ok {
+// NetworksAt is the networks a Locations node offers, as ResolveAP has them
+// for an AP there: its profiles' and its sites' (0442), and the profiles.
+func (o *Org) NetworksAt(node NodeID) ([]NodeID, map[string]Network, error) {
+	if _, ok := o.Locations.Node(node); !ok {
+		return nil, nil, fmt.Errorf("%w: %s", ErrNotFound, node)
+	}
+	return o.networksAt(node, o.Locations.ResolveAll(node))
+}
+
+// networksAt gathers the networks of the profiles a Locations node takes,
+// then lays what its sites set of networks over them (0442), from fields,
+// the node's resolved ones. A site's value replaces a profile's, but not
+// one the profile locks. A network no profile here has is a site's own
+// where a site names its SSID; what a site sets of a network that is
+// neither, as one a profile no longer has or that the profiles here do not
+// offer, reaches no AP.
+func (o *Org) networksAt(node NodeID, fields map[Path]Resolved) ([]NodeID, map[string]Network, error) {
+	var services []NodeID
+	networks := map[string]Network{}
+	if r, ok := o.Locations.Resolve(node, ServicesPath); ok {
 		folders, ok := r.Value.([]NodeID)
 		if !ok {
-			return APConfig{}, fmt.Errorf("%s at %s is not a list of service folders", ServicesPath, r.From)
+			return nil, nil, fmt.Errorf("%s at %s is not a list of profiles", ServicesPath, r.From)
 		}
-		cfg.Services = folders
+		services = folders
 	}
-	for _, f := range cfg.Services {
+	for _, f := range services {
 		if _, ok := o.Services.Node(f); !ok {
-			return APConfig{}, fmt.Errorf("%w: service folder %s", ErrNotFound, f)
+			return nil, nil, fmt.Errorf("%w: profile %s", ErrNotFound, f)
 		}
 		for p, r := range o.Services.ResolveAll(f) {
 			id, field, ok := splitNetworkPath(p)
 			if !ok {
 				continue
 			}
-			net, seen := cfg.Networks[id]
+			net, seen := networks[id]
 			if seen && net.From != f {
-				return APConfig{}, &NetworkConflictError{Network: id, A: net.From, B: f}
+				return nil, nil, &NetworkConflictError{Network: id, A: net.From, B: f}
 			}
 			if !seen {
 				net = Network{From: f, Fields: map[string]Resolved{}}
 			}
 			net.Fields[field] = r
-			cfg.Networks[id] = net
+			networks[id] = net
 		}
 	}
-	return cfg, nil
+	own := map[string]map[string]Resolved{}
+	for p, r := range fields {
+		id, field, ok := splitNetworkPath(p)
+		if !ok {
+			continue
+		}
+		if own[id] == nil {
+			own[id] = map[string]Resolved{}
+		}
+		own[id][field] = r
+	}
+	for id, set := range own {
+		net, ok := networks[id]
+		if !ok {
+			ssid, named := set["ssid"]
+			if !named {
+				continue
+			}
+			net = Network{From: ssid.From, Site: true, Fields: map[string]Resolved{}}
+		}
+		for field, r := range set {
+			if cur, has := net.Fields[field]; has && cur.Origin == OriginLocked {
+				continue
+			}
+			net.Fields[field] = r
+		}
+		networks[id] = net
+	}
+	return services, networks, nil
+}
+
+// EachNetworkSet calls fn for every network field set in either tree: the
+// profiles' first, then what sites and APs set (0442), in no order within
+// each. A node's ID is said without its tree: one ID may be in both.
+func (o *Org) EachNetworkSet(fn func(node NodeID, p Path, v Value)) {
+	for _, t := range []*Tree{o.Services, o.Locations} {
+		t.EachSet(func(n NodeID, p Path, v Value) {
+			if strings.HasPrefix(string(p), networkPrefix) {
+				fn(n, p, v)
+			}
+		})
+	}
 }
 
 // NetworkIDs returns the networks in an APConfig, sorted.

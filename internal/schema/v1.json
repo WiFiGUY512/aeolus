@@ -120,7 +120,14 @@
           "properties": {
             "addresses": { "type": "array", "items": { "$ref": "#/$defs/host" }, "maxItems": 16, "description": "The switches the manager reads to find a client's way out (0168): each an Arista switch's name or address, with :port where its eAPI is not on 443. The manager asks each, when someone opens a client's path, what its LLDP, MAC table, ARP and routes say, with show commands alone. Never sent to an AP." },
             "user": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,32}$", "description": "The user the manager signs in to those switches as: one of their own, read-only (role network-operator)." },
-            "password": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[^\\x00-\\x1f]+$", "writeOnly": true, "description": "That user's password. Sealed, and never sent to an AP." }
+            "password": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[^\\x00-\\x1f]+$", "writeOnly": true, "description": "That user's password. Sealed, and never sent to an AP." },
+            "login": { "$ref": "#/$defs/id", "description": "The Library's switch login the switches here are read with (0440), site-wide: each of system.switches.addresses but those picked a login of their own under system.switches.by. Set at the Org, every site's. Only an Org admin sets it. Never sent to an AP." },
+            "by": {
+              "type": "object",
+              "description": "Switches read with a login of their own, in place of the site's (0440): system.switches.by.<login> is their names or addresses, each with :port where it does not answer on its usual one. Only an Org admin sets them, as naming a switch sends it the login's secret. Never sent to an AP.",
+              "propertyNames": { "$ref": "#/$defs/id" },
+              "additionalProperties": { "type": "array", "items": { "$ref": "#/$defs/host" }, "maxItems": 16 }
+            }
           }
         },
         "place": {
@@ -177,6 +184,8 @@
     },
     "network": {
       "x-aeolus-tree": "services",
+      "x-aeolus-also": "locations",
+      "description": "Networks, by ID. Made in a profile (0013); a site or AP may set any of a network's fields too, its own over the profile's, and have networks of its own that no profile has (0442).",
       "type": "object",
       "propertyNames": { "$ref": "#/$defs/networkId" },
       "additionalProperties": { "$ref": "#/$defs/network" }

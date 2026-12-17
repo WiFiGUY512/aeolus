@@ -1,6 +1,7 @@
 // A node's values, grouped as in the mockup, each with where it comes from.
 
 import { h } from '../dom.js';
+import { manyOf } from '../words.js';
 import { group, value, whence, hint } from '../format.js';
 import { followButton } from './follow.js';
 import { describe, input, put } from './edit.js';
@@ -141,7 +142,7 @@ export function fieldPanels(ctx, tree, here, fields, edit, save) {
 						box];
 					}));
 		});
-	if (!panels.length) return h('div', { class: 'banner info' }, 'Nothing is set here or in the folders above.');
+	if (!panels.length) return h('div', { class: 'banner info' }, `Nothing is set here or in the ${manyOf(tree)} above.`);
 	return h('div', { class: 'fieldgrid' }, panels);
 }
 

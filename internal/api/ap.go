@@ -170,7 +170,7 @@ func (s *Server) enroll(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, hierarchy.ErrExists):
 			err = &apiError{http.StatusConflict, fmt.Sprintf("%s enrolled at the same moment: try again", id)}
 		case errors.Is(err, hierarchy.ErrNotFound):
-			err = &apiError{http.StatusServiceUnavailable, "this manager has no Landing Zone yet"}
+			err = &apiError{http.StatusServiceUnavailable, "this manager has no New APs yet"}
 		}
 		s.fail(w, r, "", err)
 		return

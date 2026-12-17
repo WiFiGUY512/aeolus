@@ -11,7 +11,7 @@ import (
 
 // The switches' ports as choke points (0357). Only a port that matters to
 // Wi-Fi is judged: one an AP is plugged in to, a link to another switch
-// the manager reads, or the port the switch's way out leaves by.
+// the manager reads, or its uplink, the port its default route leaves by.
 //
 // A minute of such a port is full where it ran at SwitchFullPct of its link
 // or more on average, either way: SwitchFullMinutes of them in the last
@@ -28,11 +28,12 @@ const (
 	SwitchUnreadAfter = 5 * time.Minute
 )
 
-// The parts a switch's port has in the APs' way out.
+// The parts a switch's port has in the APs' way out: its uplink is the
+// port its default route leaves by.
 const (
 	PortAP      = "ap"      // an AP is plugged in to it
 	PortSwitch  = "switch"  // it links to another switch the manager reads
-	PortGateway = "gateway" // the switch's default route leaves by it
+	PortGateway = "gateway" // its uplink: the switch's default route leaves by it
 )
 
 // SwitchPort is a port of a switch that matters to Wi-Fi: its Role, and who
@@ -123,7 +124,7 @@ func switchTrouble(ms []conditions.SwitchMinute, now time.Time) map[string]*swit
 	return by
 }
 
-// portSaid says a port by what is there: "Ethernet28, its way out, to
+// portSaid says a port by what is there: "Ethernet28, its uplink, to
 // tower-switch".
 func portSaid(p SwitchPort) string {
 	switch p.Role {
@@ -133,9 +134,9 @@ func portSaid(p SwitchPort) string {
 		return fmt.Sprintf("%s, its link to %s", p.Port, p.Peer)
 	case PortGateway:
 		if p.Peer != "" {
-			return fmt.Sprintf("%s, its way out, to %s", p.Port, p.Peer)
+			return fmt.Sprintf("%s, its uplink, to %s", p.Port, p.Peer)
 		}
-		return p.Port + ", its way out"
+		return p.Port + ", its uplink"
 	}
 	return p.Port
 }

@@ -131,16 +131,27 @@ func (s *Store) AddActionWith(ap hierarchy.NodeID, kind, target, actor string, p
 	return s.action(id)
 }
 
+// An AP's open actions are read by actions_open, the index of those
+// pending or running alone. By actions_ap, SQLite read every action an AP
+// has kept to find the few open: on the lab's manager ~2,900 an AP, ~10 MB
+// with their client tests' details, on each agent poll and each AP's page,
+// 1.6 s for the fleet, holding the write lock for expire's part (2026-12-10).
+// Each names the index's own term, state IN ('pending', 'running'), so the
+// index fits, and INDEXED BY, so a planner that would pass it over fails.
+const (
+	expireOpen  = `UPDATE actions INDEXED BY actions_open SET state = 'expired', done_at = ? WHERE ap = ? AND state IN ('pending', 'running') AND at < ?`
+	pendingOpen = ` FROM actions INDEXED BY actions_open WHERE ap = ? AND state IN ('pending', 'running') AND state = 'pending' ORDER BY id`
+)
+
 // expire marks an AP's actions that waited too long.
 func (s *Store) expire(ap hierarchy.NodeID) {
-	s.db.Exec(`UPDATE actions SET state = 'expired', done_at = ? WHERE ap = ? AND state IN ('pending', 'running') AND at < ?`,
-		stamp(s.now()), string(ap), stamp(s.now().Add(-ActionWait)))
+	s.db.Exec(expireOpen, stamp(s.now()), string(ap), stamp(s.now().Add(-ActionWait)))
 }
 
 // PendingActions is what waits for an AP, not yet taken up, oldest first.
 func (s *Store) PendingActions(ap hierarchy.NodeID) ([]Action, error) {
 	s.expire(ap)
-	return s.actions(`SELECT `+actionCols+` FROM actions WHERE ap = ? AND state = 'pending' ORDER BY id`, string(ap))
+	return s.actions(`SELECT `+actionCols+pendingOpen, string(ap))
 }
 
 // ClaimActions hands an AP what waits for it, and marks each running, in
@@ -152,7 +163,7 @@ func (s *Store) ClaimActions(ap hierarchy.NodeID) ([]Action, error) {
 		return nil, err
 	}
 	defer tx.Rollback()
-	rows, err := tx.Query(`SELECT id FROM actions WHERE ap = ? AND state = 'pending' ORDER BY id`, string(ap))
+	rows, err := tx.Query(`SELECT id`+pendingOpen, string(ap))
 	if err != nil {
 		return nil, err
 	}

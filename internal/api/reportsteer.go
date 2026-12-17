@@ -24,6 +24,74 @@ type steerState struct {
 	// Clients is what it does to each client on the AP now (0355), of
 	// those it has something to say of; an older agent says none.
 	Clients []steerClient `json:"clients,omitempty"`
+	// For the map of clients and the radios that hear them (0436): of
+	// each client on the AP, the bands it said it can use and what it said
+	// it hears (802.11k); and the clients the AP heard and does not serve,
+	// by probe or scan radio. An older agent says neither.
+	Radios []steerRadio       `json:"radios,omitempty"`
+	Heard  []steerHeardClient `json:"heard,omitempty"`
+}
+
+// steerRadio is what one client on the AP said of itself (0436): the bands
+// it said, as it joined, it can use (its Supported Operating Classes),
+// where it said; how strongly it said it hears the AP, in dBm, and how
+// many seconds ago (802.11k); and the same of other BSSIDs, the strongest
+// first.
+type steerRadio struct {
+	MAC      string       `json:"mac"`
+	Said     []string     `json:"said,omitempty"`
+	Hears    *int         `json:"hears,omitempty"`
+	HearsAgo *int         `json:"hears_ago,omitempty"`
+	Others   []steerHears `json:"others,omitempty"`
+}
+
+type steerHears struct {
+	BSSID string `json:"bssid"`
+	DBM   int    `json:"dbm"`
+	Ago   int    `json:"ago"`
+}
+
+// steerHeardClient is one client the AP heard and does not serve (0436), on a
+// band: how strongly, how many seconds ago, and whether by the scan radio
+// rather than by its probe.
+type steerHeardClient struct {
+	MAC    string `json:"mac"`
+	Band   string `json:"band"`
+	Signal int    `json:"signal"`
+	Ago    int    `json:"ago"`
+	Scan   bool   `json:"scan,omitempty"`
+}
+
+// steerHeardMost and steerHearsMost are how long ago, in seconds, what
+// the map of clients is told may be: the agent keeps what it heard of a
+// client five minutes, and what a client said it hears fifteen.
+const (
+	steerHeardMost = 300
+	steerHearsMost = 900
+)
+
+func (r steerRadio) ok() bool {
+	if !macRE.MatchString(r.MAC) || len(r.Said) > 3 || len(r.Others) > 8 || (r.Hears == nil) != (r.HearsAgo == nil) {
+		return false
+	}
+	for _, b := range r.Said {
+		if !bands[b] {
+			return false
+		}
+	}
+	if r.Hears != nil && (*r.Hears < -127 || *r.Hears > 0 || *r.HearsAgo < 0 || *r.HearsAgo > steerHearsMost) {
+		return false
+	}
+	for _, o := range r.Others {
+		if !macRE.MatchString(o.BSSID) || o.DBM < -127 || o.DBM > 0 || o.Ago < 0 || o.Ago > steerHearsMost {
+			return false
+		}
+	}
+	return true
+}
+
+func (h steerHeardClient) ok() bool {
+	return macRE.MatchString(h.MAC) && bands[h.Band] && h.Signal >= -127 && h.Signal < 0 && h.Ago >= 0 && h.Ago <= steerHeardMost
 }
 
 // steerClient is what steering does to one client on the AP now (0355),
@@ -187,7 +255,8 @@ func (n steerNetwork) ok() bool {
 }
 
 // clean keeps of an AP's word on its steering what is well said, and no
-// more than a report may hold: 32 networks and 50 askings. The rest is left
+// more than a report may hold: 32 networks, 50 askings, and 128 clients
+// each for the map. The rest is left
 // out, as with its own networks (0137), and the report taken.
 func (s *steerState) clean() *steerState {
 	if s == nil {
@@ -210,6 +279,14 @@ func (s *steerState) clean() *steerState {
 	s.Clients = slices.DeleteFunc(s.Clients, func(c steerClient) bool { return !c.ok() })
 	if len(s.Clients) > 64 {
 		s.Clients = s.Clients[:64]
+	}
+	s.Radios = slices.DeleteFunc(s.Radios, func(r steerRadio) bool { return !r.ok() })
+	if len(s.Radios) > 128 {
+		s.Radios = s.Radios[:128]
+	}
+	s.Heard = slices.DeleteFunc(s.Heard, func(h steerHeardClient) bool { return !h.ok() })
+	if len(s.Heard) > 128 {
+		s.Heard = s.Heard[:128]
 	}
 	return s
 }

@@ -6,7 +6,7 @@ import { h } from '../dom.js';
 import { inviteOf, register } from '../api.js';
 import { when } from '../format.js';
 
-const TREE = { locations: 'Locations', services: 'Services' };
+const TREE = { locations: 'Sites', services: 'Profiles' };
 
 // registerPage is the page an invite's link opens (0336): it reads the
 // invite, then shows the form to join by it.

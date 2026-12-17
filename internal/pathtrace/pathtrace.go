@@ -356,7 +356,7 @@ func notRead(name string) string {
 	if name == "" {
 		return "the switch the way goes to is not one the manager reads"
 	}
-	return fmt.Sprintf("%s is not one the manager reads: add its address in System, Switches the manager reads", name)
+	return fmt.Sprintf("%s is not one the manager reads: add it under Wired, Switches, with a login of the Library", name)
 }
 
 // bandName is a band as a hop's note says it.

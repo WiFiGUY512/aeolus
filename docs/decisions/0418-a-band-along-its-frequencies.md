@@ -26,3 +26,18 @@
 - **A busy stretch, a neighbour and an AP's block can be read at a glance:** B205's kind of fault, or an AP set beside a busy one.
 - **It draws only what the reports already carry:** each radio's channel and width, RRM's ratings and the networks heard. Nothing new is asked of an AP, and nothing is stored.
 - **An AP with RRM off rates no channels,** and adds nothing to the busy chart.
+
+## Amended 2026-12-10: the air in one picture
+
+Griff found the dots of the busy chart and the networks heard gave little at a glance and had no weight. He chose one picture of the air from two sketches. It replaces those two charts; "Where each radio is" stays above it.
+
+- **On the air:** one chart on the same MHz axis, its signal in dBm up the side.
+  - **Our blocks are shaded,** in the band's colour, behind the rest. Each is named above it: by the AP where one AP holds it and the name fits, otherwise by how many APs share it. Pointing at it names them all.
+  - **Each radio heard is a hump** as high as the AP that hears it best hears it, coloured by its kind: rogue as bad, suspect as a warning, known as fine, the rest grey.
+    - One radio's several networks are one hump, labelled "Ruckus ×3 · −29". Our own APs' networks are grouped by the AP. Others' are grouped by their BSSIDs with the first byte left out (OpenWrt and others vary it by the locally administered bit) and the low four bits of the last byte left out (Ruckus, Cisco and others count networks by them). On 2.4 GHz, 14 BSSIDs were 7 radios.
+    - A label is left off where it would land on another's.
+    - A hump is 20 MHz at the network's channel: what the airspace carries has no width.
+  - **One of our own APs heard is a dotted outline,** with no fill and no label, named on pointing at it. Its block is shaded already, and Neighbours shows how our APs hear each other.
+  - **How busy each rated channel is:** a strip under it, shaded by the middle AP's reading. Its percentage is written where it fits. Pointing at it gives the busiest AP's reading too.
+  - **The signal axis runs to the strongest heard:** a neighbour at −14 dBm is no longer cut off at −20.
+- **Stranger SSIDs stay off the chart's words,** as before; a radio is named by its maker. A suspect that reads as one of our SSIDs says which.

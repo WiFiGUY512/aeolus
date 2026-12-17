@@ -11,7 +11,7 @@ The manager stays out of the data path. If it's down, the APs keep serving Wi-Fi
 
 You need Debian 13 (or Ubuntu) with systemd, on amd64 or arm64, with about 2 GB of memory and 16 GB of disk, reachable by the APs on TCP 8443.
 
-**From a release file,** the file for your host's architecture (`aeolus-<tag>-linux-amd64.tar.gz`, or `-arm64` on a Raspberry Pi or another arm64 board), as root:
+**From a release file,** the file for your host's architecture (`aeolus-<tag>-linux-amd64.tar.gz`, or `-arm64` on a Raspberry Pi or another arm64 board), as root. [Getting started](getting-started.md#1-fetch-the-manager) has a block that fetches the newest one and checks it. Then:
 
 ```sh
 tar -xzf aeolus-<tag>-linux-amd64.tar.gz
@@ -54,7 +54,7 @@ What that does:
 1. It fetches the manager's certificate and prints its fingerprint. Every later download is pinned to that certificate.
    - To check it up front, pass the fingerprint the manager shows: `| sh -s -- -f <sha256>`.
 2. It reads the list of every file an AP needs, with each file's SHA-256, then fetches and checks each one. Where LuCI is installed, its Aeolus page comes too.
-3. It joins the AP to the manager. The AP waits in the **Landing Zone**.
+3. It joins the AP to the manager. The AP waits in **New APs**.
 
 Options, after `sh -s --`:
 
@@ -64,9 +64,9 @@ Options, after `sh -s --`:
 | `-u <port>` | The uplink port that carries the VLANs. Otherwise the one the default route leaves by. |
 | `-n` | Install only; join a manager later, from LuCI's Aeolus page. |
 
-Then in the manager, open **Landing Zone**, open the AP, and **Move…** it into a folder: moving it out of Landing Zone adopts it.
+Then in the manager, open **New APs**, open the AP, and **Move…** it (in its **⋯** menu) into a site: moving it out of New APs adopts it.
 
-- Its settings come from that folder, and its agent installs the packages Aeolus needs (full wpad, vxlan, usteer and a few ucode modules) through the manager's copy of OpenWrt's feeds.
+- Its settings come from that site, and its agent installs the packages Aeolus needs (full wpad, vxlan, usteer and a few ucode modules) through the manager's copy of OpenWrt's feeds.
 - The AP restarts its Wi-Fi once, with the settings it was given.
 - It keeps its address. Where its bridge doesn't filter VLANs yet, as a fresh OpenWrt's doesn't, Aeolus has it filter them and moves the AP's own interface to VLAN 1 of it, with the same MAC and DHCP client id, so a reservation made for the AP beforehand still matches.
 
@@ -87,4 +87,4 @@ A manager put up from a release file is updated by hand for now, with a newer fi
 
 ## Checking it
 
-The Org's **APs** tab shows each AP and whether it runs what it was given, and **Problems** its alerts. **Settings**, **This manager**, shows the manager's own state.
+The Org's **APs** tab shows each AP and whether it runs what it was given, and **Health** its alerts. **Settings**, **This manager**, shows the manager's own state.

@@ -65,7 +65,7 @@ func TestClientPath(t *testing.T) {
 	}
 	// Some set, not all.
 	set(map[string]any{"system.switches.addresses": []any{host}})
-	if _, got = f.do("GET", "/v1/clients/"+mac+"/path", "griff", nil); !strings.Contains(got["error"].(string), "a user and its password") {
+	if _, got = f.do("GET", "/v1/clients/"+mac+"/path", "griff", nil); !strings.Contains(got["error"].(string), "no login is picked") {
 		t.Fatalf("half set: %v", got)
 	}
 

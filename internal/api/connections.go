@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net"
 	"net/http"
@@ -289,6 +290,7 @@ func (s *Server) clientList(w http.ResponseWriter, r *http.Request, c call) erro
 	}
 	type entry struct {
 		conditions.Client
+		OnNow   bool   `json:"on_now,omitempty"`
 		APName  string `json:"ap_name"`
 		Maker   string `json:"maker,omitempty"`
 		Private bool   `json:"private,omitempty"`
@@ -298,16 +300,32 @@ func (s *Server) clientList(w http.ResponseWriter, r *http.Request, c call) erro
 		Recent joinsRecent `json:"recent"`
 	}
 	out := []entry{}
+	// The Org's history list cannot infer presence from the first page
+	// of the live list (0445). Test only the MACs it will display.
+	var current *presence
+	if q.Get("presence") == "1" {
+		ctx, cancel := context.WithTimeout(r.Context(), summaryTimeout)
+		defer cancel()
+		current, _, err = s.currentClients(ctx, c, aps, time.Now(), nil, nil)
+		if err != nil {
+			return err
+		}
+	}
 	own := testClients(c.state)
 	for _, cl := range list {
 		e := entry{Client: cl, Tester: testerOf(c, own, cl.MAC), Recent: recent[cl.MAC]}
+		e.OnNow = current != nil && current.clients[cl.MAC] != nil
 		if n, ok := t.Node(cl.AP); ok {
 			e.APName = n.Name
 		}
 		e.Maker, e.Private = oui.Lookup(cl.MAC)
 		out = append(out, e)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"clients": out, "total": total, "hours": hours})
+	answer := map[string]any{"clients": out, "total": total, "hours": hours}
+	if current != nil {
+		answer["unknown"] = current.coverage.Total - current.coverage.Heard
+	}
+	writeJSON(w, http.StatusOK, answer)
 	return nil
 }
 

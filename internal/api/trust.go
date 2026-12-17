@@ -62,7 +62,7 @@ func (s *Server) fleetTrust(state *change.State, now time.Time) (ssids, bssids [
 		return s.trust.ssids, s.trust.bss
 	}
 	seen := map[string]bool{}
-	state.Org.Services.EachSet(func(_ hierarchy.NodeID, p hierarchy.Path, v hierarchy.Value) {
+	state.Org.EachNetworkSet(func(_ hierarchy.NodeID, p hierarchy.Path, v hierarchy.Value) {
 		if ssid, ok := v.(string); ok && ssid != "" && strings.HasPrefix(string(p), "network.") && strings.HasSuffix(string(p), ".ssid") && !seen[ssid] {
 			seen[ssid] = true
 			ssids = append(ssids, ssid)

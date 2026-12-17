@@ -735,3 +735,35 @@ func (s *Store) JoinedSince(since time.Time) ([]Joined, error) {
 		return j, nil
 	})
 }
+
+// bandsJoined is the bands each client of a list joined on since a time, by
+// connections_mac: a few rows a client.
+const bandsJoined = `SELECT DISTINCT mac, band FROM connections
+	WHERE mac IN (SELECT value FROM json_each(?1)) AND started >= ?2 ORDER BY mac, band`
+
+// BandsJoined is the bands each client tried to join on since a time, of
+// the MACs asked about, lower case (0436): a client that tried a band can
+// use it, whether or not it got on.
+func (s *Store) BandsJoined(macs []string, since time.Time) (map[string][]string, error) {
+	out := map[string][]string{}
+	if len(macs) == 0 {
+		return out, nil
+	}
+	ids, err := json.Marshal(macs)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.db.Query(bandsJoined, string(ids), since.UnixMilli())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var mac, band string
+		if err := rows.Scan(&mac, &band); err != nil {
+			return nil, err
+		}
+		out[mac] = append(out[mac], band)
+	}
+	return out, rows.Err()
+}

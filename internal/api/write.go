@@ -39,6 +39,8 @@ func (s *Server) prepare(op change.Op) (change.Op, error) {
 	switch op.Kind {
 	case change.AddKey, change.SetKey, change.RemoveKey:
 		return s.prepareKey(s.log.Snapshot(), op, time.Now())
+	case change.SetSwitchLogin:
+		return s.prepareSwitchLogin(s.log.Snapshot(), op)
 	case change.CreateOrg:
 		return op, badRequest("the Org is created on the manager host with aeolus init")
 	case change.IssueToken:
@@ -52,7 +54,7 @@ func (s *Server) prepare(op change.Op) (change.Op, error) {
 		// A password is never sent as a change, hashed or not (0176).
 		return op, badRequest("a password is set by its own route, never as a change; on the manager host, aeolus password sets a temporary one")
 	case change.SetConcentrator, change.RemoveConcentrator, change.SetVNI, change.RemoveVNI:
-		return op, badRequest("the library's concentrators are retired (0085): a tunnel is set in Interfaces, as concentrators.<name> on a folder or AP (0055)")
+		return op, badRequest("the library's concentrators are retired (0085): a tunnel is set in Interfaces, as concentrators.<name> on a site or AP (0055)")
 	case change.AddTemplate, change.SetTemplate:
 		// A template's values are Locations fields, checked and sealed as
 		// they are (0085); an imported template comes with them (0090).

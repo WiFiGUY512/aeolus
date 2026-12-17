@@ -83,6 +83,10 @@ type Server struct {
 	limiter  *sessions.Limiter // failed sign-ins and tokens, which lock for a while (0176)
 }
 
+// Source is where the manager's code is kept, as the About box says
+// (0441).
+const Source = "https://github.com/WiFiGUY512/aeolus"
+
 // New returns a Server. The log should be opened with Check(sch) as its
 // commit check. conds records what APs say and do (0039).
 func New(log *changelog.Log, sch *schema.Schema, box *secret.Box, conds *conditions.Store) *Server {
@@ -166,6 +170,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /v1/threats", s.auth(s.threatsList))
 	mux.Handle("GET /v1/usage", s.auth(s.usageView))
 	mux.Handle("GET /v1/clients", s.auth(s.clientList))
+	mux.Handle("GET /v1/summary", s.auth(s.summary))
 	mux.Handle("GET /v1/wired", s.auth(s.wiredList))
 	// The devices the APs heard asking that are on none of their networks
 	// (0413).
@@ -199,6 +204,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("DELETE /v1/pcaps/{id}", s.auth(s.pcapDelete))
 	mux.Handle("GET /v1/roaming", s.auth(s.roaming))
 	mux.Handle("GET /v1/sticky", s.auth(s.sticky))
+	mux.Handle("GET /v1/clientmap", s.auth(s.clientMap))
 	mux.Handle("GET /v1/leaving", s.auth(s.leaving))
 	mux.Handle("GET /v1/compatibility", s.auth(s.compatibility))
 	mux.Handle("GET /v1/ssh", s.auth(s.sshKeys))
@@ -446,9 +452,12 @@ func status(err error) int {
 	var fe *schema.FieldError
 	var ce *hierarchy.NetworkConflictError
 	var pe *change.TemplatePickError
+	var lp *change.LoginPickError
 	switch {
 	case errors.As(err, &ae):
 		return ae.code
+	case errors.As(err, &lp), errors.Is(err, library.ErrBadLogin):
+		return http.StatusBadRequest
 	case errors.Is(err, change.ErrForbidden), errors.Is(err, change.ErrUnknownActor):
 		return http.StatusForbidden
 	case errors.Is(err, change.ErrFull):
@@ -464,11 +473,11 @@ func status(err error) int {
 	case errors.Is(err, access.ErrInviteGives), errors.Is(err, change.ErrNoExpiry), errors.Is(err, change.ErrBadNote), errors.Is(err, change.ErrBadName):
 		return http.StatusBadRequest
 	case errors.Is(err, library.ErrNoConcentrator), errors.Is(err, library.ErrNoVNI), errors.Is(err, keys.ErrNoKey),
-		errors.Is(err, library.ErrNoTemplate):
+		errors.Is(err, library.ErrNoTemplate), errors.Is(err, library.ErrNoLogin):
 		return http.StatusNotFound
 	case errors.Is(err, library.ErrTemplateExists):
 		return http.StatusConflict
-	case errors.Is(err, change.ErrBadKey):
+	case errors.Is(err, change.ErrBadKey), errors.Is(err, change.ErrNotNewNetwork):
 		return http.StatusBadRequest
 	case errors.Is(err, keys.ErrKeyExists), errors.Is(err, keys.ErrTooMany):
 		return http.StatusConflict

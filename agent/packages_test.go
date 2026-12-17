@@ -325,8 +325,15 @@ const agentRestart = `ubus call rc init {"name":"aeolus","action":"restart"}`
 // agentStart starts what of the agent is not running, the same way (0237).
 const agentStart = `ubus call rc init {"name":"aeolus","action":"start"}`
 
+// fakeUci gives the agent's URL, and, where a test writes $ROOT/uci, the keys
+// it has there, one key=value a line; a key it lacks is not there, as uci
+// -q get says by its exit.
 const fakeUci = `#!/bin/sh
 [ "$*" = "-q get aeolus.agent.url" ] && echo https://manager:8443
+if [ -f "$ROOT/uci" ] && [ "$1" = -q ] && [ "$2" = get ]; then
+	awk -v k="$3" 'index($0, k "=") == 1 { print substr($0, length(k) + 2); f = 1; exit } END { exit !f }' "$ROOT/uci"
+	exit
+fi
 exit 0
 `
 
@@ -1250,6 +1257,44 @@ func TestPackagesFeedsThroughTheManager(t *testing.T) {
 	}
 }
 
+// apk trusts /etc/apk/ca.pem alone where it is there (OpenWrt main, 11-29),
+// so the manager's certificate goes there, after ca-bundle's: made once,
+// made again where either part changed, and ca-bundle's own file left as it
+// ships. Without ca-bundle's, the manager's alone (2026-12-10).
+func TestPackagesApkTrust(t *testing.T) {
+	root, run := packagesRig(t, "apk", append([]string{"usteer"}, required...), nil)
+	cert := "-----BEGIN CERTIFICATE-----\nMIIBmanagerAAAA\n-----END CERTIFICATE-----\n"
+	other := "-----BEGIN CERTIFICATE-----\nMIIBotherCCCC\n-----END CERTIFICATE-----\n"
+	os.MkdirAll(root+"/etc/aeolus", 0o755)
+	os.MkdirAll(root+"/etc/ssl/certs", 0o755)
+	os.WriteFile(root+"/etc/aeolus/manager.crt", []byte(cert), 0o644)
+	bundle, ca := root+"/etc/ssl/certs/ca-certificates.crt", root+"/etc/apk/ca.pem"
+	feeds := func() string {
+		t.Helper()
+		out, err := run("feeds")
+		if err != nil {
+			t.Fatalf("feeds: %v\n%s", err, out)
+		}
+		got, _ := os.ReadFile(ca)
+		return string(got)
+	}
+	if got := feeds(); got != cert {
+		t.Fatalf("without ca-bundle's: %q", got)
+	}
+	os.WriteFile(bundle, []byte(other), 0o644)
+	if got := feeds(); got != other+"\n"+cert {
+		t.Fatalf("with ca-bundle's: %q", got)
+	}
+	before, _ := os.Stat(ca)
+	feeds()
+	if after, _ := os.Stat(ca); !after.ModTime().Equal(before.ModTime()) {
+		t.Error("made again where nothing changed")
+	}
+	if got, _ := os.ReadFile(bundle); string(got) != other {
+		t.Errorf("ca-bundle's file changed: %q", got)
+	}
+}
+
 // keep keeps a copy of each package beyond the image's, for early to put
 // back after a sysupgrade (0248), and fetches them again only where what is
 // installed changed. The agent runs it once restore is done: install and add
@@ -1607,6 +1652,121 @@ func TestPackagesEarlyLeavesUnselectable(t *testing.T) {
 	}
 	if !strings.Contains(out, "these could not go in before the network, apk finding nothing for what they need: usteer ustp") {
 		t.Errorf("not said which were left: %s", out)
+	}
+}
+
+// After a sysupgrade, early starts ustpd and gives it, before the network
+// starts, what netifd tells it of each bridge whose spanning tree it runs
+// (0433). ustpd learns that from netifd as netifd creates a bridge, and looks
+// for netifd once a second: started before netifd, it did not have br-lan's
+// when the kernel asked it to run br-lan's spanning tree, which the kernel
+// then ran itself ("failed to start userspace STP (64512)", 2026-12-07).
+func TestPackagesEarlyGivesUstpdItsBridges(t *testing.T) {
+	image := append([]string{"wpad-basic-mbedtls"}, required...)
+	root, run := packagesRig(t, "apk", image, nil)
+	var db strings.Builder
+	for _, p := range image {
+		db.WriteString("P:" + p + "\nV:1\n\n")
+	}
+	os.WriteFile(root+"/rom/lib/apk/db/installed", []byte(db.String()), 0o644)
+	copies := root + "/etc/aeolus/pkgs/"
+	os.MkdirAll(copies, 0o755)
+	for _, f := range []string{"vxlan-7-r8.apk", "ustp-2026.10.28~1be05eb1-r1.apk"} {
+		os.WriteFile(copies+f, []byte(f), 0o644)
+	}
+	cmd := exec.Command("sh", "-c", "cd '"+filepath.ToSlash(copies)+"' && sha256sum *.apk >.sums")
+	if o, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("sums: %v %s", err, o)
+	}
+	// ustp's init script, as its package brings it.
+	os.WriteFile(root+"/etc/init.d/ustpd", []byte(fakeCalls), 0o755)
+	// The network's config: br-lan with spanning tree in ustpd, its hello
+	// time as the agent sets it (0095); a bridge whose spanning tree the
+	// kernel runs; one with none; a device that is no bridge; and one with
+	// settings of its own, a priority netifd takes with its leading zero and
+	// a max age it does not take.
+	os.WriteFile(root+"/uci", []byte(strings.Join([]string{
+		"network.@device[0]=device",
+		"network.@device[0].name=br-lan",
+		"network.@device[0].type=bridge",
+		"network.@device[0].stp=1",
+		"network.@device[0].stp_proto=rstp",
+		"network.@device[0].hello_time=2",
+		"network.@device[1]=device",
+		"network.@device[1].name=br-kernel",
+		"network.@device[1].type=bridge",
+		"network.@device[1].stp=1",
+		"network.@device[1].stp_kernel=1",
+		"network.@device[2]=device",
+		"network.@device[2].name=br-iot",
+		"network.@device[2].type=bridge",
+		"network.@device[3]=device",
+		"network.@device[3].name=lan1",
+		"network.@device[3].stp=1",
+		"network.@device[4]=device",
+		"network.@device[4].name=br-guest",
+		"network.@device[4].type=bridge",
+		"network.@device[4].stp=true",
+		"network.@device[4].priority=040960",
+		"network.@device[4].forward_delay=4",
+		"network.@device[4].ageing_time=300",
+		"network.@device[4].max_age=ten",
+	}, "\n")+"\n"), 0o644)
+	afresh := func() {
+		os.WriteFile(root+"/installed", []byte(strings.Join(image, "\n")+"\n"), 0o644)
+		os.WriteFile(root+"/calls", nil, 0o644)
+	}
+
+	out, err := run("early")
+	if err != nil {
+		t.Fatalf("early: %v\n%s", err, out)
+	}
+	c := calls(root)
+	at := 0
+	for _, w := range []string{
+		"add-files",
+		"ustpd start",
+		"ubus -t 5 wait_for ustp",
+		`ubus call ustp add_bridge {"name":"br-lan","proto":"rstp","forward_delay":8,"hello_time":2,"max_age":10,"priority":28672}`,
+		`ubus call ustp add_bridge {"name":"br-guest","forward_delay":4,"hello_time":1,"max_age":10,"ageing_time":300,"priority":40960}`,
+	} {
+		i := strings.Index(c[at:], w)
+		if i < 0 {
+			t.Fatalf("early did not %q, after what came before it:\n%s", w, c)
+		}
+		at += i + len(w)
+	}
+	for _, b := range []string{"br-kernel", "br-iot", "lan1"} {
+		if strings.Contains(c, `"name":"`+b+`"`) {
+			t.Errorf("ustpd was given %s, whose spanning tree it does not run: %s", b, c)
+		}
+	}
+	if !strings.Contains(out, "ustpd holds the spanning tree settings of br-lan br-guest before the network comes up") {
+		t.Errorf("not said: %s", out)
+	}
+
+	// ustpd not up by then: said, nothing given, and early is done all the same.
+	afresh()
+	os.WriteFile(root+"/bin/ubus", []byte("#!/bin/sh\necho \"ubus $*\" >>$ROOT/calls\n[ \"$3\" = wait_for ] && exit 7\nexit 0\n"), 0o755)
+	out, err = run("early")
+	if err != nil {
+		t.Fatalf("early with ustpd not up: %v\n%s", err, out)
+	}
+	if c := calls(root); strings.Contains(c, "add_bridge") {
+		t.Errorf("ustpd, not up, was given settings: %s", c)
+	}
+	if !strings.Contains(out, "ustpd was not up before the network: the kernel runs spanning tree on br-lan br-guest until it is") {
+		t.Errorf("not said: %s", out)
+	}
+
+	// ustpd not enabled: not started, so nothing waited for or given.
+	afresh()
+	os.WriteFile(root+"/etc/init.d/ustpd", []byte("#!/bin/sh\necho \"ustpd $*\" >>$ROOT/calls\n[ \"$1\" = enabled ] && exit 1\nexit 0\n"), 0o755)
+	if out, err := run("early"); err != nil {
+		t.Fatalf("early with ustpd not enabled: %v\n%s", err, out)
+	}
+	if c := calls(root); strings.Contains(c, "ustpd start") || strings.Contains(c, "wait_for") {
+		t.Errorf("ustpd, not enabled, was started or waited for: %s", c)
 	}
 }
 

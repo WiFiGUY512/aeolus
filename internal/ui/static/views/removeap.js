@@ -27,8 +27,8 @@ export function removeAPButton(ctx, ap, box, cls = 'rename head') {
 					? h('div', null, h('strong', null, 'What is set on it goes with it: '), set.map((o) => `${group(o.path).title} · ${group(o.path).label} (${value(o.path, o.value, (id) => ctx.name('services', id))})`).join(', '))
 					: h('div', { class: 'sub' }, 'Nothing is set on it.'),
 				h('div', { class: 'sub' }, 'Its token stops working, and the manager forgets what it said of itself. The change log keeps all of it.'),
-				h('div', { class: 'sub' }, 'If it is still on and reaches the manager, it enrolls again and comes back in Landing Zone, running what it has until it is adopted. To keep it gone, power it off or take Aeolus off it first.'),
-			], [], () => { location.hash = `#/locations${parent ? `/${encodeURIComponent(parent)}` : ''}`; });
+				h('div', { class: 'sub' }, 'If it is still on and reaches the manager, it enrolls again and comes back in New APs, running what it has until it is adopted. To keep it gone, power it off or take Aeolus off it first.'),
+			], [], () => { location.hash = `#/sites${parent ? `/${encodeURIComponent(parent)}` : ''}`; });
 		},
 	}, 'Delete…');
 }
@@ -96,13 +96,13 @@ export function replaceAPButton(ctx, ap, box, cls = 'rename head') {
 	const waiting = t.list.filter((n) => n.kind === 'ap' && n.id !== ap.id && inLandingZone(t, n.id));
 	if (!waiting.length || inLandingZone(t, ap.id)) return null;
 	return h('button', {
-		type: 'button', class: `button small ${cls}`, title: 'Put an AP waiting in Landing Zone in this one’s place: it keeps this one’s name, place, settings and records',
+		type: 'button', class: `button small ${cls}`, title: 'Put an AP waiting in New APs in this one’s place: it keeps this one’s name, place, settings and records',
 		onclick: () => {
 			const out = h('div');
 			const pick = h('select', { 'aria-label': 'The AP to put in its place' }, waiting.map((n) => h('option', { value: n.id }, `${n.name} (${n.id})`)));
 			const go = async () => {
 				const op = { kind: 'replace-ap', node: ap.id, with: pick.value };
-				const asked = await ask(out, op);
+				const asked = await ask(out, op, box);
 				if (!asked) return;
 				const [note, p] = held(ctx, asked);
 				const was = p.effect?.before || {}, now = p.effect?.after || {};
@@ -110,7 +110,7 @@ export function replaceAPButton(ctx, ap, box, cls = 'rename head') {
 				confirm(ctx, out, op, p, [
 					h('div', null, h('strong', null, `Put ${now.from_name || pick.value} in ${ap.name}’s place`)),
 					h('div', null, `The box: ${box2(was)} → ${box2(now)}.`),
-					h('div', { class: 'sub' }, `${ap.name} keeps its name, place, settings and records. ${now.from_name || pick.value}’s own entry in Landing Zone goes, and its token is ${ap.name}’s.`),
+					h('div', { class: 'sub' }, `${ap.name} keeps its name, place, settings and records. ${now.from_name || pick.value}’s own entry in New APs goes, and its token is ${ap.name}’s.`),
 					h('div', { class: 'sub' }, 'The old box’s token stops working: plugged in again, it enrolls as a new AP.'),
 					note,
 				], []);
@@ -118,7 +118,7 @@ export function replaceAPButton(ctx, ap, box, cls = 'rename head') {
 			box.replaceChildren(h('section', { class: 'panel', 'data-editing': true },
 				h('h2', null, `Replace ${ap.name}`),
 				h('div', { class: 'fieldform' },
-					h('label', { class: 'field' }, h('span', { class: 'label' }, 'With the AP waiting in Landing Zone'), pick),
+					h('label', { class: 'field' }, h('span', { class: 'label' }, 'With the AP waiting in New APs'), pick),
 					h('div', { class: 'actions' }, h('button', { type: 'button', class: 'button primary', onclick: go }, 'Preview'), h('button', { type: 'button', class: 'button', onclick: () => box.replaceChildren() }, 'Cancel'))),
 				out));
 		},

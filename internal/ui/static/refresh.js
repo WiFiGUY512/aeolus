@@ -15,8 +15,32 @@ export function setRedraw(fn) {
 	document.addEventListener('input', (e) => {
 		if (!e.target?.matches?.('input, textarea, select')) return;
 		lastInput = Date.now();
+		now(e.target);
 		if (!e.target.matches('[data-kept]')) touched.add(e.target);
 	}, true);
+	document.addEventListener('change', (e) => {
+		if (e.target?.matches?.('input, textarea, select')) now(e.target);
+	}, true);
+}
+
+// The field whose input or change is being told now, while it is (0446):
+// until the event has been told to every listener, the form's own among
+// them. A microtask would end it too soon, after this listener alone.
+let editing = null;
+let ending = 0;
+function now(el) {
+	editing = el;
+	clearTimeout(ending);
+	ending = setTimeout(() => { editing = null; }, 0);
+}
+
+// editedNow is the field whose input or change is being told now, if any:
+// for a page's save to know the fields its parts are told of (0446). While
+// another event is being told, such as a click that came in the same turn,
+// it is none: that event's change is not the field's.
+export function editedNow() {
+	if (editing && window.event && window.event.target !== editing) return null;
+	return editing;
 }
 
 // redrawNow redraws the current page, keeping its scroll position.
@@ -26,14 +50,20 @@ export function redrawNow() {
 
 let note = null;
 
-// flash shows a message at the top of the page for a while, across redraws.
-export function flash(text, seconds = 90) {
-	note = { text, until: Date.now() + seconds * 1000 };
+// flash shows a message at the top of the page for a while, across redraws:
+// of a thing done, or with kind 'problems', of one that could not be.
+export function flash(text, seconds = 90, kind = 'done') {
+	note = { text, kind, until: Date.now() + seconds * 1000 };
 }
 
 // currentFlash is the note being shown, or null once its time is up.
 export function currentFlash() {
 	return note && Date.now() < note.until ? note.text : null;
+}
+
+// flashKind is the kind of the note being shown: done or problems.
+export function flashKind() {
+	return note?.kind || 'done';
 }
 
 // The fields someone has typed in or picked from, since only a person's
@@ -63,6 +93,39 @@ function typing() {
 			const first = [...el.options].findIndex((o) => o.defaultSelected);
 			if (el.selectedIndex !== Math.max(first, 0)) return true;
 		} else if (el.value !== '' && el.value !== el.defaultValue) return true;
+	}
+	return false;
+}
+
+// typedSince says whether someone typed in or picked from a field since
+// t (milliseconds), as a page was being read to be drawn again (0444).
+export function typedSince(t) {
+	return lastInput >= t;
+}
+
+// changed says whether a field holds other than it came with.
+function changed(el) {
+	if (el.tagName === 'SELECT') {
+		// One with no option marked selected comes with its first.
+		const first = [...el.options].findIndex((o) => o.defaultSelected);
+		return el.selectedIndex !== Math.max(first, 0);
+	}
+	if (el.type === 'checkbox' || el.type === 'radio') return el.checked !== el.defaultChecked;
+	return el.value !== el.defaultValue;
+}
+
+// changedFields says whether a field someone filled in, in a form open for
+// editing (data-editing), holds other than it came with: work not saved
+// yet (0443). A field the page keeps itself (data-kept), such as a filter,
+// and one outside any form, such as Find's, is none; nor one skip says is
+// not to be counted (0446).
+export function changedFields(skip) {
+	for (const el of touched) {
+		if (!el.isConnected) {
+			touched.delete(el);
+			continue;
+		}
+		if (el.closest('[data-editing]') && changed(el) && !skip?.(el)) return true;
 	}
 	return false;
 }

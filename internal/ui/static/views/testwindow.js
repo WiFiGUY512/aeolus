@@ -238,14 +238,14 @@ function testKit(ctx, id, page) {
 			if (!(v >= 1 && v <= 4094)) throw new Error('A VLAN is 1 to 4094.');
 			const folder = `tw-${id.replace(/^ap-/, '').slice(-6)}`;
 			const root = ctx.trees.services?.root;
-			if (!root) throw new Error('There is no Services root to put the test network under.');
+			if (!root) throw new Error('There is no Profiles root to put the test network under.');
 			window.push(
 				{ kind: 'add-folder', tree: 'services', node: folder, name: `Test window: ${page.node.name}`, parent: root },
 				{ kind: 'set', tree: 'services', node: folder, values: {
 					[`network.${TEST_NET}.ssid`]: name, [`network.${TEST_NET}.security`]: sec.value, [`network.${TEST_NET}.bands`]: on,
 					[`network.${TEST_NET}.transport.primary.type`]: 'vlan', [`network.${TEST_NET}.transport.primary.vlan`]: v } },
 				{ kind: 'assign-services', tree: 'locations', node: id, services: alone.checked ? [folder] : [...new Set([...(page.fields?.services?.value || []), folder])] });
-			said.push(`Test network ${name} (${sec.value === 'owe' ? 'OWE' : 'open'}) on ${on.map(bandName).join(', ')}, VLAN ${v}, ${alone.checked ? 'in place of the AP\'s own networks' : 'beside the AP\'s own networks'}; its folder goes at the end.`);
+			said.push(`Test network ${name} (${sec.value === 'owe' ? 'OWE' : 'open'}) on ${on.map(bandName).join(', ')}, VLAN ${v}, ${alone.checked ? 'in place of the AP\'s own networks' : 'beside the AP\'s own networks'}; its profile goes at the end.`);
 			restarts = true;
 		}
 		if (pin.checked && pinChan.value && pinWidth.value) {

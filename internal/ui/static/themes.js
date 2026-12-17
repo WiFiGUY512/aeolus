@@ -1,7 +1,8 @@
 // Light, dark, or as the device is (0296): the choice, kept in this
 // browser, and the header's pulldown for it. theme.js puts the theme on the
 // page before it is drawn; this changes it after. A page redraws when it
-// changes, so its charts take the new colours.
+// changes, so its charts take the new colours, unless it holds work not
+// saved (app.js's restyle, 0444).
 
 import { h } from './dom.js';
 

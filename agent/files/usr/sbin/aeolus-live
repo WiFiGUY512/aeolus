@@ -961,7 +961,7 @@ function ask_heard(power, still) {
 				asked[c.mac] = t;
 				budget--;
 				let w = { bssid: lc(st.bssid), band: r.band, power: power[r.band] };
-				if (bus.call(obj, 'rrm_beacon_req', { addr: c.mac, mode: c.mode, op_class: oc, channel: st.channel, duration: c.duration, bssid: st.bssid }) != null) {
+				if (bus.call(obj, 'rrm_beacon_req', measure.request(c.mac, c.mode, oc, st.channel, c.duration, st.bssid, null)) != null) {
 					waiting[c.mac] = w;
 					if (c.mode == 2)
 						tabled[c.mac] = true;

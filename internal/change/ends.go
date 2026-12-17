@@ -153,7 +153,7 @@ func Ending(s *State, steps []Step) (ops []Op, left []string) {
 	for _, st := range steps {
 		where := fmt.Sprintf("%s at %s", st.Path, st.Node)
 		if st.Folder {
-			where = fmt.Sprintf("folder %s", st.Node)
+			where = fmt.Sprintf("%s %s", OneOf(st.Tree), st.Node)
 		}
 		t, err := tree(c.Org, st.Tree)
 		if err != nil {

@@ -16,4 +16,14 @@
 	}
 	set();
 	dark.addEventListener('change', set);
+	// The R4 look (0448, the default since 0449), wherever this browser did
+	// not pick the classic one: its colours on every page, before the page
+	// is drawn, and its Overview (look.js).
+	var look = null;
+	try {
+		look = localStorage.getItem('aeolus.look');
+	} catch (e) {
+		look = null; /* storage blocked: the default */
+	}
+	if (look !== 'classic') document.documentElement.setAttribute('data-look', 'r4');
 }());

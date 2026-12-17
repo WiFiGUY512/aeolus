@@ -38,9 +38,9 @@
     - "steered to N APs";
     - the bands set.
   - **What steering does now:**
-    - "kept on 6 GHz";
+    - "steered to 6 GHz" (first "kept on 6 GHz": Griff found "steered to" plainer, 2026-12-13);
     - "resting";
-    - "kept down";
+    - "kept down", only where something would ask it up: its network there asks or holds clients up a band, and it was seen on a higher band.
     - "nearest paused";
     - "being asked".
 
@@ -58,3 +58,4 @@
   - agent/test/steer.uc: a client kept on 6 GHz, one asked up, one resting and one with nothing to say, and the network's ways. Without the daemon's clock, nothing is said, as the earlier summary.
   - steer_test.go: the manager keeps the entries well said, and drops one with no MAC, a time below none, a way there is none of, or a band there is none of.
   - The column, drawn in the UI harness from a report and config like these: left alone, pinned with resting and being asked, kept on 6 GHz with a refused asking under it, and an asking alone.
+- **Kept down is said only where it bears (2026-12-13).** A sticky asking that moves a client leaves it unasked up a band for a while, whatever the client or network; on a 2.4 GHz-only device, or on a network that steers no one up (an IoT network), that is a pause on nothing, and its chip only puzzled (a well pump switch on Home Wi-Fi IoT, sent off by sticky and back). Griff: "its only a 2.4 and won't ever be steered … this will just cause confusion". The agent says `down` only where its network on that AP has band steering or the 2.4 GHz hold and the client was seen on a higher band; the column shows it only where the network has one of those, which hides it at once from agents before the fix. agent/test/steer.uc: kept down said of a client seen on 5 GHz, not of one only on 2.4 GHz, nor of one on a network without them.

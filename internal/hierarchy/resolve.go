@@ -62,6 +62,23 @@ func (t *Tree) Resolve(id NodeID, p Path) (Resolved, bool) {
 	return Resolved{}, false
 }
 
+// Inherited returns the resolution beneath a node's own setting and lock.
+// At a break the saved baseline takes the place of the parent (0005).
+func (t *Tree) Inherited(id NodeID, p Path) (Resolved, bool) {
+	if v, ok := t.base[id][p]; ok {
+		return Resolved{Value: v, From: id, Origin: OriginBaseline}, true
+	}
+	n := t.nodes[id]
+	if n == nil || n.Parent == "" || n.Broken || n.Isolated {
+		return Resolved{}, false
+	}
+	r, ok := t.Resolve(n.Parent, p)
+	if ok && r.Origin == OriginSelf {
+		r.Origin = OriginInherited
+	}
+	return r, ok
+}
+
 // EffectivePaths lists every field that resolves at a node, sorted.
 func (t *Tree) EffectivePaths(id NodeID) []Path {
 	seen := map[Path]bool{}

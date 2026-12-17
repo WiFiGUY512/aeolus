@@ -4,6 +4,7 @@
 // or a manager, those holding roles where it may give them.
 
 import { h, link } from '../dom.js';
+import { titleOf, treeHref } from '../words.js';
 import { get, post, del } from '../api.js';
 import { flash, redrawNow } from '../refresh.js';
 import { ago, when } from '../format.js';
@@ -13,7 +14,7 @@ import { suggestionsPanel } from './suggest.js';
 
 const TABS = [['people', 'People'], ['signins', 'Sign-ins'], ['suggestions', 'Suggestions']];
 const ROLES = ['admin', 'operator', 'manager', 'installer', 'viewer'];
-const TREES = [['locations', 'Locations'], ['services', 'Services']];
+const TREES = [['locations', 'Sites'], ['services', 'Profiles']];
 
 // adminPage is the Admin tab: People, or the sign-in record.
 export async function adminPage(ctx, tab) {
@@ -47,7 +48,7 @@ function roleLine(ctx, grants) {
 	const said = new Map();
 	for (const g of grants) {
 		const k = `${g.role} on ${ctx.name(g.tree, g.node)}`;
-		said.set(k, [...(said.get(k) || []), g.tree === 'services' ? 'Services' : 'Locations']);
+		said.set(k, [...(said.get(k) || []), titleOf(g.tree)]);
 	}
 	return [...said].map(([k, trees], i) => [i > 0 && ', ', h('span', { title: trees.join(' and ') }, trees.length > 1 ? `${k} (both trees)` : k)]);
 }
@@ -158,7 +159,7 @@ function inviteForm(ctx, box) {
 	const rows = [];
 	const addLine = () => {
 		const tree = h('select', { 'aria-label': 'Tree' }, TREES.map(([t, label]) => h('option', { value: t }, label)));
-		const node = h('select', { 'aria-label': 'Folder' });
+		const node = h('select', { 'aria-label': 'Site or profile' });
 		const role = h('select', { 'aria-label': 'Role' }, ROLES.map((r) => h('option', { value: r, selected: r === 'viewer' }, r)));
 		const nodes = () => node.replaceChildren(...folderOptions(ctx, tree.value));
 		tree.addEventListener('change', nodes);
@@ -189,7 +190,7 @@ function inviteForm(ctx, box) {
 	};
 	box.replaceChildren(h('div', { class: 'preview', 'data-editing': true },
 		h('strong', null, 'Invite someone'),
-		h('div', { class: 'sub' }, 'They get a link to join by, with the roles it gives; each holds on its folder and everything below it.'),
+		h('div', { class: 'sub' }, 'They get a link to join by, with the roles it gives; each holds on its site or profile and everything below it.'),
 		lines,
 		h('div', { class: 'actions' },
 			h('button', { type: 'button', class: 'button small', onclick: addLine }, 'Another role'),
@@ -325,7 +326,7 @@ function rolesPanel(ctx, a) {
 	const giving = a.state === 'active' && TREES.some(([t]) => ctx.trees[t].list.some((n) => n.kind !== 'ap' && givesAt(t, n.id).length));
 	return h('section', { class: 'panel' },
 		h('h2', { class: 'withcontrols' }, 'Roles',
-			h('span', { class: 'note' }, 'Each holds on its folder and everything below it.'),
+			h('span', { class: 'note' }, 'Each holds on its site or profile and everything below it.'),
 			giving && h('span', { class: 'controls' }, h('button', { type: 'button', class: 'button small', onclick: () => grantForm(ctx, box, a) }, 'Give a role'))),
 		box,
 		a.owner && h('div', { class: 'edit' }, h('div', { class: 'sub' }, 'A super admin may do everything everywhere, whatever roles it holds.')),
@@ -334,7 +335,7 @@ function rolesPanel(ctx, a) {
 				h('thead', null, h('tr', null, h('th', null, 'Role'), h('th', null, 'On'), h('th', null, ''))),
 				h('tbody', null, a.grants.map((g) => h('tr', null,
 					h('td', null, g.role),
-					h('td', null, link(`/${g.tree}/${encodeURIComponent(g.node)}`, `${g.tree === 'services' ? 'Services' : 'Locations'} › ${ctx.name(g.tree, g.node)}`)),
+					h('td', null, link(treeHref(g.tree, g.node), `${titleOf(g.tree)} › ${ctx.name(g.tree, g.node)}`)),
 					h('td', null, g.may_take && h('button', { type: 'button', class: 'button small', onclick: () => change(box, { kind: 'revoke', account: a.account, tree: g.tree, node: g.node, role: g.role }, `Take ${g.role} on ${ctx.name(g.tree, g.node)} from ${a.account}`) }, 'Take away'))))))
 			: h('div', { class: 'edit' }, h('div', { class: 'sub' }, a.owner ? '' : 'None: it sees nothing yet.')));
 }
@@ -343,7 +344,7 @@ function rolesPanel(ctx, a) {
 // one, and a role they may give there.
 function grantForm(ctx, box, a) {
 	const tree = h('select', { 'aria-label': 'Tree' }, TREES.map(([t, label]) => h('option', { value: t }, label)));
-	const node = h('select', { 'aria-label': 'Folder' });
+	const node = h('select', { 'aria-label': 'Site or profile' });
 	const role = h('select', { 'aria-label': 'Role' });
 	const depth = (t, n) => { let d = 0; for (let p = ctx.trees[t].nodes.get(n.parent); p; p = ctx.trees[t].nodes.get(p.parent)) d++; return d; };
 	const roles = () => {

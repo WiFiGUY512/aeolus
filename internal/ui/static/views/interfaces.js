@@ -114,7 +114,7 @@ export async function wiredTab(ctx, base, id, page, sub, ap, edit) {
 	const parts = ap ? WIRED.filter(([k]) => k !== 'switches') : WIRED;
 	sub = pick(parts, sub);
 	const bar = tabBar(`${base}/wired`, parts, sub, true);
-	if (sub === 'switches') return [bar, await switchesSection(ctx, id)];
+	if (sub === 'switches') return [bar, await switchesSection(ctx, id, page, edit)].flat();
 	if (sub === 'paths') return [bar, ap && pathTab(ap.cfg?.condition), await networkTab(ctx, id)].flat().filter(Boolean);
 	if (sub === 'uplink') return [bar, await uplinkSection(ctx, id, page, ap)];
 	const body = sub === 'tunnels' ? await tunnels(ctx, id, page, ap, edit) : await ethernet(ctx, id, page, ap, edit);
@@ -154,7 +154,7 @@ async function tunnels(ctx, here, page, ap, edit) {
 		loopBanner(rows),
 		set.length
 			? h('div', { class: 'bands' }, set.map((t) => tunnelCard(ctx, d, here, page.node.name, t.id, fields, edit, rows, !!ap, save)))
-			: h('div', { class: 'banner info' }, 'No tunnel is set here. A tunnel set on a folder reaches every AP below it, and a network picks one in its VXLAN transport.'),
+			: h('div', { class: 'banner info' }, 'No tunnel is set here. A tunnel set on a site reaches every AP below it, and a network picks one in its VXLAN transport.'),
 		edit && h('div', { class: 'below' },
 			h('button', { type: 'button', class: 'button', onclick: () => addBox.firstChild || addTunnel(ctx, d, here, page.node.name, fields, addBox, save) }, 'Add a tunnel')),
 		addBox,
@@ -918,7 +918,7 @@ function stpLine(c) {
 	const { ctx, here, kf, kind, canEdit, folder } = c;
 	const r = kf[`${kind.base}uplink.stp`];
 	const said = r == null ? h('span', { class: 'sub' }, folder ? 'not set: each AP keeps its own' : 'not set: as the AP has it') : r.value ? 'On, RSTP' : 'Off';
-	const whence = r && r.from !== here && h('span', { class: 'whence' }, `${r.origin === 'locked' ? 'locked by' : 'from'} ${ctx.name('locations', r.from)}`);
+	const whence = r && r.origin === 'locked' && r.from !== here && h('span', { class: 'whence' }, `locked by ${ctx.name('locations', r.from)}`);
 	let live = null;
 	const { running, blocked } = folder ? { running: [], blocked: [] } : stpOf(kind.aps);
 	if (running.length) {
@@ -951,7 +951,7 @@ function stpForm(c, close, save) {
 		summary: (values) => [
 			h('div', null, h('strong', null, `Spanning tree on ${nodeName}${kind.base ? `, every ${kind.name}` : ''}`)),
 			h('ul', { class: 'becomes' }, h('li', null, `Spanning tree: ${r ? (r.value ? 'on' : 'off') : 'not set'} → ${values[path] ? 'on, RSTP' : 'off'}`)),
-			h('div', { class: 'sub' }, folder ? `${who[0].toUpperCase()}${who.slice(1)} here runs it on the bridge its uplink is in; folders below and APs that set their own keep theirs.` : 'The AP runs it on the bridge its uplink is in.'),
+			h('div', { class: 'sub' }, folder ? `${who[0].toUpperCase()}${who.slice(1)} here runs it on the bridge its uplink is in; sites below and APs that set their own keep theirs.` : 'The AP runs it on the bridge its uplink is in.'),
 		],
 		notes: (values) => (values[path] ? [h('div', { class: 'sub warn' }, STP_WARN), h('div', { class: 'sub' }, STP_ROOT)] : [h('div', { class: 'sub warn' }, 'Applying restarts the AP\'s bridge: its wired and Wi-Fi clients drop briefly. With a second cable to the same network, the AP loops it.')]),
 	});
@@ -992,7 +992,7 @@ function bondLine(c) {
 	if (!bondable(kind, kf)) return null;
 	const r = kf[`${kind.base}uplink.bond`];
 	const said = r?.value === false ? 'Two ports, apart, with spanning tree' : r?.value === true ? 'LACP bond' : h('span', { class: 'sub' }, 'not set: the bond the AP\'s image makes');
-	const whence = r && r.from !== here && h('span', { class: 'whence' }, `${r.origin === 'locked' ? 'locked by' : 'from'} ${ctx.name('locations', r.from)}`);
+	const whence = r && r.origin === 'locked' && r.from !== here && h('span', { class: 'whence' }, `locked by ${ctx.name('locations', r.from)}`);
 	return h('div', { class: 'kindstp' }, h('span', { class: 'label' }, 'Uplink'), said, whence,
 		canEdit && h('button', { type: 'button', class: 'button small', onclick: () => c.show(' bond', (close, own) => bondForm(c, close, own)) }, 'Edit'));
 }
@@ -1136,7 +1136,7 @@ function portJack(c, name, reps, pick) {
 	const off = f('enabled')?.value === false;
 	const names = (id) => ctx.name('locations', id);
 	const set = Object.entries(kf).filter(([p, r]) => p.startsWith(`${base}ports.${name}.`) && r);
-	const from = [...new Set(set.filter(([, r]) => r.from !== here).map(([, r]) => `${r.origin === 'locked' ? 'locked by' : 'from'} ${names(r.from)}`))];
+	const from = [...new Set(set.filter(([, r]) => r.origin === 'locked' && r.from !== here).map(([, r]) => `locked by ${names(r.from)}`))];
 	const mine = set.filter(([, r]) => r.from === here && r.origin === 'self' && !r.plain).map(([p]) => p);
 	const mode = allUplink ? 'Uplink' : off ? 'Off' : MODES[f('mode')?.value];
 	const report = uplinkOn[0]?.cfg?.condition?.state?.report;
@@ -1374,7 +1374,7 @@ function portForm(ctx, d, here, nodeName, name, fields, close, edit, kind = { ba
 						: after ? `${after.value} (from ${ctx.name('locations', after.from)})` : 'none: the AP asks any IPv6 host there');
 			})),
 			h('div', { class: 'sub' }, base
-				? `Every ${kind.name} here uses it for its ${name}, and no other kind of AP; folders below and APs that set their own keep theirs.`
+				? `Every ${kind.name} here uses it for its ${name}, and no other kind of AP; sites below and APs that set their own keep theirs.`
 				: `Every AP here with a port named ${name} uses it; APs below that set their own keep theirs.`),
 		],
 		notes: (values) => [h('div', { class: 'sub warn' }, probeOnly(Object.keys(values)) ? PROBE_ONLY : RELOAD)],

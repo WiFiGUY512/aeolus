@@ -127,7 +127,7 @@ func (s *Server) wireTestOf(state *change.State, ap hierarchy.NodeID, network, o
 		return ask, err
 	}
 	if res.Unassigned {
-		return ask, badRequest("this AP is in no folder yet, and offers no network to test")
+		return ask, badRequest("this AP is in no site yet, and offers no network to test")
 	}
 	nets, _ := res.Doc["network"].(map[string]any)
 	n, ok := nets[network].(map[string]any)
@@ -303,7 +303,7 @@ func (s *Server) clientTestOf(state *change.State, ap hierarchy.NodeID, network,
 		return ask, err
 	}
 	if res.Unassigned {
-		return ask, badRequest("this AP is in no folder yet, and offers no network to test")
+		return ask, badRequest("this AP is in no site yet, and offers no network to test")
 	}
 	nets, _ := res.Doc["network"].(map[string]any)
 	n, ok := nets[network].(map[string]any)

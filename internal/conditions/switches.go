@@ -97,6 +97,15 @@ func (s *Store) SwitchMinutes(device, port string, since time.Time, limit int) (
 	})
 }
 
+// SwitchLastRead is when a switch was last read, by the latest minute kept
+// of its ports (0357): nil where none is kept, as of one not read in all the
+// time they are kept, or never.
+func (s *Store) SwitchLastRead(device string) (*time.Time, error) {
+	var at *time.Time
+	err := s.db.QueryRow(`SELECT MAX(at) FROM switch_minutes WHERE device = ?`, device).Scan(stampOrNil(&at))
+	return at, err
+}
+
 // PruneSwitchMinutes forgets the switches' minutes before before: how many.
 func (s *Store) PruneSwitchMinutes(before time.Time) (int64, error) {
 	return s.forgetOne(before, agedSwitchMinutes)

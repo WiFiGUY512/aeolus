@@ -31,8 +31,6 @@ const SECTIONS = [
 	['Troubleshooting', ['system.captures']],
 	// The DNS server whose own log says what a client looks up (0154).
 	['What clients look up', ['system.dns_log.url', 'system.dns_log.token']],
-	// The switches the manager reads for a client's way out (0168).
-	['Switches the manager reads', ['system.switches.addresses', 'system.switches.user', 'system.switches.password']],
 	// Where the manager sends alerts for the APs here (0101).
 	['Alerts', ['notify.ntfy', 'notify.webhook', 'notify.email', 'notify.severity', 'notify.resolved', 'notify.mute'],
 		'Where the manager tells you of an alert for the APs here, once it has lasted two minutes: an ntfy topic, a webhook, mail, or any of them.'],
@@ -63,7 +61,7 @@ const SECTIONS = [
 	// The advisor, set at the Org: Claude's reviews of what the manager knows (0205).
 	['Advisor', ['system.advisor.enabled', 'system.advisor.key', 'system.advisor.model', 'system.advisor.every',
 		'system.advisor.web', 'system.advisor.budget'],
-		'Claude reviews what the manager knows of this folder and everything under it, its clients, APs, networks and settings, and lists what looks wrong and what to do on the Advisor page. A key set here gives this folder an advisor of its own, billed to that key; a folder below with a key of its own has its own, and this one reads nothing of it. It only reads: it never changes anything. What it reads, client MACs and names among it, goes to Anthropic’s API under the key.'],
+		'Claude reviews what the manager knows of this site and everything under it, its clients, APs, networks and settings, and lists what looks wrong and what to do on the Advisor page. A key set here gives this folder an advisor of its own, billed to that key; a folder below with a key of its own has its own, and this one reads nothing of it. It only reads: it never changes anything. What it reads, client MACs and names among it, goes to Anthropic’s API under the key.'],
 ];
 
 // systemLines say, for a preview, what values set on nodeName do: each
@@ -99,7 +97,9 @@ export function systemEditor(ctx, d, here, nodeName, fields, box, some) {
 	const sections = some?.sections || SECTIONS;
 	const placed = new Set(sections.flatMap(([, paths]) => paths));
 	// What is set of the radios beside the Wi-Fi's is under Radios (0386).
-	const rest = some?.sections ? [] : Object.keys(d.fields).filter((p) => p.startsWith('system.') && !placed.has(p) && !OTHER_RADIO_PATHS.has(p)).sort();
+	// The switches the manager reads, and the login each is read with, are
+	// picked under Wired, Switches (0440).
+	const rest = some?.sections ? [] : Object.keys(d.fields).filter((p) => p.startsWith('system.') && !p.startsWith('system.switches.') && !placed.has(p) && !OTHER_RADIO_PATHS.has(p)).sort();
 	const { body, inputs, rows } = fieldsForm(d, [...sections, [MORE, rest]], fields, here, MORE);
 	const snmpOn = rows.get('system.snmp.enabled')?.it.el;
 	const sync = () => {
@@ -195,7 +195,7 @@ export function systemEditor(ctx, d, here, nodeName, fields, box, some) {
 		const op = paths.length === 1
 			? { kind: 'set', tree: 'locations', node: here, path: paths[0], value: values[paths[0]] }
 			: { kind: 'set', tree: 'locations', node: here, values };
-		const p = await ask(out, op);
+		const p = await ask(out, op, box);
 		if (!p) return;
 		confirm(ctx, out, op, p, systemLines(d, nodeName, fields, values, some?.what), [systemNote(paths)]);
 	};

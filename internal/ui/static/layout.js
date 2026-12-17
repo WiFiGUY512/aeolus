@@ -4,11 +4,12 @@
 import { h, link, icon } from './dom.js';
 import { get } from './api.js';
 import { ago, quiet } from './format.js';
+import { treeHref, titleOf, oneOf } from './words.js';
 
 // ordered is a tree in the order the left side shows it: depth first, and
-// under each folder its APs, then its folders, each as the manager lists
-// them. An isolated folder, such as Landing Zone, is outside the hierarchy
-// (0032, 0333): it and its APs come apart, before the tree.
+// under each site its APs, then its sites, each as the manager lists
+// them. An isolated site, New APs (once Landing Zone), is outside the
+// hierarchy (0032, 0333): it and its APs come apart, before the tree.
 function ordered(t) {
 	const kids = new Map();
 	for (const n of t.list)
@@ -29,20 +30,20 @@ function ordered(t) {
 }
 
 // isolatedFrom is the path to a node from where it is: from the isolated
-// folder it is in, such as Landing Zone, which is outside the hierarchy, or
-// else from the Org.
+// site it is in, New APs, which is outside the hierarchy, or else from the
+// Org.
 function isolatedFrom(t, ancestry) {
 	const at = ancestry.findIndex((id) => t?.nodes.get(id)?.isolated);
 	return at > 0 ? ancestry.slice(at) : ancestry;
 }
 
-// treeAside draws a tree on the left, as in the mockup: the folders, and
-// under each its APs, then its folders, each AP with a dot for how it is
-// doing (status maps an AP to apStatus), so a change can be watched
-// landing. keep is the tab to open on the folder or AP clicked (0047); it
-// is not kept in an isolated folder, whose page has no tabs. Landing Zone
-// is drawn above the tree, apart from it: its APs wait there, with no
-// config, until one is adopted into a folder (0333).
+// treeAside draws a tree on the left, as in the mockup: the sites or
+// profiles, and under each site its APs, then its sites, each AP with a dot
+// for how it is doing (status maps an AP to apStatus), so a change can be
+// watched landing. keep is the tab to open on the site or AP clicked
+// (0047); it is not kept in an isolated site, whose page has no tabs. New
+// APs is drawn above the tree, apart from it: its APs wait there, with no
+// config, until one is adopted into a site (0333).
 export function treeAside(ctx, tree, selected, status, keep = '') {
 	const t = ctx.trees[tree];
 	const aside = h('aside', { class: 'tree' });
@@ -50,7 +51,7 @@ export function treeAside(ctx, tree, selected, status, keep = '') {
 		const { apart, tree: inTree } = ordered(t);
 		aside.replaceChildren(...[
 			apart.length > 0 && h('div', { class: 'tree-apart' }, ...rows(ctx, t, tree, apart, selected, status, keep, draw)),
-			h('div', { class: 'tree-title' }, tree === 'locations' ? 'Locations' : 'Services'),
+			h('div', { class: 'tree-title' }, titleOf(tree)),
 			...rows(ctx, t, tree, inTree, selected, status, keep, draw),
 		].filter(Boolean));
 	};
@@ -63,6 +64,41 @@ export function treeAside(ctx, tree, selected, status, keep = '') {
 // nothing, they stay hidden until the page is loaded again.
 const HIDDEN = 'aeolus.tree.hiddenAPs';
 let hidden = null;
+
+// In a tree of more than MANY_APS APs (0444), a folder's APs are listed only
+// where the viewer opened them (kept as hidden is, SHOWN), or where the site
+// or AP open now is: the rest are folded, each with its count, so that the
+// sites stay in sight. A smaller tree lists every folder's APs, but those
+// the viewer hid.
+const MANY_APS = 60;
+const SHOWN = 'aeolus.tree.shownAPs';
+let shown = null;
+
+// shownFolders is the folders whose APs the viewer opened in a large tree.
+function shownFolders() {
+	if (!shown)
+		try {
+			shown = new Set(JSON.parse(localStorage.getItem(SHOWN) || '[]'));
+		} catch {
+			shown = new Set();
+		}
+	return shown;
+}
+
+// keepShown remembers them in the browser.
+function keepShown() {
+	try {
+		localStorage.setItem(SHOWN, JSON.stringify([...shownFolders()]));
+	} catch { /* storage blocked */ }
+}
+
+// lists says whether the tree lists folder's APs: not where the viewer hid
+// them; in a large tree, only where they opened them or it is where they
+// are now (open, the site open or the AP open's site).
+function lists(folder, large, open) {
+	if (hiddenFolders().has(folder)) return false;
+	return !large || folder === open || shownFolders().has(folder);
+}
 
 // hiddenFolders is the folders folded shut in the tree, as the browser kept them.
 function hiddenFolders() {
@@ -87,8 +123,8 @@ const WORST = ['bad', 'warn', 'idle', 'ok'];
 
 // apToggle is a folder's switch for its APs in the tree (Griff, 2026-10-06):
 // their count, and while they are hidden, one dot for the worst of them.
-function apToggle(folder, aps, status, draw) {
-	const shown = !hiddenFolders().has(folder.id);
+function apToggle(folder, aps, status, draw, large, open) {
+	const shown = lists(folder.id, large, open);
 	const sts = aps.map((a) => status?.get(a.id)).filter(Boolean);
 	const worst = WORST.find((c) => sts.some((s) => s.cls === c));
 	const counts = [...new Set(sts.map((s) => s.label))].map((l) => `${sts.filter((s) => s.label === l).length} ${l.toLowerCase()}`).join(', ');
@@ -96,8 +132,15 @@ function apToggle(folder, aps, status, draw) {
 		type: 'button', class: 'aptoggle', 'aria-pressed': shown ? 'true' : 'false',
 		title: `${shown ? 'Hide' : 'Show'} the ${aps.length === 1 ? 'AP' : `${aps.length} APs`} in ${folder.name}${counts ? ` (${counts})` : ''}`,
 		onclick: () => {
-			if (shown) hiddenFolders().add(folder.id); else hiddenFolders().delete(folder.id);
+			if (shown) {
+				hiddenFolders().add(folder.id);
+				shownFolders().delete(folder.id);
+			} else {
+				hiddenFolders().delete(folder.id);
+				if (large) shownFolders().add(folder.id);
+			}
 			keepHidden();
+			keepShown();
 			draw();
 		},
 	}, icon('ap'), String(aps.length), !shown && worst && h('span', { class: 'dot ' + worst }));
@@ -107,13 +150,17 @@ function apToggle(folder, aps, status, draw) {
 // with a switch for its APs where it has any, and each AP not hidden with
 // its folder's, the selected one always.
 function rows(ctx, t, tree, list, selected, status, keep, draw) {
-	const off = hiddenFolders();
 	const apsOf = new Map();
+	let count = 0;
 	for (const n of t.list)
 		if (n.kind === 'ap' && n.parent) {
+			count++;
 			if (!apsOf.has(n.parent)) apsOf.set(n.parent, []);
 			apsOf.get(n.parent).push(n);
 		}
+	const large = count > MANY_APS;
+	const sel = t.nodes.get(selected);
+	const open = sel?.kind === 'ap' ? sel.parent : selected;
 	// From the Org, or from the isolated folder a node is in.
 	const depth = (id) => {
 		let d = 0;
@@ -124,26 +171,84 @@ function rows(ctx, t, tree, list, selected, status, keep, draw) {
 		for (let n = t.nodes.get(id); n; n = t.nodes.get(n.parent)) if (n.broken) return true;
 		return false;
 	};
-	return list.filter((n) => n.kind !== 'ap' || !off.has(n.parent) || n.id === selected).map((n) => {
+	return list.filter((n) => n.kind !== 'ap' || lists(n.parent, large, open) || n.id === selected).map((n) => {
 		const ap = n.kind === 'ap';
-		const href = (ap ? `/aps/${encodeURIComponent(n.id)}` : `/${tree}/${encodeURIComponent(n.id)}`) + (n.isolated ? '' : keep);
+		const href = (ap ? `/aps/${encodeURIComponent(n.id)}` : treeHref(tree, n.id)) + (n.isolated ? '' : keep);
 		const cls = [n.id === selected ? 'on' : '', inBranch(n.id) ? 'branch' : ''].join(' ').trim();
 		const st = ap && status ? status.get(n.id) : null;
-		const row = h('a', { href: '#' + href, class: cls || null, style: { '--depth': depth(n.id) }, title: n.isolated ? 'Outside the hierarchy: APs wait here, with no config, until one is adopted into a folder' : null },
-			icon(ap ? 'ap' : 'folder'),
+		const row = h('a', { href: '#' + href, class: cls || null, style: { '--depth': depth(n.id) }, title: n.isolated ? 'Outside the hierarchy: new APs wait here, with no config, until one is adopted into a site' : null },
+			icon(ap ? 'ap' : oneOf(tree)),
 			h('span', { class: 'name' }, n.name),
 			n.broken && h('span', { class: 'chip break' }, 'BREAK'),
 			st && h('span', { class: 'dot ' + st.cls, title: st.label, 'data-ap': n.id, 'data-cls': st.cls, 'data-label': st.label }));
 		const aps = !ap && apsOf.get(n.id);
-		return aps ? h('div', { class: 'treerow' }, row, apToggle(n, aps, status, draw)) : row;
+		return aps ? h('div', { class: 'treerow' }, row, apToggle(n, aps, status, draw, large, open)) : row;
 	});
 }
 
-// crumbs draws the path above a node: from the Org, or from Landing Zone
-// for an AP waiting there, as it is outside the hierarchy (0333).
+// showSelected scrolls a tree, where it scrolls by itself, so that the row
+// of the site or AP open now is in sight (0444): left where it is if it is
+// in sight already, so a tree the viewer scrolled stays as they had it.
+export function showSelected(aside) {
+	const on = aside?.querySelector('a.on');
+	if (!on) return;
+	const a = aside.getBoundingClientRect();
+	const b = on.getBoundingClientRect();
+	if (b.top < a.top || b.bottom > a.bottom) aside.scrollTop += b.top - a.top - a.height / 3;
+}
+
+// crumbs draws the path above a node: from the Org, or from New APs for an
+// AP waiting there, as it is outside the hierarchy (0333).
 export function crumbs(ctx, tree, ancestry) {
 	return h('nav', { class: 'crumbs', 'aria-label': 'Path' },
-		isolatedFrom(ctx.trees[tree], ancestry).slice(0, -1).map((id, i) => [i > 0 && '›', link(`/${tree}/${encodeURIComponent(id)}`, ctx.name(tree, id))]));
+		isolatedFrom(ctx.trees[tree], ancestry).slice(0, -1).map((id, i) => [i > 0 && '›', link(treeHref(tree, id), ctx.name(tree, id))]));
+}
+
+// dropMenu is a button that opens a short menu under it (0439): label is
+// what the button shows, with its own class and title; items are the
+// menu's buttons, links and rows. A button or a link in it shuts it as it
+// is used; a click outside it, or Escape, shuts it too (watchMenus).
+// cls is the menu's own class, for its place on the page.
+export function dropMenu({ label, class: bcls, title }, items, cls = '') {
+	const drop = h('div', { class: 'drop', role: 'menu', hidden: true }, items);
+	const button = h('button', { type: 'button', class: bcls || null, title: title || null, 'aria-haspopup': 'true', 'aria-expanded': 'false', onclick: () => openMenu(button, drop, drop.hidden) }, label);
+	drop.addEventListener('click', (e) => {
+		if (e.target.closest('button, a')) openMenu(button, drop, false);
+	});
+	return h('div', { class: `menu ${cls}`.trim() }, button, drop);
+}
+
+// openMenu opens or shuts a menu's drop, and says so on its button.
+function openMenu(button, drop, open) {
+	drop.hidden = !open;
+	button.setAttribute('aria-expanded', String(open));
+}
+
+// shutMenus shuts every open menu but the one holding keep.
+function shutMenus(keep) {
+	for (const m of document.querySelectorAll('.menu')) {
+		const drop = m.querySelector(':scope > .drop');
+		const button = m.querySelector(':scope > button');
+		if (!drop || drop.hidden || (keep && m.contains(keep))) continue;
+		openMenu(button, drop, false);
+	}
+}
+
+// watchMenus shuts a menu when a click lands outside it, or on Escape.
+export function watchMenus() {
+	document.addEventListener('click', (e) => shutMenus(e.target));
+	document.addEventListener('keydown', (e) => {
+		if (e.key === 'Escape') shutMenus(null);
+	});
+}
+
+// moreMenu is a page head's ⋯ (0439): the things done to the page's site,
+// profile or AP, such as Rename… and Move…, each a button that opens its
+// form in the page. null where there is nothing in it.
+export function moreMenu(buttons, what = 'this') {
+	const items = buttons.filter(Boolean);
+	if (!items.length) return null;
+	return dropMenu({ class: 'morebtn', title: `More: what can be done to ${what}`, label: [icon('more'), h('span', { class: 'sr' }, 'More')] }, items, 'dots');
 }
 
 // apStatus sums up an AP from the fleet view (GET /v1/aps): a dot class, a
@@ -152,7 +257,7 @@ export function crumbs(ctx, tree, ancestry) {
 export function apStatus(a) {
 	const seen = a.seen?.at;
 	const isQuiet = seen && quiet(seen);
-	if (a.config === 'unassigned') return { cls: 'idle', chip: 'idle', label: 'In Landing Zone', detail: 'Waiting for a person to adopt it.' };
+	if (a.config === 'unassigned') return { cls: 'idle', chip: 'idle', label: 'New', detail: 'Waiting in New APs for a person to adopt it.' };
 	if (!seen) return { cls: 'idle', chip: 'idle', label: 'Never seen', detail: 'It has not called the manager.' };
 	// Its line to the manager gone, and no other opened (0165).
 	if (a.down) return { cls: 'bad', chip: 'bad', label: 'Down', detail: `Its line to the manager went ${ago(a.down)}.` };
@@ -221,7 +326,7 @@ export function tabBar(base, tabs, current, sub, end) {
 
 // SUBTABS are the page tabs with parts of their own; moving to another node
 // keeps the choice of those too.
-const SUBTABS = new Set(['radios', 'wired', 'clients', 'problems', 'activity']);
+const SUBTABS = new Set(['radios', 'wired', 'clients', 'problems', 'health', 'activity']);
 
 // keepPath is the part of a node's address that moving to another node
 // keeps: its tab, and the tab's part.
@@ -247,6 +352,9 @@ const MOVED = [
 	['system', '', 'settings', ''],
 	['templates', '', 'settings', '', false, 'folder'],
 	['bluetooth', '', 'clients', 'bluetooth', false, 'folder'],
+	// 0439: a site's Problems and Assurance are one tab, Health.
+	['problems', '', 'health', 'sub', false, 'folder'],
+	['assurance', '', 'health', 'tests', false, 'folder'],
 ];
 
 // moved reads an address from before 0284 as its tab's new one, and puts
@@ -257,7 +365,7 @@ export function moved(base, tab, sub, view, folder) {
 	if (!m) return [tab, sub, view];
 	const [, , to, part, keepView] = m;
 	const now = [to, keepView ? view : part === 'sub' ? sub : part || undefined, undefined];
-	try { history.replaceState(null, '', `#${base}${keepPath(now[0], now[1])}`); } catch { /* the address stays as it was */ }
+	try { history.replaceState(history.state, '', `#${base}${keepPath(now[0], now[1])}`); } catch { /* the address stays as it was */ }
 	return now;
 }
 

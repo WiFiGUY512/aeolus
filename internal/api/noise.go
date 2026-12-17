@@ -62,10 +62,7 @@ func (s *Server) noise(w http.ResponseWriter, r *http.Request, c call) error {
 	}
 	out := map[hierarchy.NodeID]map[string]noiseFloor{}
 	for k, v := range read {
-		sort.Ints(v)
-		f := noiseFloor{Band: band[k], DBm: v[len(v)/2], Low: v[0], High: v[len(v)-1], Minutes: len(v)}
-		f.Unmeasured = f.DBm < noiseThermal
-		f.Loud = !f.Unmeasured && f.DBm > noiseLoud
+		f := measuredFloor(band[k], v)
 		if out[k.ap] == nil {
 			out[k.ap] = map[string]noiseFloor{}
 		}
@@ -73,4 +70,12 @@ func (s *Server) noise(w http.ResponseWriter, r *http.Request, c call) error {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"minutes": noiseMinutes, "thermal": noiseThermal, "loud_over": noiseLoud, "aps": out})
 	return nil
+}
+
+func measuredFloor(band string, v []int) noiseFloor {
+	sort.Ints(v)
+	f := noiseFloor{Band: band, DBm: v[len(v)/2], Low: v[0], High: v[len(v)-1], Minutes: len(v)}
+	f.Unmeasured = f.DBm < noiseThermal
+	f.Loud = !f.Unmeasured && f.DBm > noiseLoud
+	return f
 }

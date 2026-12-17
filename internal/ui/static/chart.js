@@ -7,7 +7,7 @@
 // is given only numbers, times, the page's own words and what the manager's
 // own people named (APs, networks): never a client's or a device's name.
 
-import { h } from './dom.js';
+import { h, svg } from './dom.js';
 
 const SRC = '/ui/vendor/plotly/plotly-basic.min.js';
 // Plotly's own style rules, as a stylesheet: the page's Content-Security-
@@ -226,4 +226,43 @@ function look(layout, height) {
 		},
 		...axes,
 	};
+}
+
+// spark is a small chart of a measured series beside a figure (0448), with
+// no axes: bars, each a value of its own (as counts a bucket), or a line,
+// broken where a value is missing; null is missing, never nought. most is
+// the top of its scale, the series' own largest where not given. label
+// says it for a screen reader and, on hover, in words. It is drawn only
+// where the series has something in it, a line where it has two points or
+// more: null where it has not.
+export function spark({ values, kind = 'line', most, label, cls = '' }) {
+	const known = values.filter((v) => v != null);
+	if (known.length < (kind === 'line' ? 2 : 1) || (kind === 'bars' && !known.some((v) => v > 0))) return null;
+	const W = 96, H = 28, n = values.length;
+	const top = Math.max(most ?? 0, ...known, 1e-9);
+	const y = (v) => H - 1 - (Math.max(0, v) / top) * (H - 3);
+	const kids = [svg('title', null, label)];
+	if (kind === 'bars') {
+		const w = W / n;
+		values.forEach((v, i) => {
+			if (v == null || v <= 0) return;
+			const t = y(v);
+			kids.push(svg('rect', { x: (i * w + w * 0.15).toFixed(2), y: t.toFixed(2), width: Math.max(1, w * 0.7).toFixed(2), height: (H - 1 - t + 1).toFixed(2), rx: Math.min(1.5, w * 0.3).toFixed(2) }));
+		});
+	} else {
+		const x = (i) => (n === 1 ? W / 2 : (i / (n - 1)) * (W - 4) + 2);
+		let run = [];
+		const runs = [];
+		values.forEach((v, i) => {
+			if (v == null) {
+				if (run.length) runs.push(run);
+				run = [];
+			} else run.push(`${x(i).toFixed(1)},${y(v).toFixed(1)}`);
+		});
+		if (run.length) runs.push(run);
+		for (const r of runs) kids.push(r.length > 1 ? svg('polyline', { points: r.join(' ') }) : svg('circle', { cx: r[0].split(',')[0], cy: r[0].split(',')[1], r: 1.5 }));
+		const lastAt = values.length - 1 - [...values].reverse().findIndex((v) => v != null);
+		kids.push(svg('circle', { class: 'end', cx: x(lastAt).toFixed(1), cy: y(values[lastAt]).toFixed(1), r: 2.2 }));
+	}
+	return svg('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, class: `r4spark ${kind} ${cls}`.trim(), role: 'img', 'aria-label': label }, kids);
 }
