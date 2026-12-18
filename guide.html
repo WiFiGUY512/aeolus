@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Quick start • Aeolus</title>
+<meta name="description" content="Pilot Aeolus on one OpenWrt access point. Install the manager, adopt a test AP, verify Wi-Fi and prepare a shift handoff.">
+<link rel="icon" href="mark.svg">
+<link rel="stylesheet" href="site.css">
+<link rel="stylesheet" href="guide.css">
+<script src="guide.js" defer></script>
+</head>
+<body>
+<div class="night">
+<header class="wrap mast">
+  <a class="brand" href="./"><img src="mark-head.svg" width="38" height="38" alt="">AEOLUS</a>
+  <nav aria-label="Main"><a href="./">Home</a><a href="tour.html">Guided demo</a>
+  <a class="repo" href="https://github.com/WiFiGUY512/aeolus">GitHub ↗</a></nav>
+</header>
+<section class="wrap title">
+  <div class="kicker"><i></i> Operator quick start</div>
+  <h1>Bring one site online.</h1>
+  <p>Install the manager, adopt a spare AP and prove a client can reach the services it needs. Keep the first change inside a dedicated pilot site.</p>
+</section>
+</div>
+<main class="wrap manual">
+<aside>
+  <nav aria-label="Quick start sections">
+    <a href="#prepare">01 &nbsp; Prepare the pilot</a>
+    <a href="#install">02 &nbsp; Install the manager</a>
+    <a href="#adopt">03 &nbsp; Adopt one AP</a>
+    <a href="#network">04 &nbsp; Add a network</a>
+    <a href="#check">05 &nbsp; Verify service</a>
+    <a href="#handoff">06 &nbsp; Hand off or stop</a>
+  </nav>
+  <button id="print" hidden>Print guide ↗</button>
+  <a class="more" href="https://github.com/WiFiGUY512/aeolus/releases/tag/v0.428.0">Release files ↗</a>
+</aside>
+<article>
+<section id="prepare">
+  <h2>Prepare the pilot</h2>
+  <p>Use a new manager and an isolated wired bench. Save the AP configuration and switch port settings first. Adoption installs packages and restarts Wi-Fi. Keep wired access throughout.</p>
+  <dl>
+    <dt>Manager</dt><dd>Debian 13 or Ubuntu with systemd, amd64 or arm64, 2 GB RAM and 16 GB disk. Reserve a stable IP. Allow the host to fetch releases and OpenWrt packages.</dd>
+    <dt>Test AP</dt><dd>A wired <a href="https://github.com/WiFiGUY512/aeolus/blob/main/docs/hardware.md">OpenWrt 24.10+ AP</a> in bridge mode. Disable its DHCP server. It needs a management lease and a route to the manager on TCP 8443.</dd>
+    <dt>Switch</dt><dd>Untagged management plus tagged VLAN 30 for test clients. Substitute your pilot VLAN throughout. Provide DHCP, DNS, a gateway and the required access policy upstream.</dd>
+    <dt>Client</dt><dd>A phone or laptop with a known test destination. Turn off cellular data during the check.</dd>
+  </dl>
+  <div class="note"><strong>Already have a manager?</strong> Start at <a href="#adopt">adoption</a>. Before moving the AP, review inherited site settings and profiles. Stop if the pilot would pick up production networks.</div>
+</section>
+<section id="install">
+  <h2>Install the manager</h2>
+  <p>On the <strong>Linux host</strong>, open an interactive root shell. With <code>curl</code> installed, run this block in a fresh directory. It downloads <a href="https://github.com/WiFiGUY512/aeolus/releases/tag/v0.428.0">v0.428.0</a>, the release used for this demo. It stops if the archive fails its checksum.</p>
+  <div class="shell"><div>Manager host · Debian or Ubuntu<button hidden id="copy">Copy commands</button></div>
+<pre><code id="commands">(
+  set -eu
+  tag=v0.428.0
+  arch=$(dpkg --print-architecture)
+  base="aeolus-$tag-linux-$arch"
+  url="https://github.com/WiFiGUY512/aeolus/releases/download/$tag"
+  curl -fLO "$url/$base.tar.gz"
+  curl -fLO "$url/SHA256SUMS"
+  awk -v f="$base.tar.gz" '$2 == f' SHA256SUMS | sha256sum -c -
+  tar -xzf "$base.tar.gz"
+  sh "$base/deploy/install.sh"
+)</code></pre></div>
+  <p>For a Proxmox VE host, follow the <a href="https://github.com/WiFiGUY512/aeolus/blob/main/docs/install.md#1-the-manager">Proxmox instructions</a> instead. For a newer release, use the <a href="https://github.com/WiFiGUY512/aeolus/releases/latest">release files</a> and matching documentation.</p>
+  <ol>
+    <li>Enter an Org ID, a named admin account and a password of 12 to 128 characters.</li>
+    <li>Keep the manager URL, certificate SHA-256 fingerprint and AP join command. Open <code>https://&lt;manager-ip&gt;:8443/</code>.</li>
+    <li>Match the browser’s certificate fingerprint to the installer output before signing in. If they differ, stop and verify the host.</li>
+  </ol>
+  <p class="pass">The manager opens to your Org. You can see Sites and Profiles.</p>
+</section>
+<section id="adopt">
+  <h2>Adopt one AP</h2>
+  <ol>
+    <li>Under <strong>Sites</strong>, select the Org, then <strong>New site…</strong>. Name it <strong>Pilot</strong>. Choose <strong>Review</strong>, then <strong>Apply</strong>. Check the site’s <strong>Networks</strong> tab for inherited networks.</li>
+    <li>On the trusted bench, SSH to the <strong>test AP</strong> as root. Paste the installer’s join command with the reachable manager IP and <code>-f</code> fingerprint. The first script download uses an unverified TLS connection. Keep that step on the isolated management network.</li>
+    <li>In <strong>New APs</strong>, match the hardware address to the unit on the bench. Open it, select <strong>⋯ → Move… → Pilot</strong> and review the destination. Apply only when the scope is correct.</li>
+  </ol>
+  <p class="pass">After the Wi-Fi restart, Pilot → APs shows the expected AP reporting and In sync.</p>
+</section>
+<section id="network">
+  <h2>Add a network</h2>
+  <p>Go to <strong>Sites → Pilot → Networks → Add a network</strong>. This saves a network at Pilot for its APs and any sites below it. A shared profile remains unchanged.</p>
+  <dl>
+    <dt>SSID</dt><dd><code>Pilot-WiFi</code> or a unique test name</dd>
+    <dt>Security</dt><dd>WPA2/WPA3 with a new, unique passphrase of 8–63 characters. Use a compatible client.</dd>
+    <dt>Bands</dt><dd>Use 2.4 and 5 GHz on a dual-band test AP.</dd>
+    <dt>Traffic</dt><dd>Set <strong>Primary type</strong> to <strong>VLAN</strong> and <strong>Primary VLAN</strong> to <strong>30</strong>, or your chosen tag. Match the switch trunk.</dd>
+  </dl>
+  <p>Select <strong>Review</strong>. Check the SSID, VLAN and affected APs. If another site or AP appears, cancel and check your scope. Otherwise apply and record the change number.</p>
+  <div class="note"><strong>When to use a profile</strong> &nbsp; Create a shared network under <strong>Profiles</strong> when more than one site needs it. Check <strong>Used at</strong> before editing it. Keep one-off adjustments at the site.</div>
+</section>
+<section id="check">
+  <h2>Verify service</h2>
+  <p>Mark each check as you complete it. These marks stay on this page until you reload. A synced AP alone cannot confirm the client path.</p>
+  <div class="checks">
+    <label><input type="checkbox"> <span><strong>Pilot → APs</strong> shows one AP up and In sync after the network change.</span></label>
+    <label><input type="checkbox"> <span>The client joins Pilot-WiFi and gets an address from the test subnet.</span></label>
+    <label><input type="checkbox"> <span>The client reaches its gateway, resolves a name and opens the designated service. Confirm the intended isolation policy too.</span></label>
+    <label><input type="checkbox"> <span><strong>Clients → the device → Activity</strong> shows the expected AP and join. Check <strong>Health</strong> for unresolved alerts.</span></label>
+    <label><input type="checkbox"> <span><strong>Changes</strong> shows your account, time and intended scope. Keep the change number with the test result.</span></label>
+    <output aria-live="polite">0 of 5 checks complete</output>
+  </div>
+</section>
+<section id="handoff">
+  <h2>Hand off or stop</h2>
+  <p>If all five checks pass, record the site, AP, manager and agent versions, VLAN, change number, test result and owner. Set a backup passphrase under the Org’s <strong>Settings → More settings… → Backups</strong> and keep a sealed copy off the host before expanding.</p>
+  <h3>If a check fails</h3>
+  <dl>
+    <dt>AP missing</dt><dd>Check the lease and TCP 8443 route. Compare the manager IP and fingerprint. On the AP, run <code>logread -e aeolus</code>.</dd>
+    <dt>Out of sync</dt><dd>Read the AP’s reported state and any held configuration. On the manager, run <code>journalctl -u aeolus -n 80</code>. Resolve the cause before retrying.</dd>
+    <dt>Join fails</dt><dd>Open <strong>Overview → Failed joins</strong>. A key failure calls for a credential check. A successful key exchange followed by no address calls for VLAN, trunk and DHCP checks.</dd>
+  </dl>
+  <div class="note"><strong>Back out</strong> &nbsp; Stop expansion. Disable the pilot SSID at Pilot, review and apply. Verify other networks and wired management still work. If contact is lost, recover locally using the saved port and AP settings. Record the outcome before retrying.</div>
+  <p><a href="tour.html#incident">Practice investigating a failed join →</a></p>
+</section>
+</article>
+</main>
+<footer class="wrap"><span>Aeolus &nbsp; / &nbsp; Operator quick start</span><a href="./">Home</a><a href="tour.html">Guided demo</a><a href="https://github.com/WiFiGUY512/aeolus/blob/main/docs/install.md">Installation options</a></footer>
+</body>
+</html>

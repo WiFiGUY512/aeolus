@@ -1,0 +1,1 @@
+{"accounts":[{"account":"admin","name":"admin","owner":true,"state":"active","has_password":false,"must_change":false,"grants":[{"tree":"locations","node":"demo","role":"admin","may_take":true},{"tree":"services","node":"demo","role":"admin","may_take":true}]}],"may_add":true}
