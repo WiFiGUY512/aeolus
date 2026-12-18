@@ -1,6 +1,8 @@
 # Aeolus
 
-Aeolus manages Wi-Fi on access points that run [OpenWrt](https://openwrt.org/). It is free software, made so that anyone's OpenWrt hardware can do what commercial Wi-Fi systems lock behind their own boxes and licences.
+**[Explore Aeolus](https://wifiguy512.github.io/aeolus/)** · [Quick start](https://wifiguy512.github.io/aeolus/guide.html) · [Guided demo](https://wifiguy512.github.io/aeolus/tour.html)
+
+Aeolus manages Wi-Fi on access points that run [OpenWrt](https://openwrt.org/). It is free software, made so that anyone's OpenWrt hardware can do what commercial Wi-Fi systems lock behind their own boxes and licenses.
 
 It has two parts:
 
@@ -16,7 +18,7 @@ The manager stays out of the data path. If it is down, the APs keep serving Wi-F
 - **Radios:** channels and power, planned by the APs themselves.
 - **Clients:** a view of each one, with how it joined and why it left.
 - **Tests and alerts:** tests over the wire and, on APs with a spare radio, through the air, with alerts on problems.
-- **Settings:** set once in folders and inherited by every AP below, with every change previewed and logged under the name of whoever made it.
+- **Settings:** share networks through profiles, customize individual sites and review which APs a change reaches. The change log records who applied it and when.
 
 ## Getting started
 
@@ -71,12 +73,12 @@ go test ./...
 
 **Suggest a feature**, at the top right of every page in the manager, sends an idea along with the page it came from. Problems and ideas can also go in this repository's issues.
 
-## Licence
+## License
 
 Aeolus is free software under the GNU Affero General Public License, version 3: see [LICENSE](LICENSE). Using it means taking it on those terms.
 
 - **You may** run it, study it, change it and share it, for any purpose.
-- **A copy you share,** changed or not, goes under the same licence, with its source and this licence.
+- **A copy you share,** changed or not, goes under the same license, with its source and this license.
 - **A changed copy you run for others over a network,** such as a hosted manager, offers them its source too.
 
 No one may take it closed: any version of Aeolus, by anyone, stays free under the AGPL.

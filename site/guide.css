@@ -1,0 +1,76 @@
+[hidden] { display:none }
+.title { padding-block:54px 62px }
+.title h1 { font-size:clamp(45px,5vw,72px) }
+.title p { font-size:20px; color:#ccdee5; max-width:35em }
+.manual { display:grid; grid-template-columns:240px minmax(0,795px); gap:7%; padding-block:58px; align-items:start }
+aside { position:sticky; top:34px; font-size:15px }
+aside nav { display:grid; gap:5px; margin-bottom:28px }
+aside nav a { color:var(--muted); text-decoration:none; padding:10px 14px; border-left:2px solid var(--edge) }
+aside nav a:hover,aside nav a[aria-current] { border-color:var(--teal); background:#dff1f2; color:#054f60; font-weight:600 }
+aside .more { display:block; margin:18px 0; color:var(--teal) }
+button { border:1px solid var(--edge); font-weight:600; font-size:14px; background:#fff; border-radius:6px; color:var(--teal); padding:8px 14px }
+article { min-width:0; font-size:17px; line-height:1.65; counter-reset:step; overflow-wrap:anywhere }
+article section { padding-bottom:38px; scroll-margin-top:34px }
+article section+section { padding-top:36px; border-top:1px solid var(--edge) }
+article h2 { font-size:clamp(28px,3vw,38px); margin:0 0 20px; counter-increment:step; letter-spacing:-.036em }
+article h2::before { content:counter(step,decimal-leading-zero); font:500 .65em var(--mono); margin-right:16px; color:var(--teal); vertical-align:10% }
+article h3 { font-size:23px; margin-top:26px }
+article p,article dl,article ol,.shell,.note { margin:16px 0 }
+article a { color:var(--teal); font-weight:550 }
+article li { padding-left:6px; margin:9px 0 }
+article li::marker { color:var(--teal); font-weight:700 }
+article dl,.checks { border:1px solid var(--edge); background:white; border-radius:12px; overflow:hidden }
+article dl { display:grid; grid-template-columns:24% 1fr }
+dt,dd,.checks label,output { padding:14px 19px; margin:0; border-bottom:1px solid var(--edge) }
+dt:last-of-type,dd:last-of-type,output { border:0 }
+dt { font-weight:600; background:#edf4f6 }
+.note, .pass { border-left:3px solid #168397; background:#e4f2f4; padding:16px 21px }
+.pass { border-color:#258763; background:#e6f4ec; color:#115f40 }
+.pass::before { content:"✓  "; font-weight:750 }
+.shell { color:#edfafb; background:var(--night); border-radius:10px; overflow:hidden }
+.shell div { padding:11px 18px; display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #ffffff36; font-size:14px; gap:8px }
+.shell button { background:#174251; color:var(--mint); border-color:#195764; flex:none }
+code { font: .9em/1.6 var(--mono); background:#e4eeef; border-radius:3px; padding:1px 3px }
+pre { overflow:auto; font-size:16px; padding:18px 20px; margin:0 }
+pre code { background:none; padding:0 }
+.checks label { display:flex; align-items:baseline; cursor:pointer; gap:14px }
+.checks label:has(:checked) { background:#f2fbf6 }
+input { accent-color:var(--teal); width:18px; height:18px; margin:0; flex:none; transform:translateY(3px) }
+output { display:block; color:var(--teal); font-weight:600 }
+@media(max-width:940px) {
+  .manual { grid-template-columns:minmax(0,1fr); gap:28px; padding:32px 0 }
+  aside { position:static }
+  aside nav { grid-template-columns:repeat(2,1fr); margin-bottom:16px }
+  aside .more { display:inline; margin-left:12px }
+}
+@media(max-width:560px) {
+  article { font-size:16px }
+  .title { padding:34px 0 }
+  .title p { font-size:17px }
+  aside nav { font-size:13px }
+  aside nav a { padding:8px 5px }
+  article dl { display:block }
+  dt,dd { padding:10px 13px }
+  article ol { padding-left:22px }
+  .shell div { font-size:13px; padding:9px }
+  .shell button { font-size:12px; padding:6px 8px }
+}
+@media print {
+  @page { margin:14mm }
+  :root,.night,.shell { background:white; color:#111 }
+  .mast,aside,footer,button,output { display:none }
+  .manual,.title { display:block; padding-block:0 }
+  .title h1 { font-size:23pt; margin:6pt 0 }
+  .title p,.night .kicker { color:#222; font-size:11pt }
+  .wrap { width:100% }
+  article { font-size:10pt; line-height:1.38 }
+  article h2 { margin:10pt 0; font-size:17pt }
+  article h3 { font-size:13pt }
+  article section, article section+section { padding:4pt 0 }
+  article p,article dl,article ol,.shell,.note { margin:7pt 0 }
+  dt,dd,.note,.pass,.checks label { padding:5pt 8pt }
+  dl,.note,.shell,.checks,li { break-inside:avoid }
+  h2,h3 { break-after:avoid }
+  pre { padding:4pt; white-space:pre-wrap; font-size:9pt }
+  #adopt,#check { break-before:page }
+}

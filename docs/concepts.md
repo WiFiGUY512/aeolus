@@ -7,7 +7,7 @@ Everything is set in two trees under the **Org**:
 - **Sites: where the APs are.** A site can be a campus, a building or a floor, and holds sites of its own to any depth, with the APs in them. A site sets radio settings (bands, channels, power) and system settings (time zone, updates), and says which profiles it uses.
 - **Profiles: what the APs offer.** Networks (an SSID with its security, VLAN or tunnel, and roaming), in profiles of their own, nested the same way.
 
-An AP serves the networks of the profiles its site uses.
+An AP serves the networks of the profiles its site uses, plus networks defined at its site or inherited from sites above it. **No profile** lets a site use site networks alone. Add a network under **Profiles** to share it or under **Sites** to keep it on one branch.
 
 In the API and the change log the two trees keep their first names, `locations` and `services`, and a site or a profile is a folder there (`add-folder`, `remove-folder`).
 
@@ -20,7 +20,7 @@ A setting made on a site or a profile holds for everything below it, field by fi
 
 ## Every change is logged
 
-Each change is one entry in the change log, with who made it and when, and a note where it helps. Before a change that reaches APs, **Preview** shows which APs it touches and what each will run.
+Each change is one entry in the change log, with who made it and when, and a note where it helps. Before a change that reaches APs, **Review** shows which APs it touches and what each will run.
 
 ## What happens on an AP
 

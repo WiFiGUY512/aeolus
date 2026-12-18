@@ -1,2 +1,4 @@
 # Release files, as deploy/release.sh makes them (0316): published, never committed.
 /release/
+# Generated recording and copy of the UI for the static demo (0438).
+/site/demo/

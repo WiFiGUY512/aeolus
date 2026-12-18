@@ -1,5 +1,7 @@
 # Getting started
 
+[Quick start for a one-AP pilot](https://wifiguy512.github.io/aeolus/guide.html) · [Try the manager with sample data](https://wifiguy512.github.io/aeolus/tour.html)
+
 From a release file to Wi-Fi on your own access points. Aeolus is the manager; your APs run OpenWrt and an agent that takes their settings from it.
 
 ## What you need
@@ -88,7 +90,7 @@ The AP installs the agent and joins the manager. It waits there in **New APs**, 
 Everything in the manager hangs from your Org, in two trees ([how Aeolus holds a network](concepts.md)), each a section on the left:
 
 - **Sites:** where your APs are. It starts with your Org alone. **New APs** sits above it, apart: an AP waits there, with no config, until you adopt it into a site.
-- **Profiles:** the networks your APs offer. It starts empty.
+- **Profiles** let you share a set of networks between sites. A site can also have networks of its own.
 
 Make a site for your APs, say `House`:
 
@@ -105,27 +107,22 @@ An adopted AP takes its settings from its site. It installs the packages Aeolus 
 
 ## 7. Your first network
 
-A network lives in a **profile**, and an AP offers the networks of the profiles its site uses. On a new Org none is set up yet, and the first network makes one. This needs a manager of v0.267.0 or later.
+Open **Sites → House → Networks → Add a network**. This creates a network for House, the sites below it and their APs. It leaves shared profiles unchanged.
 
-Open your `House` site and its **Networks** tab. It says "No network reaches here yet." Click **Add a network**:
-
-- **In a new profile:** its name, "<your Org> networks" unless you change it. House uses it.
 - **SSID:** the name phones see.
 - **Security:** **WPA2**, or **WPA2/WPA3** where your devices are new enough.
 - **Passphrase:** 8 to 63 characters.
 - **Bands:** leave them as they are. 6 GHz carries WPA3 alone, so a WPA2 network stays off it by itself.
 - **Traffic:** **Primary type** **VLAN**. For **Primary VLAN**, use **1** for your main network as it comes untagged to the AP; else the VLAN your switch carries the network on.
 
-Then **Review**. It shows one change in three steps: the new profile, House using it, and the network in it. Click **Apply**. The manager says "Saved as change #N", and the APs pick it up within about a minute.
+Choose **Review**. Check which APs the change reaches. If the scope and network settings are correct, choose **Apply** and keep the change number.
 
-**Later networks:**
+### Sharing networks between sites
 
-- **Add a network** on the same tab puts them in the same profile.
-- **Which profiles a site uses** is the **Uses** row at the top of its Networks tab. Click it to choose between:
-  - **As <the site above>**, to use what that site uses;
-  - **Set here**, a tick a profile, with the networks each offers.
-- **A profile's page** has three tabs. **Networks** shows its networks as cards, each with its **Access** (keys, portal, vouchers, guests), and **Add a network** puts one in this profile. **Used at** says where it is used; **Use at…** adds it to more sites, or takes it off. **All settings** lists every value, with where each comes from.
-- **A network that differs somewhere** says so on its card: **Differs** names each place whose profile sets it otherwise, and what it sets.
+- To share a network, open **Profiles**, create or select a profile and choose **Networks → Add a network** there. Use **Used at → Use at…** to assign it to the sites that need it. Review the affected APs before applying.
+- A site's **Networks → Uses** row lets it inherit the selection from above, choose profiles with **Set here**, or select **No profile**. A site can still use networks defined at the site or inherited from a parent site.
+- Editing a shared network at a site customizes it for that branch. The profile stays unchanged. A locked field keeps its profile value. **Use the profile’s** removes the site’s custom settings for that network.
+- Use a profile for per-user keys and guest vouchers.
 
 ## 8. Check it
 
