@@ -167,7 +167,9 @@ func TestRecording(t *testing.T) {
 		{"/v1/airspace", map[string]string{"under": orgNode, "hours": "24"}, []string{"Neighbor-Net", "Coffee Shop Guest"}},
 		{"/v1/threats", map[string]string{"under": orgNode, "hours": "24"}, []string{"aa:bb:cc:94:00:01"}},
 		{"/v1/clientmap", map[string]string{"under": orgNode, "band": "5g"}, []string{"02:00:00:00:01:01"}},
-		{"/v1/usage", map[string]string{"under": orgNode, "hours": "24"}, []string{"Pixel-8"}},
+		// Usage shows only the ten busiest clients. Both streams make the
+		// cut all day, while the phones trade places as the hours change.
+		{"/v1/usage", map[string]string{"under": orgNode, "hours": "24"}, []string{"Roku-Ultra", "lobby-audio", "Ballroom"}},
 		{"/v1/changes", nil, []string{"Tideway Staff"}},
 		{"/v1/trees/locations", nil, []string{orgName, "Main building", "Pavilion"}},
 	} {
