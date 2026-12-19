@@ -4,8 +4,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Quick start • Aeolus</title>
-<meta name="description" content="Pilot Aeolus on one OpenWrt access point. Install the manager, adopt a test AP, verify Wi-Fi and prepare a shift handoff.">
-<link rel="icon" href="mark.svg">
+<meta name="description" content="Set up Aeolus on a flat home LAN or tagged VLAN. Adopt one OpenWrt AP and add other models to the same Wi-Fi network.">
+<link rel="canonical" href="https://wifiguy512.github.io/aeolus/guide.html">
+ <meta property="og:type" content="website">
+ <meta property="og:site_name" content="Aeolus">
+ <meta property="og:title" content="Quick start • Aeolus">
+ <meta property="og:description" content="Set up Aeolus on a flat home LAN or tagged VLAN. Adopt one OpenWrt AP and add other models to the same Wi-Fi network.">
+ <meta property="og:url" content="https://wifiguy512.github.io/aeolus/guide.html">
+ <meta property="og:image" content="https://wifiguy512.github.io/aeolus/aeolus-openwrt.png">
+ <meta property="og:image:width" content="1200">
+ <meta property="og:image:height" content="630">
+ <meta property="og:image:alt" content="Five OpenWrt APs at Tideway Hotel. Enterprise Wi-Fi. On your terms.">
+ <meta name="twitter:card" content="summary_large_image">
+ <meta name="twitter:image" content="https://wifiguy512.github.io/aeolus/aeolus-openwrt.png">
+ <link rel="icon" href="mark.svg">
 <link rel="stylesheet" href="site.css">
 <link rel="stylesheet" href="guide.css">
 <script src="guide.js" defer></script>
@@ -18,43 +30,56 @@
   <a class="repo" href="https://github.com/WiFiGUY512/aeolus">GitHub ↗</a></nav>
 </header>
 <section class="wrap title">
-  <div class="kicker"><i></i> Operator quick start</div>
-  <h1>Bring one site online.</h1>
-  <p>Install the manager, adopt a spare AP and prove a client can reach the services it needs. Keep the first change inside a dedicated pilot site.</p>
+  <div class="kicker"><i></i> Aeolus quick start</div>
+  <h1>From one AP to a fleet.</h1>
+  <p>Start with one spare OpenWrt AP. Try a home LAN or a tagged VLAN, then share the same Wi-Fi settings across different AP models.</p>
 </section>
 </div>
 <main class="wrap manual">
 <aside>
   <nav aria-label="Quick start sections">
-    <a href="#prepare">01 &nbsp; Prepare the pilot</a>
+    <a href="#prepare">01 &nbsp; Choose your network</a>
     <a href="#install">02 &nbsp; Install the manager</a>
     <a href="#adopt">03 &nbsp; Adopt one AP</a>
     <a href="#network">04 &nbsp; Add a network</a>
     <a href="#check">05 &nbsp; Verify service</a>
-    <a href="#handoff">06 &nbsp; Hand off or stop</a>
+    <a href="#handoff">06 &nbsp; Expand or stop</a>
   </nav>
   <button id="print" hidden>Print guide ↗</button>
-  <a class="more" href="https://github.com/WiFiGUY512/aeolus/releases/tag/v0.428.0">Release files ↗</a>
+  <a class="more" href="https://github.com/WiFiGUY512/aeolus/releases/latest">Release files ↗</a>
 </aside>
 <article>
 <section id="prepare">
-  <h2>Prepare the pilot</h2>
-  <p>Use a new manager and an isolated wired bench. Save the AP configuration and switch port settings first. Adoption installs packages and restarts Wi-Fi. Keep wired access throughout.</p>
+  <h2>Choose your network</h2>
+  <p>Use a spare AP in bridge mode on a wired test network. Save the AP configuration and a copy of its original firmware first. Adoption installs packages and restarts Wi-Fi. Keep wired access throughout.</p>
+  <div class="choice" role="group" aria-label="Network setup" hidden>
+    <button type="button" data-path="home" aria-pressed="true">Home LAN</button><button type="button" data-path="site" aria-pressed="false">Tagged VLAN</button>
+  </div>
+  <p data-for="home"><strong>Home LAN.</strong> Use an ordinary switch port and the router’s existing DHCP and DNS. The test SSID shares this LAN. It does not isolate guests. A managed switch and an extra LAN port on the AP are optional.</p>
+  <p data-for="site"><strong>Tagged VLAN.</strong> Use an isolated test site. Keep management untagged and carry test clients on tagged VLAN 30. Substitute the site’s actual tag throughout. Provide DHCP, DNS, a gateway and the required access policy upstream.</p>
   <dl>
     <dt>Manager</dt><dd>Debian 13 or Ubuntu with systemd, amd64 or arm64, 2 GB RAM and 16 GB disk. Reserve a stable IP. Allow the host to fetch releases and OpenWrt packages.</dd>
-    <dt>Test AP</dt><dd>A wired <a href="https://github.com/WiFiGUY512/aeolus/blob/main/docs/hardware.md">OpenWrt 24.10+ AP</a> in bridge mode. Disable its DHCP server. It needs a management lease and a route to the manager on TCP 8443.</dd>
-    <dt>Switch</dt><dd>Untagged management plus tagged VLAN 30 for test clients. Substitute your pilot VLAN throughout. Provide DHCP, DNS, a gateway and the required access policy upstream.</dd>
+    <dt>Test AP</dt><dd>A wired <a href="https://github.com/WiFiGUY512/aeolus/blob/main/docs/hardware.md">OpenWrt AP</a> in bridge mode. Use 25.12 for the tested stock path. The agent also targets 24.10, which still needs hardware testing. Disable its DHCP server. It needs a management lease and a route to the manager on TCP 8443.</dd>
     <dt>Client</dt><dd>A phone or laptop with a known test destination. Turn off cellular data during the check.</dd>
   </dl>
+  <details id="packages" class="packages">
+    <summary>What changes on the AP? Packages, space and removal</summary>
+    <p>The join script installs the Aeolus ucode agent. Adoption can change the bridge and Wi-Fi settings. The agent checks for full <code>wpad</code> in place of <code>wpad-basic</code>, plus <code>usteer</code>, <code>snmpd-ssl</code>, <code>vxlan</code>, <code>kmod-nft-bridge</code>, <code>kmod-veth</code>, <code>ucode-mod-socket</code>, <code>ucode-mod-nl80211</code> and <code>ucode-mod-digest</code>. See the <a href="https://github.com/WiFiGUY512/aeolus/blob/main/agent/files/usr/libexec/aeolus-packages">package checks</a> for details.</p>
+    <p>Flash use varies by target, installed packages and dependencies. Run <code>df -h /overlay</code> on a writable-overlay AP before adoption and again after setup. Use LuCI’s storage view if the device has a different layout. Avoid adopting a device that is already short of space.</p>
+    <p>For a full rollback, disconnect the AP from the manager first. Use the device’s documented recovery procedure to restore its original firmware and saved configuration over a wired connection. Then remove the AP in Aeolus. Deleting the entry alone leaves the agent installed and it may enroll again.</p>
+  </details>
   <div class="note"><strong>Already have a manager?</strong> Start at <a href="#adopt">adoption</a>. Before moving the AP, review inherited site settings and profiles. Stop if the pilot would pick up production networks.</div>
 </section>
 <section id="install">
   <h2>Install the manager</h2>
-  <p>On the <strong>Linux host</strong>, open an interactive root shell. With <code>curl</code> installed, run this block in a fresh directory. It downloads <a href="https://github.com/WiFiGUY512/aeolus/releases/tag/v0.428.0">v0.428.0</a>, the release used for this demo. It stops if the archive fails its checksum.</p>
-  <div class="shell"><div>Manager host · Debian or Ubuntu<button hidden id="copy">Copy commands</button></div>
+  <p>On the <strong>Linux host</strong>, open an interactive root shell. With <code>curl</code> installed, run this block in a fresh directory. It downloads <a href="https://github.com/WiFiGUY512/aeolus/releases/latest">the latest public release</a>. It stops if the archive fails its checksum.</p>
+  <label id="host-label" hidden>Install on &nbsp;<select id="host"><option value="linux">Debian or Ubuntu</option><option value="pve">Proxmox VE</option></select></label>
+  <div class="shell"><div><span id="target">Debian or Ubuntu</span><button hidden id="copy">Copy commands</button></div>
 <pre><code id="commands">(
   set -eu
-  tag=v0.428.0
+  tag=$(curl -fsSL https://api.github.com/repos/WiFiGUY512/aeolus/releases/latest |
+    sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p')
+  test -n "$tag"
   arch=$(dpkg --print-architecture)
   base="aeolus-$tag-linux-$arch"
   url="https://github.com/WiFiGUY512/aeolus/releases/download/$tag"
@@ -64,7 +89,7 @@
   tar -xzf "$base.tar.gz"
   sh "$base/deploy/install.sh"
 )</code></pre></div>
-  <p>For a Proxmox VE host, follow the <a href="https://github.com/WiFiGUY512/aeolus/blob/main/docs/install.md#1-the-manager">Proxmox instructions</a> instead. For a newer release, use the <a href="https://github.com/WiFiGUY512/aeolus/releases/latest">release files</a> and matching documentation.</p>
+  <p>For Proxmox VE, select it above and verify the bridge name before running the commands. The installer proposes a Debian container. Review the <a href="https://github.com/WiFiGUY512/aeolus/blob/main/docs/install.md#1-the-manager">Proxmox instructions</a> before continuing. The sample demo uses v0.428.0. Newer versions may use different labels.</p>
   <ol>
     <li>Enter an Org ID, a named admin account and a password of 12 to 128 characters.</li>
     <li>Keep the manager URL, certificate SHA-256 fingerprint and AP join command. Open <code>https://&lt;manager-ip&gt;:8443/</code>.</li>
@@ -88,9 +113,9 @@
     <dt>SSID</dt><dd><code>Pilot-WiFi</code> or a unique test name</dd>
     <dt>Security</dt><dd>WPA2/WPA3 with a new, unique passphrase of 8–63 characters. Use a compatible client.</dd>
     <dt>Bands</dt><dd>Use 2.4 and 5 GHz on a dual-band test AP.</dd>
-    <dt>Traffic</dt><dd>Set <strong>Primary type</strong> to <strong>VLAN</strong> and <strong>Primary VLAN</strong> to <strong>30</strong>, or your chosen tag. Match the switch trunk.</dd>
+    <dt>Traffic</dt><dd>Set <strong>Primary type</strong> to <strong>VLAN</strong>. <span data-for="home">For the default flat LAN, enter <strong>1</strong> for <strong>Primary VLAN</strong>. The uplink carries this untagged. Verify the bridge mapping on a customized AP.</span><span data-for="site">For tagged test traffic, set <strong>Primary VLAN</strong> to <strong>30</strong> or the VLAN your trunk carries.</span></dd>
   </dl>
-  <p>Select <strong>Review</strong>. Check the SSID, VLAN and affected APs. If another site or AP appears, cancel and check your scope. Otherwise apply and record the change number.</p>
+  <p>Select <strong>Review</strong>. Check the SSID, VLAN and affected APs. If another site or AP appears, cancel and check your scope. Otherwise apply. <span data-for="site">Record the change number.</span></p>
   <div class="note"><strong>When to use a profile</strong> &nbsp; Create a shared network under <strong>Profiles</strong> when more than one site needs it. Check <strong>Used at</strong> before editing it. Keep one-off adjustments at the site.</div>
 </section>
 <section id="check">
@@ -101,14 +126,15 @@
     <label><input type="checkbox"> <span>The client joins Pilot-WiFi and gets an address from the test subnet.</span></label>
     <label><input type="checkbox"> <span>The client reaches its gateway, resolves a name and opens the designated service. Confirm the intended isolation policy too.</span></label>
     <label><input type="checkbox"> <span><strong>Clients → the device → Activity</strong> shows the expected AP and join. Check <strong>Health</strong> for unresolved alerts.</span></label>
-    <label><input type="checkbox"> <span><strong>Changes</strong> shows your account, time and intended scope. Keep the change number with the test result.</span></label>
+    <label><input type="checkbox"> <span><strong>Changes</strong> shows your account, time and intended scope. <span data-for="site">Keep the change number with the test result.</span></span></label>
     <output aria-live="polite">0 of 5 checks complete</output>
   </div>
 </section>
 <section id="handoff">
-  <h2>Hand off or stop</h2>
-  <p>If all five checks pass, record the site, AP, manager and agent versions, VLAN, change number, test result and owner. Set a backup passphrase under the Org’s <strong>Settings → More settings… → Backups</strong> and keep a sealed copy off the host before expanding.</p>
-  <h3>If a check fails</h3>
+  <h2>Expand or stop</h2>
+  <p><span data-for="home">Once the five checks pass, move a second compatible AP into the same site. It inherits the network even if it is a different make or model. Walk between APs and check the client’s Activity.</span> <span data-for="site">After all five checks pass, record the site, AP, manager and agent versions, VLAN, change number, test result and owner. Assign a shared profile to the next site only after checking its uplink and VLANs.</span> Set a backup passphrase under the Org’s <strong>Settings → More settings… → Backups</strong> and keep a sealed copy off the host before expanding.</p>
+  <div class="note"><strong>Optional wired devices</strong> &nbsp; In <strong>Wired → Ethernet</strong>, expand a model to see its ports. For a hotel TV, choose a spare LAN port and the appropriate access VLAN. Check the upstream VLAN first. Leave the uplink alone. APs with no spare LAN ports still participate in the same Wi-Fi profile. <a href="tour.html#wired">Explore the demo ports</a>.</div>
+   <h3>If a check fails</h3>
   <dl>
     <dt>AP missing</dt><dd>Check the lease and TCP 8443 route. Compare the manager IP and fingerprint. On the AP, run <code>logread -e aeolus</code>.</dd>
     <dt>Out of sync</dt><dd>Read the AP’s reported state and any held configuration. On the manager, run <code>journalctl -u aeolus -n 80</code>. Resolve the cause before retrying.</dd>
@@ -119,6 +145,6 @@
 </section>
 </article>
 </main>
-<footer class="wrap"><span>Aeolus &nbsp; / &nbsp; Operator quick start</span><a href="./">Home</a><a href="tour.html">Guided demo</a><a href="https://github.com/WiFiGUY512/aeolus/blob/main/docs/install.md">Installation options</a></footer>
+<footer class="wrap"><span>Aeolus &nbsp; / &nbsp; Aeolus quick start</span><a href="./">Home</a><a href="tour.html">Guided demo</a><a href="https://github.com/WiFiGUY512/aeolus/blob/main/docs/install.md">Installation options</a></footer>
 </body>
 </html>

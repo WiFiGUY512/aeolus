@@ -87,12 +87,13 @@ func openManager(dir, org, name, account, version string) (*manager, error) {
 		return nil, err
 	}
 	m.token = plain
+	m.clock.at(22 * 24 * time.Hour)
 	for _, c := range []struct {
 		actor string
 		op    change.Op
 	}{
 		{account, change.Op{Kind: change.CreateOrg, Node: hierarchy.NodeID(org), Name: name, Account: access.AccountID(account)}},
-		{change.SystemActor, change.Op{Kind: change.AddBuiltins}},
+		{change.SystemActor, change.Op{Kind: change.AddBuiltins, Builtins: change.BuiltinsNow}},
 		{account, change.Op{Kind: change.IssueToken, Account: access.AccountID(account), TokenID: id, TokenHash: hash}},
 	} {
 		if _, err := log.Commit(c.actor, "", c.op); err != nil {
@@ -100,6 +101,7 @@ func openManager(dir, org, name, account, version string) (*manager, error) {
 			return nil, err
 		}
 	}
+	m.clock.at(0)
 	watch, err := dhcpwatch.Open(m.conds, m.clock.now)
 	if err != nil {
 		m.close()

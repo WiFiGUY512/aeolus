@@ -105,11 +105,12 @@ type entry struct {
 func (e entry) MarshalJSON() ([]byte, error) { return json.Marshal([]any{e.Query, e.File}) }
 
 type recorder struct {
-	m       *manager
-	routes  map[string][]entry // by path, its params filled
-	bodies  map[string][]byte  // by file name
-	cache   map[string]answer  // what was asked, by target
-	covered map[string]bool    // routes with an answer kept
+	privacyErr error
+	m          *manager
+	routes     map[string][]entry // by path, its params filled
+	bodies     map[string][]byte  // by file name
+	cache      map[string]answer  // what was asked, by target
+	covered    map[string]bool    // routes with an answer kept
 }
 
 func newRecorder(m *manager) *recorder {
@@ -243,6 +244,12 @@ func (r *recorder) keep(route, path string, q map[string]string, a answer) bool 
 	}
 	// The About dialog in a public demo must always point to the public tree.
 	a.body = bytes.ReplaceAll(a.body, []byte(api.Source), []byte("https://github.com/WiFiGUY512/aeolus"))
+	var err error
+	a.body, err = demoDetails(path, a.body)
+	if err != nil {
+		r.privacyErr = err
+		return false
+	}
 	sum := sha256.Sum256(a.body)
 	name := hex.EncodeToString(sum[:8]) + ".json"
 	r.bodies[name] = a.body
@@ -474,6 +481,9 @@ func (r *recorder) recordAll(routes []string) (coverage, error) {
 		if err := r.record(rt); err != nil {
 			return c, err
 		}
+		if r.privacyErr != nil {
+			return c, r.privacyErr
+		}
 		if r.covered[rt] {
 			c.Kept = append(c.Kept, rt)
 		} else {
@@ -486,6 +496,21 @@ func (r *recorder) recordAll(routes []string) (coverage, error) {
 // write puts the recording in dir: index.json, the paths and their
 // answers' files, with the time it was made, and each body once.
 func (r *recorder) write(dir string, now int64, c coverage) error {
+	for _, es := range r.routes {
+		sort.Slice(es, func(i, j int) bool { return target("", es[i].Query) < target("", es[j].Query) })
+	}
+	b, err := json.Marshal(map[string]any{"now": now, "routes": r.routes, "coverage": c})
+	if err != nil {
+		return err
+	}
+	if err := checkRecording(b); err != nil {
+		return fmt.Errorf("index: %w", err)
+	}
+	for name, data := range r.bodies {
+		if err := checkRecording(data); err != nil {
+			return fmt.Errorf("%s: %w", name, err)
+		}
+	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
@@ -493,13 +518,6 @@ func (r *recorder) write(dir string, now int64, c coverage) error {
 		if err := os.WriteFile(filepath.Join(dir, name), b, 0o644); err != nil {
 			return err
 		}
-	}
-	for _, es := range r.routes {
-		sort.Slice(es, func(i, j int) bool { return target("", es[i].Query) < target("", es[j].Query) })
-	}
-	b, err := json.Marshal(map[string]any{"now": now, "routes": r.routes, "coverage": c})
-	if err != nil {
-		return err
 	}
 	return os.WriteFile(filepath.Join(dir, "index.json"), b, 0o644)
 }

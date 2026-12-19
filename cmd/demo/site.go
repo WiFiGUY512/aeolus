@@ -68,6 +68,16 @@ func writeSite(dir string) error {
 				return err
 			}
 		}
+		// The static demo has neither an advisor service nor a tile server.
+		// Only change the copy served by the demo.
+		if name == "views/placemap.js" {
+			start := []byte("export function placeMap(ctx, here, page, edit, save) {")
+			replacement := string(start) + "\n\tif (window.aeolusDemo) return h('section', { class: 'panel' }, h('h2', null, 'Location'), h('p', { class: 'pad' }, 'The sample hotel has no geographic location. Map tiles are offline in this demo.'));"
+			b = bytes.Replace(b, start, []byte(replacement), 1)
+		}
+		if name == "views/advisor.js" {
+			b = bytes.ReplaceAll(b, []byte("This manager has no advisor."), []byte("Advisor reviews Wi-Fi issues and suggests what to check. It is offline in this read-only demo. Open Sites to explore client history and radio conditions."))
+		}
 		if rewritten[path.Ext(name)] {
 			b = relative(b)
 		}

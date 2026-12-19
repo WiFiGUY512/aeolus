@@ -1,6 +1,10 @@
 # Hardware
 
-Aeolus is for any AP that runs **OpenWrt 24.10 or later**. Nothing about it is tied to one vendor. What an AP can do under Aeolus depends on its radios.
+Aeolus manages a mixed fleet of compatible OpenWrt APs. One Wi-Fi profile can reach several makes and models. The list below records devices tried on **stock OpenWrt 25.12** and the **Arista OpenWrt port**. The agent also targets 24.10, but a hardware test on 24.10 is still needed.
+
+A spare Ethernet port is optional. Under **Wired → Ethernet**, each model shows its own ports. In the [hotel demo](https://wifiguy512.github.io/aeolus/tour.html#wired), the OpenWrt One has one uplink and one extra port. The R7800 has four LAN ports. A hospitality AP can serve a wired TV on an access VLAN while broadcasting the same Wi-Fi networks as a single-uplink AP. Keep the uplink and management network reachable when changing a LAN port.
+
+The demo uses fictional reports. A model appearing there does not establish hardware test coverage.
 
 ## What every AP does
 

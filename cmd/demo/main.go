@@ -47,7 +47,7 @@ func build(out string) (coverage, error) {
 		return coverage{}, err
 	}
 	defer os.RemoveAll(dir)
-	m, err := openManager(dir, orgNode, orgName, account, "demo")
+	m, err := openManager(dir, orgNode, orgName, account, demoVersion)
 	if err != nil {
 		return coverage{}, err
 	}

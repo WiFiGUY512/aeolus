@@ -2,23 +2,32 @@
 // controls are highlighted or opened, never a configuration action.
 const overview = '/sites/demo/overview';
 const steps = [
-  ['overview','Check the network',overview,
-    'The banquet team reports a tablet offline. All five APs are in sync. Find the single failed join among the last day’s events.',
+  ['fleet','Meet the five APs','/sites/demo/aps',
+    'Five models, two buildings, one Wi-Fi network. Compare the 5 GHz channels and power levels. Stage also has a dedicated scan radio.',
+    '.orgaps'],
+  ['profile','Share a profile','/profiles/standard/offered',
+    'Hotel standard gives all five APs the same staff and guest networks. Used at shows exactly which rooms a shared change would reach.',
+    '.panel:has(.row)'],
+  ['local','Add a local network','/sites/pavilion/networks',
+    'The pavilion uses two profiles. Hotel standard supplies the shared networks. Conference rooms adds Stage Crew on VLAN 40 here only.',
+    '.netcard'],
+  ['wired','Use a spare port','/sites/demo/wired/ethernet',
+    'Lobby uses an OpenWrt One. Its eth0 port is the uplink. A room TV could use eth1. Expand the R7800 to compare four LAN ports. Extra ports are optional.',
+    '.kindhead'],
+  ['radios','Compare radios','/sites/demo/radios/neighbours',
+    'The map shows how strongly the APs hear one another. Compare Lobby on channel 36 with Reception on 149. They share the same SSIDs on different channels.',
+    '.panel:has(h2)'],
+  ['overview','Check the hotel',overview,
+    'The evil twin warning flags an unfamiliar AP using the staff network name. Investigate it separately. For the banquet team’s tablet, start with Failed joins.',
     'button.kcard:has(.kfig.warn)'],
   ['incident','Inspect the failure',overview,
-    'The Ballroom AP accepted association, then the key exchange failed. Check the saved passphrase on the tablet before investigating DHCP.',
+    'The Ballroom AP heard the tablet and accepted association. The key exchange failed before DHCP. Check the passphrase saved on the tablet.',
     'dialog.failures .attemptrow.failed'],
   ['client','Verify recovery','/clients/02:00:00:00:01:04/activity',
-    'Compare the two attempts on Banquet-iPad. The newer one reached the internet in 423 ms. Expand its row to inspect the address, gateway and DNS steps.',
+    'Compare the two attempts on Banquet-iPad. The retry reached the internet in 423 ms. Expand the successful row to see the time spent on each step.',
     '.attemptrow:not(.failed)'],
-  ['profile','Check the scope','/profiles/standard/offered',
-    'Hotel standard serves both buildings. A shared password change could affect five APs. The recovered tablet gives you a reason to leave that profile alone.',
-    '.panel:has(.row)'],
-  ['local','Compare networks','/sites/pavilion/networks',
-    'Pavilion uses Hotel standard plus Conference rooms. Find Stage Crew on VLAN 40. This gives the event team its own network without adding it in the main building.',
-    '.netcard'],
-  ['changes','Hand off the case','/changes',
-    'Change #33 set the main building’s 5 GHz width to 80 MHz. The tablet later joined with no network change. Log the failed key exchange and successful retry in the ticket.',
+  ['changes','Check the last change','/changes',
+    'Change #33 set the main building’s 5 GHz width to 80 MHz. The tablet recovered without changing the shared password. Try a spare AP now with the quick start.',
     '.change']
 ];
 const pick = s => document.querySelector(s);
@@ -36,7 +45,7 @@ function render() {
   menu.value=id;
   document.title='Aeolus • '+label;
   pick('#prompt').textContent=copy;
-  pick('#count').textContent='Step 0'+(step+1)+' / 0'+steps.length;
+  pick('#count').textContent='Step '+String(step+1).padStart(2,'0')+' / '+String(steps.length).padStart(2,'0');
   pick('.progress div').style.width=100*(step+1)/steps.length+'%';
   pick('#back').disabled=!step;
   const last=step===steps.length-1;
@@ -50,6 +59,7 @@ frame.onload=()=>{
   const doc=frame.contentDocument;
   const [id,,,,target]=steps[step];
   if (!doc || doc.location.search!=='?step='+id) return;
+  doc.body.dataset.tour=id;
   let opened=false;
   function show() {
     if (id==='incident' && !opened) {
@@ -60,15 +70,26 @@ frame.onload=()=>{
     }
     const item=id==='local'
       ? [...doc.querySelectorAll(target)].find(el=>el.querySelector('h2')?.textContent.includes('Stage Crew'))
-      : doc.querySelector(target);
+      : id==='wired' ? [...doc.querySelectorAll(target)].find(el=>el.querySelector('strong')?.textContent==='OpenWrt One')
+       : id==='radios' ? [...doc.querySelectorAll(target)].find(el=>/Neighbour map/i.test(el.querySelector('h2').textContent))
+       : doc.querySelector(target);
     if (!item) return;
     observer.disconnect();
     if (id==='incident' && !item.classList.contains('opened')) item.click();
 
-    if (id==='local') item.style.scrollMarginTop='75px';
+    if (id==='wired' && item.getAttribute('aria-expanded')==='false') item.click();
+     item.style.scrollMarginTop='72px';
     item.style.outline='2px solid #079cae';
     item.style.outlineOffset='-2px';
-    if (id!=='incident' && item.getBoundingClientRect().bottom>frame.clientHeight) {
+    if (id==='fleet' || id==='overview') {
+       const anchor=id==='fleet'?item:doc.querySelector('.r4cards')||item;
+       if (frame.clientWidth<960 || anchor.getBoundingClientRect().top>frame.clientHeight*.55) {
+         anchor.style.scrollMarginTop='12px';
+         anchor.scrollIntoView({block:'start',inline:'nearest'});
+       } else doc.defaultView.scrollTo(0,0);
+     } else if (id==='wired') {
+       item.scrollIntoView({block:'center',inline:'nearest'});
+     } else if (id!=='incident' && item.getBoundingClientRect().bottom>frame.clientHeight) {
       item.scrollIntoView({block:item.offsetHeight>frame.clientHeight*.72?'start':'center',inline:'nearest'});
     }
   }

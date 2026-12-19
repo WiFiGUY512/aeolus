@@ -25,7 +25,9 @@ The manager stays out of the data path. If it is down, the APs keep serving Wi-F
 You need:
 
 - **A host for the manager:** Debian 13 or Ubuntu with systemd, amd64 or arm64, such as a small PC, a virtual machine or a Raspberry Pi 4 or 5. Or a **Proxmox VE** host, which makes a container for it.
-- **APs on OpenWrt 24.10 or later,** each set up as a plain access point on your network ([OpenWrt's "dumb AP" guide](https://openwrt.org/docs/guide-user/network/wifi/dumbap)).
+- **Compatible OpenWrt APs**, each set up as a plain access point on your network ([OpenWrt's "dumb AP" guide](https://openwrt.org/docs/guide-user/network/wifi/dumbap)).
+
+Mix brands and models in one fleet. Share an SSID across sites, set a network just for one building and use optional LAN ports on a room AP for wired devices. [Hardware tried](docs/hardware.md) covers stock OpenWrt 25.12 and the Arista port. The agent also targets OpenWrt 24.10, which still needs a hardware test.
 
 **1. Put up the manager.** As root on the host, paste this. It fetches the newest release for the host's architecture, checks it against its `SHA256SUMS` and unpacks it. A fresh Debian may need `apt install -y curl` first.
 

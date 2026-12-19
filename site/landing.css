@@ -81,3 +81,50 @@
   .pilot { padding:28px }
 }
 @media(prefers-reduced-motion:reduce) { .btn:hover { transform:none } .pin::after { display:none } }
+
+
+.opening .intro b { display:block; text-wrap:balance; color:#edf9fa; font-weight:620; margin-bottom:5px }
+#view-ap { background:none; border:0; padding:6px 0; font-size:inherit; font-weight:600; color:var(--mint); text-decoration:underline; text-underline-offset:.24em }
+#ap-preview { position:absolute; inset:0 3% 6%; align-content:center }
+#ap-preview img { display:block; width:100%; border:5px solid #376273; border-radius:14px; box-shadow:0 18px 60px #04162299 }
+.campus [hidden] { display:none }
+.campus.table-mode #drawing,.campus.table-mode .pins { visibility:hidden }
+.architecture,.room { display:grid; grid-template-columns:1fr 1fr; gap:8%; align-items:center; padding-block:clamp(40px,5vw,75px); border-bottom:1px solid var(--edge) }
+.architecture h2,.room h2,.questions h2 { font-size:clamp(30px,3vw,44px); margin:13px 0 19px }
+.architecture p,.room p,.questions p { margin-bottom:16px; font-size:17px; color:var(--muted); line-height:1.6; max-width:64ch }
+.architecture a,.room a,.questions a { color:var(--teal); font-weight:600 }
+.topology,.portpic { border:1px solid var(--edge); padding:clamp(14px,2vw,30px); border-radius:16px; background:white; font-size:15px }
+.toplabel,.portnote { display:flex; justify-content:space-between; font:600 13px var(--mono); color:var(--teal) }
+.topnode,.branches>div { display:grid; justify-items:center; line-height:1.7; padding:15px 4px; border-radius:10px; text-align:center; position:relative }
+.topnode { width:min(85%,315px); background:#0c2d40; color:white; margin:22px auto 30px }
+.topnode span { color:#9be9f4; font-size:14px }
+.branches { display:grid; grid-template-columns:1fr 1fr; gap:12px; position:relative }
+.branches>div { background:#eef6f7; border:1px solid #cadedf; color:#405665 }
+.branches b { color:#0d2c41; margin-bottom:4px }
+.branches:before,.topnode:after,.branches>div:before { content:''; position:absolute; height:15px; left:50%; width:1px; background:#5194a1; bottom:100% }
+.topnode:after { top:100% }
+.branches:before { width:calc(50% + 6px); left:calc(25% - 3px); bottom:calc(100% + 15px); height:1px }
+.portpic { color:white; background:radial-gradient(ellipse at 50% 65%,#194760,#081d2c); padding-block:32px; border:none }
+.portpic .toplabel,.portnote { color:#abe8ee }
+.portline { margin:38px 0 23px; display:flex; align-items:center; justify-content:center; font-weight:600 }
+.portline i { flex:1; height:2px; margin:0 8px; background:#69dce9 }
+.portline b,.portline strong { border:1px solid #72d6e8; padding:14px 10px; font:600 14px var(--mono); background:#0b2638 }
+.portline strong { background:#a2f2fa; color:#083345; padding-inline:22px }
+.questions { margin-top:clamp(46px,6vw,90px) }
+.questions details { border-bottom:1px solid var(--edge) }
+.questions summary { font-size:18px; font-weight:600; cursor:pointer; padding:18px 0 }
+.questions p { max-width:90ch }
+@media(max-width:900px){
+  .architecture,.room {grid-template-columns:1fr; gap:28px}
+  .room .portpic { order:2 }
+  .architecture p,.room p { max-width:none }
+}
+@media(max-width:535px){
+  .topology,.portpic,.topnode span,.portline b,.portline strong {font-size:12px}
+  .toplabel,.portnote {font-size:11px}
+  .portline strong,.portline b {padding:13px 7px}
+  .branches {gap:8px}
+  .topnode {width:90%}
+  .record strong {display:none}
+  #view-ap {padding:2px 0}
+}

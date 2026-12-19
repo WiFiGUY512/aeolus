@@ -4,9 +4,21 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Aeolus • Enterprise Wi-Fi. On your terms.</title>
-<meta name="description" content="Manage OpenWrt Wi-Fi from your homelab to an entire campus. Set up Wi-Fi once for every AP, plan radio channels and troubleshoot connections with one self-hosted manager. No per-AP fees. No cloud.">
+<meta name="description" content="Manage a fleet of OpenWrt access points across brands and models. Share Wi-Fi settings, plan radio channels and troubleshoot clients from one self-hosted manager.">
 <meta name="theme-color" content="#081b29">
-<link rel="icon" href="mark.svg">
+<link rel="canonical" href="https://wifiguy512.github.io/aeolus/">
+ <meta property="og:type" content="website">
+ <meta property="og:site_name" content="Aeolus">
+ <meta property="og:title" content="Aeolus • Enterprise Wi-Fi. On your terms.">
+ <meta property="og:description" content="Manage a fleet of OpenWrt access points across brands and models. Share Wi-Fi settings, plan radio channels and troubleshoot clients from one self-hosted manager.">
+ <meta property="og:url" content="https://wifiguy512.github.io/aeolus/">
+ <meta property="og:image" content="https://wifiguy512.github.io/aeolus/aeolus-openwrt.png">
+ <meta property="og:image:width" content="1200">
+ <meta property="og:image:height" content="630">
+ <meta property="og:image:alt" content="Five OpenWrt APs at Tideway Hotel. Enterprise Wi-Fi. On your terms.">
+ <meta name="twitter:card" content="summary_large_image">
+ <meta name="twitter:image" content="https://wifiguy512.github.io/aeolus/aeolus-openwrt.png">
+ <link rel="icon" href="mark.svg">
 <link rel="stylesheet" href="site.css">
 <link rel="stylesheet" href="landing.css">
 <script src="campus.js" defer></script>
@@ -23,7 +35,7 @@
   <div class="opening">
     <div class="kicker"><i></i> Open-source Wi-Fi management</div>
     <h1>Enterprise Wi-Fi.<br><em>On your terms.</em></h1>
-    <p class="intro">One self-hosted Wi-Fi manager for your homelab or an entire campus. Set up Wi-Fi once for every AP. Let OpenWrt access points choose their channels and power, and see why a device can’t connect.</p>
+    <p class="intro"><b>Different brands. One managed Wi‑Fi network.</b> Run your OpenWrt fleet from one self-hosted manager. Set up Wi-Fi once for every AP, from your homelab to an entire campus.</p>
     <div class="promise">No per-AP fees. No cloud.</div>
     <div class="actions"><a class="btn" href="tour.html"><svg width="17" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M4 2 16 9 4 16Z" fill="currentColor"/></svg>Explore the demo</a>
     <a class="btn line" href="guide.html">Get started <span aria-hidden="true">→</span></a></div>
@@ -32,13 +44,14 @@
   <figure class="campus">
     <svg id="drawing" viewBox="0 0 700 536" aria-hidden="true"></svg>
     <div class="pins" role="group" aria-label="Select an access point in the sample hotel"></div>
-    <figcaption><span class="record"><strong>Tideway Hotel</strong> &nbsp; / &nbsp; 5 access points</span><a id="readout" href="tour.html#incident">Ballroom · 1 failed join <span aria-hidden="true">↗</span></a></figcaption>
+    <a id="ap-preview" href="tour.html#fleet" hidden><img src="fleet.png" alt="Aeolus AP list with five models in sync, 24 clients and the Stage scan radio listening. Open the guided demo."></a>
+     <figcaption><span class="record"><strong>Tideway Hotel &nbsp; / &nbsp;</strong><button id="view-ap" type="button" hidden aria-expanded="false" aria-controls="ap-preview">Compare 5 APs</button></span><a id="open-list" hidden href="tour.html#fleet">Open demo ↗</a><a id="readout" href="tour.html#incident">Ballroom · 1 failed join <span aria-hidden="true">↗</span></a></figcaption>
     <noscript>Follow a banquet tablet through two buildings and five access points in the <a href="tour.html">guided demo</a>.</noscript>
   </figure>
 </section>
 <div class="wrap principles">
   <div><svg viewBox="0 0 28 28" aria-hidden="true"><rect x="3" y="4" width="22" height="8" rx="2"/><rect x="3" y="16" width="22" height="8" rx="2"/><path d="M7 8h2m-2 12h2m8-12h4m-4 12h4"/></svg>
-    <strong>Run it on your hardware</strong><p>Host Aeolus on Debian, Ubuntu or Proxmox VE. Use access points running OpenWrt 24.10 or later.</p></div>
+    <strong>Run it on your hardware</strong><p>Self-host on Debian, Ubuntu or Proxmox VE. Tested on OpenWrt 25.12 and the Arista port. Built for 24.10 too, with testing still needed.</p></div>
   <div><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M2 9q12-11 24 0M6 13q8-7.5 16 0m-12 4q4-4 8 0"/><circle cx="14" cy="22" r="1.4" fill="currentColor"/></svg>
     <strong>Wi-Fi stays up</strong><p>If the manager goes offline, access points keep serving Wi-Fi with their last settings.</p></div>
   <div><svg viewBox="0 0 28 28" aria-hidden="true"><path d="m8 8-6 6 6 6m12-12 6 6-6 6M17 4l-6 20"/></svg>
@@ -46,6 +59,37 @@
 </div>
 </div>
 <main>
+<section class="wrap architecture" id="how">
+  <div>
+    <div class="kicker"><i></i> How it works</div>
+    <h2>One profile across the fleet.</h2>
+    <p>Define staff and guest Wi-Fi in one profile. Assign it to both buildings. A small ucode agent on each OpenWrt AP applies the settings and reports back to your manager.</p>
+    <p>Client traffic goes straight from the AP to the local network. You can add a new make or model without rebuilding the Wi-Fi profile.</p>
+    <a href="tour.html#profile">See which APs share the hotel profile ↗</a>
+  </div>
+  <div class="topology" aria-label="Example deployment at Tideway Hotel">
+    <div class="toplabel"><span>Tideway Hotel</span> <span>5 APs · 2 buildings</span></div>
+    <div class="topnode"><b>Hotel standard</b><span>Tideway Staff &nbsp; + &nbsp; Tideway Guest</span></div>
+    <div class="branches">
+      <div><b>Main building</b><span>OpenWrt One</span><span>GL.iNet GL-MT6000</span><span>Linksys E8450</span></div>
+      <div><b>Pavilion</b><span>NETGEAR R7800</span><span>Arista C-360</span><a href="tour.html#local">+ Stage Crew Wi-Fi ↗</a></div>
+    </div>
+  </div>
+</section>
+<section class="wrap room">
+  <div class="portpic">
+    <div class="toplabel"><span>OpenWrt One</span><span>Example room</span></div>
+    <div class="portline"><span>Network</span><i></i><b>eth0</b><strong>AP</strong><b>eth1</b><i></i><span>TV</span></div>
+    <div class="portnote">Uplink <span>Optional wired device</span></div>
+  </div>
+  <div>
+    <div class="kicker">Hospitality &amp; wired access</div>
+    <h2>Wi-Fi in every room. Ethernet where you need it.</h2>
+    <p>Use a single-uplink AP in a hallway or a wall-plate AP with LAN ports in a suite. On a compatible model, you can put a TV or desk phone on its own wired VLAN while guests use Wi-Fi.</p>
+    <p>The <a href="https://docs.banana-pi.org/en/OpenWRT-One/BananaPi_OpenWRT-One">OpenWrt One from Banana Pi</a> has two Ethernet ports. The demo uses one as the uplink and shows the other as a LAN port. You can manage port settings by model, so the same fleet can include APs with no spare ports.</p>
+    <a href="tour.html#wired">Compare ports by model ↗</a>
+  </div>
+</section>
 <section id="features" class="wrap features">
   <div class="kicker"><i></i> What Aeolus does for you</div>
   <div class="section-top">
@@ -55,11 +99,11 @@
       <button type="button" aria-pressed="false" data-mode="home">Homelab</button>
     </div>
   </div>
-  <p class="context" aria-live="polite">Give every site the same starting point. Keep the exceptions local.</p>
+  <p class="context" aria-live="polite">Use one profile across brands and buildings. Keep exceptions local.</p>
   <div class="capabilities">
     <article>
       <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="11" y="3" width="10" height="7" rx="1.5"/><path d="M16 10v12M5 22v-6h22v6"/><rect x="2" y="22" width="6" height="6" rx="1"/><rect x="13" y="22" width="6" height="6" rx="1"/><rect x="24" y="22" width="6" height="6" rx="1"/></svg>
-      <h3>Set it once</h3>
+      <h3>Set it up once, for every AP</h3>
       <p>Share a staff network across buildings. Preview which APs a change will reach, then see who applied it and when.</p>
       <p hidden>Give the house and workshop the same Wi-Fi name and password. Change them in one place when it’s time.</p>
     </article>
@@ -99,19 +143,39 @@
   <div class="wrap story-inner">
     <div class="story-copy">
       <div class="kicker"><i></i> Inside the demo</div>
-      <h2>One shift at Tideway Hotel</h2>
-      <p class="lede">A banquet tablet can’t connect. All five APs are up. What would you check before changing the network?</p>
+      <h2>Five models. One hotel.</h2>
+      <p class="lede">See how two buildings share Wi-Fi, how the APs plan their channels and why one tablet had trouble connecting.</p>
       <div class="tasks">
-        <a href="tour.html#incident"><small>01</small> Inspect the failed connection <span aria-hidden="true">↗</span></a>
+        <a href="tour.html#fleet"><small>01</small> Compare five AP models <span aria-hidden="true">↗</span></a>
         <a href="tour.html#profile"><small>02</small> See which sites share a profile <span aria-hidden="true">↗</span></a>
-        <a href="tour.html#changes"><small>03</small> Check the last radio change <span aria-hidden="true">↗</span></a>
-      </div>
-    </div>
-    <a class="screen" href="tour.html" aria-label="Explore the Tideway Hotel demo">
+        <a href="tour.html#radios"><small>03</small> Compare channel choices <span aria-hidden="true">↗</span></a>
+        <a href="tour.html#incident"><small>04</small> Investigate the failed join <span aria-hidden="true">↗</span></a>
+       </div>
+     </div>
+     <a class="screen" href="tour.html" aria-label="Explore the Tideway Hotel demo">
       <div><img src="mark-head.svg" alt="" width="24" height="24"> Tideway Hotel <span>Sample data</span></div>
       <img src="hotel-overview.png" loading="lazy" alt="Aeolus shows five access points online, 24 clients and one failed join at Tideway Hotel.">
     </a>
   </div>
+</section>
+<section class="wrap questions">
+  <div class="kicker">Before you install</div>
+  <h2>OpenWrt questions</h2>
+  <details><summary>Can I mix brands and models?</summary>
+    <p>Yes. Share networks, security and roaming settings across compatible OpenWrt APs. Each AP uses the bands, ports and features its hardware provides. The <a href="https://github.com/WiFiGUY512/aeolus/blob/main/docs/hardware.md">tested hardware list</a> covers stock OpenWrt 25.12 and the Arista port. The demo illustrates a mixed fleet. Some of its models are examples only.</p>
+  </details>
+  <details><summary>What goes on each AP?</summary>
+    <p>Aeolus installs a ucode agent. It checks for a full <code>wpad</code> in place of <code>wpad-basic</code> and packages for steering, monitoring and network services. See the <a href="guide.html#packages">package list, space checks and rollback plan</a> before adopting a spare AP.</p>
+  </details>
+  <details><summary>Do I still use LuCI?</summary>
+    <p>LuCI stays available for local OpenWrt administration. Use Aeolus for settings it manages. Local edits to those settings can be overwritten when an AP applies its configuration.</p>
+  </details>
+  <details><summary>What happens when the manager goes offline?</summary>
+    <p>APs keep forwarding traffic with their last settings. Central changes and reporting wait for the manager. Services such as DHCP, DNS or external authentication still need to be reachable.</p>
+  </details>
+  <details><summary>How does Aeolus fit alongside other OpenWrt tools?</summary>
+    <p>Aeolus combines shared Wi-Fi profiles, radio planning and client history. It uses usteer for steering. <a href="https://github.com/berlin-open-wireless-lab/DAWN">DAWN</a> is another steering option. <a href="https://openwisp.org/">OpenWISP</a> covers broader network management, and <a href="https://tip-1.gitbook.io/openwifi">TIP OpenWiFi</a> provides a separate Wi-Fi stack. You can try Aeolus with its own agent on a compatible OpenWrt installation.</p>
+  </details>
 </section>
 <section class="wrap pilot">
   <div><div class="kicker">Quick start</div><h2>Start with one AP.</h2><p>Connect an access point, add a test network and follow a device all the way online. Then decide where to roll it out next.</p></div>

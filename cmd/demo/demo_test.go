@@ -158,8 +158,8 @@ func TestRecording(t *testing.T) {
 		{"/v1/summary", map[string]string{"node": orgNode, "of": "overview", "band": "5g"}, []string{"Ballroom", "Lobby", "Stage"}},
 		{"/v1/summary", map[string]string{"node": orgNode, "of": "clients"}, []string{"Banquet-iPad"}},
 		{"/v1/summary", map[string]string{"node": orgNode, "of": "networks"}, []string{"Tideway Staff"}},
-		{"/v1/summary", map[string]string{"node": orgNode, "of": "aps"}, []string{"Ballroom"}},
-		{"/v1/connections", map[string]string{"outcome": "failed", "under": orgNode}, []string{"wrong passphrase"}},
+		{"/v1/summary", map[string]string{"node": orgNode, "of": "aps"}, []string{"Ballroom", "OpenWrt One", "Netgear R7800", "Arista C-360", "GL.iNet GL-MT6000", "Linksys E8450", "scan_radio"}},
+		{"/v1/connections", map[string]string{"outcome": "failed", "under": orgNode}, []string{"wrong passphrase", "probes"}},
 		{"/v1/aps", nil, []string{"Lobby", "Reception", "Ballroom", "Terrace", "Stage"}},
 		{"/v1/clients", map[string]string{"under": orgNode, "q": "", "limit": "100", "offset": "0"}, []string{"Pixel-8", "ESP_1A2B3C", "Roku-Ultra"}},
 		{"/v1/clients/02:00:00:00:01:01", map[string]string{"hours": "24"}, []string{"Pixel-8"}},
@@ -215,6 +215,16 @@ func TestSite(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestOfflineViews(t *testing.T) {
+	dir, _ := demo(t)
+	for name, want := range map[string]string{"advisor.js": "Advisor reviews Wi-Fi issues", "placemap.js": "Map tiles are offline"} {
+		b, err := os.ReadFile(filepath.Join(dir, "views", name))
+		if err != nil || !strings.Contains(string(b), want) {
+			t.Errorf("missing offline explanation in %s", name)
+		}
 	}
 }
 
@@ -313,4 +323,34 @@ func TestNothingDenied(t *testing.T) {
 			}
 		}
 	}
+}
+
+// The events shown for the recovered tablet account for its elapsed time.
+func TestHotel(t *testing.T) {
+	dir, _ := demo(t)
+	idx := readIndex(t, dir)
+	var result struct {
+		Connections []struct {
+			MAC, Outcome string
+			Took         int `json:"took_ms"`
+			Way          []struct{ MS int }
+		}
+	}
+	if err := json.Unmarshal([]byte(answerOf(t, dir, idx, "/v1/connections", nil)), &result); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range result.Connections {
+		if c.MAC != "02:00:00:00:01:04" || c.Outcome != "online" {
+			continue
+		}
+		total := 0
+		for _, step := range c.Way {
+			total += step.MS
+		}
+		if total != 423 || total != c.Took {
+			t.Errorf("tablet steps total %d, headline %d", total, c.Took)
+		}
+		return
+	}
+	t.Error("no successful tablet connection")
 }

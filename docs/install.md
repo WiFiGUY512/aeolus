@@ -41,7 +41,7 @@ To upgrade in place: from a release file, `aeolus-install --from <the newer file
 
 ## 2. An AP
 
-The AP needs OpenWrt **24.10 or later**, with its LAN up and able to reach the manager. Then, as root on the AP:
+Use a compatible AP with its LAN up and able to reach the manager. See [hardware tried](hardware.md) for stock OpenWrt 25.12 and the Arista port. The agent also targets 24.10, which still needs hardware testing. Then, as root on the AP:
 
 ```sh
 wget -qO- --no-check-certificate https://<manager's IP address>:8443/install | sh

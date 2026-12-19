@@ -7,7 +7,7 @@ From a release file to Wi-Fi on your own access points. Aeolus is the manager; y
 ## What you need
 
 - **A host for the manager:** Debian 13 or Ubuntu with systemd, on amd64 or arm64, with 2 GB of memory and 16 GB of disk. A small PC, a virtual machine or a Raspberry Pi 4 or 5 on a 64-bit OS all do. Or a **Proxmox VE** host, which makes a container for it.
-- **One or more APs on OpenWrt 24.10 or later** ([hardware](hardware.md)), wired to your network.
+- **One or more compatible OpenWrt APs** ([hardware](hardware.md)), wired to your network.
 - **A network** where the APs get an address by DHCP and reach the manager on TCP port 8443.
 
 ## 1. Fetch the manager
@@ -64,7 +64,7 @@ Open the manager's address in a browser. The manager makes its own certificate, 
 
 Aeolus does not put OpenWrt on an AP.
 
-- **An AP already on OpenWrt 24.10 or later** is ready.
+- **Stock OpenWrt 25.12** has been tried on the models in the [hardware list](hardware.md). The agent also targets 24.10, which still needs a hardware test.
 - **One on its maker's firmware:** OpenWrt's Firmware Selector, `https://firmware-selector.openwrt.org/`, finds the image for its model. The OpenWrt wiki page for the model says how to flash it.
 - **Arista units** run an OpenWrt port with images and an installer of their own, at `https://github.com/WiFiGUY512/openwrt-arista-installer`.
 

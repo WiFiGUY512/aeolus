@@ -55,9 +55,9 @@ var settings = []struct {
 	tree, node, why string
 	values          map[string]any
 }{
-	{20 * 24 * time.Hour, "locations", orgNode, "Country, and channels chosen by the APs", map[string]any{
+	{19 * 24 * time.Hour, "locations", orgNode, "Country, and channels chosen by the APs", map[string]any{
 		"system.country": "US", "radio.2g.channel": "auto", "radio.5g.channel": "auto", "radio.6g.channel": "auto", "radio.2g.width": 20}},
-	{20 * 24 * time.Hour, "locations", orgNode, "Let the APs move channels and set their power", map[string]any{
+	{19 * 24 * time.Hour, "locations", orgNode, "Let the APs move channels and set their power", map[string]any{
 		"rrm.enabled": true, "apc.enabled": true}},
 	{9 * 24 * time.Hour, "services", "standard", "Ask phones onto 5 GHz where they hear it well", map[string]any{
 		"network.staff.steering.suggest": true, "network.staff.steering.sticky": true}},
@@ -97,19 +97,19 @@ func stock(target, board string) map[string]any {
 
 var aps = []*demoAP{
 	{host: "Lobby", mac: "00:11:22:33:44:01", model: "OpenWrt One", board: "openwrt,one", folder: "main", address: "192.0.2.11", x: 2, y: 2,
-		radios:   []radio{{"radio0", "2g", 6, 20, 20, he2g, false}, {"radio1", "5g", 36, 80, 23, heModes, false}},
+		radios:   []radio{{"radio0", "2g", 6, 20, 13, he2g, false}, {"radio1", "5g", 36, 80, 16, heModes, false}},
 		firmware: stock("mediatek/filogic", "openwrt,one")},
 	{host: "Reception", mac: "00:11:22:33:44:02", model: "GL.iNet GL-MT6000", board: "glinet,gl-mt6000", folder: "main", address: "192.0.2.12", x: 13, y: 2,
-		radios:   []radio{{"radio0", "2g", 1, 20, 20, he2g, false}, {"radio1", "5g", 149, 80, 23, heModes, false}},
+		radios:   []radio{{"radio0", "2g", 1, 20, 11, he2g, false}, {"radio1", "5g", 149, 80, 18, heModes, false}},
 		firmware: stock("mediatek/filogic", "glinet,gl-mt6000")},
 	{host: "Ballroom", mac: "00:11:22:33:44:03", model: "Linksys E8450", board: "linksys,e8450-ubi", folder: "main", address: "192.0.2.13", x: 7, y: 10,
-		radios:   []radio{{"radio0", "2g", 11, 20, 20, he2g, false}, {"radio1", "5g", 100, 80, 23, heModes, false}},
+		radios:   []radio{{"radio0", "2g", 11, 20, 14, he2g, false}, {"radio1", "5g", 100, 80, 20, heModes, false}},
 		firmware: stock("mediatek/mt7622", "linksys,e8450-ubi")},
 	{host: "Terrace", mac: "00:11:22:33:44:04", model: "Netgear R7800", board: "netgear,r7800", folder: "pavilion", address: "192.0.2.14", x: 58, y: 3,
-		radios:   []radio{{"radio1", "2g", 11, 20, 20, htModes, false}, {"radio0", "5g", 52, 80, 23, vhtModes, false}},
+		radios:   []radio{{"radio1", "2g", 11, 20, 12, htModes, false}, {"radio0", "5g", 52, 80, 17, vhtModes, false}},
 		firmware: stock("ipq806x/generic", "netgear,r7800")},
 	{host: "Stage", mac: "00:11:22:33:44:05", model: "Arista C-360", board: "arista,c-360", folder: "pavilion", address: "192.0.2.15", x: 70, y: 5,
-		radios: []radio{{"radio1", "2g", 6, 20, 20, he2g, false}, {"radio0", "5g", 116, 80, 23, heModes, false},
+		radios: []radio{{"radio1", "2g", 6, 20, 15, he2g, false}, {"radio0", "5g", 116, 80, 23, heModes, false},
 			{"radio3", "6g", 37, 160, 23, heModes, false}, {"radio2", "5g", 0, 20, 0, []string{"HE20"}, true}},
 		firmware: map[string]any{"dist": "OpenWrt", "version": "SNAPSHOT", "revision": "r38195-7edc67adad", "target": "qualcommax/ipq807x", "board": "arista,c-360", "kernel": "6.18.60"}},
 }
@@ -170,7 +170,7 @@ var outside = []struct {
 	{"DIRECT-7F-Printer", "aa:bb:cc:92:00:01", "2g", 6, 12, 6},
 	{"Coffee Shop Guest", "aa:bb:cc:93:00:01", "2g", 11, 40, -30},
 	{"Coffee Shop Guest", "aa:bb:cc:93:00:02", "5g", 149, 40, -30},
-	{"Tideway Staff", "aa:bb:cc:94:00:01", "2g", 11, 110, 35},
+	{"Tideway Staff", "aa:bb:cc:94:00:01", "5g", 149, 86, 15},
 	{"Garden-Lights", "aa:bb:cc:95:00:01", "5g", 52, 30, -10},
 }
 
@@ -322,10 +322,12 @@ func seed(m *manager) error {
 	s := &seeder{m: m}
 	defer m.clock.at(0)
 	m.clock.at(21 * 24 * time.Hour)
-	for _, f := range folders {
+	for i, f := range folders {
+		m.clock.at(21*24*time.Hour - time.Duration(i)*193*time.Second)
 		s.change("", map[string]any{"kind": "add-folder", "tree": f.tree, "node": f.node, "name": f.name, "parent": f.parent})
 	}
-	for _, n := range networks {
+	for i, n := range networks {
+		m.clock.at(21*24*time.Hour - time.Duration(1433+i*497)*time.Second)
 		v := map[string]any{"ssid": n.ssid, "security": n.security, "transport.primary.type": "vlan", "transport.primary.vlan": n.vlan}
 		for k, x := range n.more {
 			v[k] = x
@@ -336,14 +338,15 @@ func seed(m *manager) error {
 		}
 		s.change("The "+n.ssid+" network", map[string]any{"kind": "set", "tree": "services", "node": n.folder, "values": values})
 	}
-	for _, f := range folders {
+	for i, f := range folders {
+		m.clock.at(21*24*time.Hour - time.Duration(3941+i*263)*time.Second)
 		if f.services != nil {
 			s.change("", map[string]any{"kind": "assign-services", "node": f.node, "services": f.services})
 		}
 	}
 	// The APs, as each came: enrolled and put in its folder.
 	for i, a := range aps {
-		m.clock.at(time.Duration(20*24-i*6) * time.Hour)
+		m.clock.at(time.Duration(20*24-i*6)*time.Hour + time.Duration(917-i*141)*time.Second)
 		var rs []any
 		for _, r := range a.radios {
 			e := map[string]any{"radio": r.name, "band": r.band, "htmodes": r.modes}
@@ -357,8 +360,8 @@ func seed(m *manager) error {
 		a.token, _ = got["token"].(string)
 		s.change("", map[string]any{"kind": "move", "tree": "locations", "node": a.id, "parent": a.folder})
 	}
-	for _, x := range settings {
-		m.clock.at(x.ago)
+	for i, x := range settings {
+		m.clock.at(x.ago - time.Duration(224+i*469)*time.Second)
 		s.change(x.why, map[string]any{"kind": "set", "tree": x.tree, "node": x.node, "values": x.values})
 	}
 	m.clock.at(0)
@@ -481,13 +484,33 @@ func report(s *seeder, i int) {
 	sort.SliceStable(others, func(x, y int) bool {
 		return others[x].(map[string]any)["signal"].(int) > others[y].(map[string]any)["signal"].(int)
 	})
-	ports := []any{map[string]any{"name": "eth0", "up": true, "carrier": true, "speed": "1000F", "max": 1000, "partner_max": 1000, "uplink": true, "stp": "forwarding",
+	uplink := "eth0"
+	var extra []string
+	switch a.board {
+	case "openwrt,one":
+		extra = []string{"eth1"}
+	case "netgear,r7800":
+		uplink = "wan"
+		extra = []string{"lan1", "lan2", "lan3", "lan4"}
+	}
+	ports := []any{map[string]any{"name": uplink, "up": true, "carrier": true, "speed": "1000F", "max": 1000, "partner_max": 1000, "uplink": true, "stp": "forwarding",
 		"neighbor": map[string]any{"system": "switch.example.com", "port": fmt.Sprintf("Port%d", i+1)}}}
+	for n, name := range extra {
+		port := map[string]any{"name": name, "up": true, "uplink": false, "carrier": n == 0, "max": 1000}
+		if n == 0 {
+			port["speed"] = "1000F"
+			port["stp"] = "forwarding"
+		}
+		ports = append(ports, port)
+	}
 	st := map[string]any{"version": cfg["version"], "uptime": 6*86400 + i*7200, "firmware": a.firmware, "bssids": bssids, "radios": radios, "clients": cls, "ports": ports,
 		"health": map[string]any{"cpu": 4 + i*3, "cores": 2, "load": []float64{0.12 + 0.05*float64(i), 0.1, 0.08}, "mem_total": 1015808, "mem_available": 640000 - 30000*i,
 			"storage_total": 79360, "storage_free": 61000, "temp": 48.0 + float64(i*2), "procs": 112, "conntrack": 180 + 40*i, "conntrack_max": 59392},
 		"rrm":   map[string]any{"address": a.address, "advertised": []string{"2g", "5g"}, "others": others, "neighbours": neighbours, "ratings": ratings, "moves": []any{}},
 		"steer": map[string]any{"running": true, "radios": steerRadios, "heard": heard}}
+	if a.scanRadio() {
+		st["scan_radio"] = map[string]any{"state": "clients", "looked_ago": 37, "networks": len(others), "heals": 0, "heal_failed": 0}
+	}
 	if cls == nil {
 		st["clients"] = []any{}
 	}
@@ -610,22 +633,27 @@ func journeys(s *seeder) {
 			rec{"t": 4, "stage": "assoc", "what": "associated", "ok": true},
 			rec{"t": 31, "stage": "key", "what": "let on to the network", "ok": true},
 			rec{"t": 32, "stage": "key", "what": "key handshake completed", "ok": true},
-			rec{"t": 210, "stage": "dhcp", "what": "asks for an address (discover)"},
-			rec{"t": 215, "stage": "dhcp", "what": "offered " + addr, "server": "198.51.100.1"},
+			rec{"t": 32, "stage": "dhcp", "what": "asks for an address (discover)"},
+			rec{"t": 163, "stage": "dhcp", "what": "offered " + addr, "server": "198.51.100.1"},
 			rec{"t": 228, "stage": "dhcp", "what": "asks to use the address (request)"},
 			rec{"t": 230, "stage": "dhcp", "what": "given " + addr, "ok": true, "server": "198.51.100.1", "router": "198.51.100.1", "dns": "198.51.100.1"},
-			rec{"t": 300, "stage": "gateway", "what": "asks who has 198.51.100.1, its gateway"},
-			rec{"t": 302, "stage": "gateway", "what": "198.51.100.1, its gateway, answers", "ok": true},
-			rec{"t": 350, "stage": "dns", "what": "asks 198.51.100.1 for www.example.com (A)"},
-			rec{"t": 362, "stage": "dns", "what": "198.51.100.1 answers www.example.com: 1 record", "ok": true, "ms": 12},
-			rec{"t": 400, "stage": "internet", "what": "opens a connection to 203.0.113.10 port 443"},
-			rec{"t": 423, "stage": "internet", "what": "203.0.113.10 answers", "ok": true, "ms": 23},
+			rec{"t": 230, "stage": "gateway", "what": "asks who has 198.51.100.1, its gateway"},
+			rec{"t": 250, "stage": "gateway", "what": "198.51.100.1, its gateway, answers", "ok": true},
+			rec{"t": 250, "stage": "dns", "what": "asks 198.51.100.1 for www.example.com (A)"},
+			rec{"t": 330, "stage": "dns", "what": "198.51.100.1 answers www.example.com: 1 record", "ok": true, "ms": 80},
+			rec{"t": 330, "stage": "internet", "what": "opens a connection to 203.0.113.10 port 443"},
+			rec{"t": 423, "stage": "internet", "what": "203.0.113.10 answers", "ok": true, "ms": 93},
 		}
 	}
 	bss := func(band string) string {
 		return map[string]string{"2g": "phy0-ap0", "5g": "phy1-ap0", "6g": "phy2-ap0"}[band]
 	}
 	post := func(ap int, r rec) {
+		signal, ok := r["signal"].(int)
+		if !ok {
+			signal = -49
+		}
+		r["probes"] = []rec{{"band": r["band"], "signal": signal - 2}}
 		s.call("POST", "/v1/ap/connections", aps[ap].token, map[string]any{"connections": []any{r}})
 	}
 	for _, c := range clients {

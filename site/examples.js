@@ -23,3 +23,20 @@ for (const button of options.querySelectorAll('button')) {
   });
 }
 options.hidden = false;
+
+
+// Let visitors compare models without losing their selected map pin.
+const campus=document.querySelector('.campus');
+const toggle=document.querySelector('#view-ap');
+const table=document.querySelector('#ap-preview');
+const detail=document.querySelector('#readout');
+const tour=document.querySelector('#open-list');
+toggle.hidden=false;
+toggle.onclick=()=>{
+  const comparing=table.hidden;
+  campus.classList.toggle('table-mode',comparing);
+  table.hidden=tour.hidden=!comparing;
+  detail.hidden=comparing;
+  toggle.textContent=comparing?'Show hotel map':'Compare 5 APs';
+  toggle.setAttribute('aria-expanded',String(comparing));
+};
