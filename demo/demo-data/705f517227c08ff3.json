@@ -1,0 +1,1 @@
+{"nodes":[{"id":"demo","name":"Tideway Hotel","kind":"org"},{"id":"sandbox","name":"Sandbox","kind":"folder","parent":"demo"},{"id":"standard","name":"Hotel standard","kind":"folder","parent":"demo"},{"id":"events","name":"Conference rooms","kind":"folder","parent":"demo"}],"tree":"services"}

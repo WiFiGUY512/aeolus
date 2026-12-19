@@ -1,0 +1,20 @@
+/* The canned demo's badge (0438): small, out of the way, on every page. */
+.demo-badge {
+	position: fixed;
+	left: 8px;
+	bottom: 10px;
+	z-index: 1000;
+	padding: 2px 9px;
+	border-radius: 9px;
+	font: 600 11px/1.6 system-ui, sans-serif;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+	color: #F0F5F6;
+	background: #1D6A85;
+	opacity: 0.9;
+	cursor: default;
+}
+
+.demo-badge a { color: inherit; }
+.demo-badge:has(a) { position: sticky; width: fit-content; margin: 0 8px; }
+@media (max-width: 760px) { .demo-badge:not(:has(a)) { display: none; } }

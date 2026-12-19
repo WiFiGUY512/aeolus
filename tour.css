@@ -1,0 +1,53 @@
+body { height:100vh; height:100dvh; display:flex; flex-direction:column; overflow:hidden }
+header { background:#081b29; color:#f1f9fa }
+.tourbar,.guide,.guide nav { display:flex; align-items:center; gap:22px }
+.tourbar,.guide { padding:12px clamp(16px,3vw,54px) }
+.tourbar { font-size:14px; border-bottom:1px solid #aac4cc35 }
+.tourbar .brand { font-size:16px }
+.tag { background:#183d4a; color:#90f2f2; padding:3px 9px; font-weight:600; border-radius:5px }
+.caption { color:#b1cbd6 }
+#free { margin-left:auto }
+.tourbar a:hover { color:var(--mint) }
+.guide { padding-block:18px; justify-content:space-between; gap:4%; min-height:107px }
+.position { flex:none; display:grid; gap:5px; min-width:212px }
+#count { color:var(--mint); font-size:12px }
+select { color:#fff; border:none; margin-left:-4px; width:100%; font:600 19px/1.2 system-ui; background:var(--night); cursor:pointer }
+#prompt { font-size:clamp(15px,1.2vw,18px); line-height:1.42; text-wrap:pretty; color:#d7e8ed; flex:1; max-width:60em }
+.guide nav { gap:10px; flex:none }
+#back,#next { height:44px; border-radius:7px }
+#back { background:transparent; color:inherit; border:1px solid #587382; width:44px; font-size:20px }
+#back:disabled { opacity:.35; cursor:default }
+#next { min-width:104px; text-decoration:none; padding:10px 17px }
+.progress { background:#173845 }
+.progress div { height:3px; background:var(--mint); transition:width .3s }
+main { flex:1; min-height:0 }
+iframe { display:block; width:100%; height:100%; border:none; background:white }
+@media(max-width:980px){
+  .caption { display:none }
+  .guide { gap:20px }
+  .position { min-width:195px }
+  select { font-size:17px }
+}
+@media(max-width:780px){
+  .tourbar { gap:15px; padding-block:8px; font-size:13px }
+  .tourbar .brand { font-size:0; gap:0 }
+  .guide { display:grid; grid-template-columns:1fr auto; gap:9px; padding-block:12px }
+  .position { min-width:0; max-width:220px; gap:1px }
+  #prompt { grid-column:1/-1; grid-row:2; font-size:14px }
+  #back,#next { height:39px }
+  #back { width:37px }
+  #next { min-width:72px; padding:6px 9px }
+  .guide nav { gap:6px }
+  #count { font-size:10px }
+}
+@media(max-width:390px){
+  .tourbar,.guide { padding-inline:10px }
+  .tourbar { gap:10px; font-size:12px }
+  .tag { padding:3px 4px }
+  select { font-size:15px }
+}
+@media(max-height:500px){
+  .tourbar { display:none }
+  .guide { padding-block:7px; min-height:0 }
+  #prompt { font-size:13px }
+}

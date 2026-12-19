@@ -1,0 +1,1 @@
+{"places":[{"kind":"folder","name":"Main building","node":"main","parent":"demo"},{"kind":"ap","name":"Lobby","node":"ap-001122334401","parent":"main"},{"kind":"ap","name":"Reception","node":"ap-001122334402","parent":"main"},{"kind":"ap","name":"Ballroom","node":"ap-001122334403","parent":"main"}],"under":"main"}

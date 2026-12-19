@@ -1,0 +1,1 @@
+{"places":[{"kind":"folder","name":"Pavilion","node":"pavilion","parent":"demo"},{"kind":"ap","name":"Terrace","node":"ap-001122334404","parent":"pavilion"},{"kind":"ap","name":"Stage","node":"ap-001122334405","parent":"pavilion"}],"under":"pavilion"}

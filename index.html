@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Aeolus • Enterprise Wi-Fi. On your terms.</title>
+<meta name="description" content="Manage OpenWrt Wi-Fi from your homelab to an entire campus. Set up Wi-Fi once for every AP, plan radio channels and troubleshoot connections with one self-hosted manager. No per-AP fees. No cloud.">
+<meta name="theme-color" content="#081b29">
+<link rel="icon" href="mark.svg">
+<link rel="stylesheet" href="site.css">
+<link rel="stylesheet" href="landing.css">
+<script src="campus.js" defer></script>
+<script src="examples.js" defer></script>
+</head>
+<body>
+<div class="night">
+<header class="wrap mast">
+  <a class="brand" href="./"><img src="mark-head.svg" width="38" height="38" alt="">AEOLUS</a>
+  <nav aria-label="Main"><a href="#features">Features</a><a href="tour.html">Guided demo</a><a href="guide.html">Quick start</a>
+  <a class="repo" href="https://github.com/WiFiGUY512/aeolus">GitHub <span aria-hidden="true">↗</span></a></nav>
+</header>
+<section class="wrap hero">
+  <div class="opening">
+    <div class="kicker"><i></i> Open-source Wi-Fi management</div>
+    <h1>Enterprise Wi-Fi.<br><em>On your terms.</em></h1>
+    <p class="intro">One self-hosted Wi-Fi manager for your homelab or an entire campus. Set up Wi-Fi once for every AP. Let OpenWrt access points choose their channels and power, and see why a device can’t connect.</p>
+    <div class="promise">No per-AP fees. No cloud.</div>
+    <div class="actions"><a class="btn" href="tour.html"><svg width="17" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M4 2 16 9 4 16Z" fill="currentColor"/></svg>Explore the demo</a>
+    <a class="btn line" href="guide.html">Get started <span aria-hidden="true">→</span></a></div>
+    <p class="hint">Real interface, sample hotel data. No sign-up or hardware needed.</p>
+  </div>
+  <figure class="campus">
+    <svg id="drawing" viewBox="0 0 700 536" aria-hidden="true"></svg>
+    <div class="pins" role="group" aria-label="Select an access point in the sample hotel"></div>
+    <figcaption><span class="record"><strong>Tideway Hotel</strong> &nbsp; / &nbsp; 5 access points</span><a id="readout" href="tour.html#incident">Ballroom · 1 failed join <span aria-hidden="true">↗</span></a></figcaption>
+    <noscript>Follow a banquet tablet through two buildings and five access points in the <a href="tour.html">guided demo</a>.</noscript>
+  </figure>
+</section>
+<div class="wrap principles">
+  <div><svg viewBox="0 0 28 28" aria-hidden="true"><rect x="3" y="4" width="22" height="8" rx="2"/><rect x="3" y="16" width="22" height="8" rx="2"/><path d="M7 8h2m-2 12h2m8-12h4m-4 12h4"/></svg>
+    <strong>Run it on your hardware</strong><p>Host Aeolus on Debian, Ubuntu or Proxmox VE. Use access points running OpenWrt 24.10 or later.</p></div>
+  <div><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M2 9q12-11 24 0M6 13q8-7.5 16 0m-12 4q4-4 8 0"/><circle cx="14" cy="22" r="1.4" fill="currentColor"/></svg>
+    <strong>Wi-Fi stays up</strong><p>If the manager goes offline, access points keep serving Wi-Fi with their last settings.</p></div>
+  <div><svg viewBox="0 0 28 28" aria-hidden="true"><path d="m8 8-6 6 6 6m12-12 6 6-6 6M17 4l-6 20"/></svg>
+    <strong>Free and open source</strong><p>No subscriptions. Inspect, adapt and run Aeolus under the <a href="https://github.com/WiFiGUY512/aeolus/blob/main/LICENSE">AGPL-3.0 license ↗</a></p></div>
+</div>
+</div>
+<main>
+<section id="features" class="wrap features">
+  <div class="kicker"><i></i> What Aeolus does for you</div>
+  <div class="section-top">
+    <h2>From homelab to headquarters.</h2>
+    <div class="examples" role="group" aria-label="Choose examples" hidden>
+      <button type="button" aria-pressed="true" data-mode="work">Multi-site</button>
+      <button type="button" aria-pressed="false" data-mode="home">Homelab</button>
+    </div>
+  </div>
+  <p class="context" aria-live="polite">Give every site the same starting point. Keep the exceptions local.</p>
+  <div class="capabilities">
+    <article>
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="11" y="3" width="10" height="7" rx="1.5"/><path d="M16 10v12M5 22v-6h22v6"/><rect x="2" y="22" width="6" height="6" rx="1"/><rect x="13" y="22" width="6" height="6" rx="1"/><rect x="24" y="22" width="6" height="6" rx="1"/></svg>
+      <h3>Set it once</h3>
+      <p>Share a staff network across buildings. Preview which APs a change will reach, then see who applied it and when.</p>
+      <p hidden>Give the house and workshop the same Wi-Fi name and password. Change them in one place when it’s time.</p>
+    </article>
+    <article>
+      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M2 6q7-6 14 0M5 10q4-3.5 8 0m3 0q7-6 14 0m-11 4q4-3.5 8 0M3 20q8 12 23 3m-6-1 7 1-3 6"/><circle cx="9" cy="14" r="1"/><circle cx="23" cy="18" r="1"/></svg>
+      <h3>Help devices roam</h3>
+      <p>Help phones find a closer AP as people move between rooms. Aeolus supports 802.11k, 802.11v and fast roaming with 802.11r.</p>
+      <p hidden>Help a phone find a closer access point as you walk upstairs. Check which AP it chose and how long the move took.</p>
+    </article>
+    <article>
+      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M2 17v-2m5 8V9m5 19V4m5 19V9m5 11v-8m5 14V6m4 12v-4"/></svg>
+      <h3>Let radios adapt</h3>
+      <p>Let APs select channels and adjust transmit power as conditions change. A dedicated scan radio can also watch for interference and rogue APs.</p>
+      <p hidden>See which channels the neighbors use. Let APs pick quieter channels and enable automatic power adjustment when you need it.</p>
+    </article>
+    <article>
+      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2 28 7v8c0 7-7 12-12 15C11 27 4 22 4 15V7Z"/><path d="m10 15 4 4 8-8"/></svg>
+      <h3>Choose who gets in</h3>
+      <p>Connect staff through RADIUS and give visitors time-limited vouchers. Put staff, guests and equipment on separate VLANs.</p>
+      <p hidden>Give visitors a guest network and keep smart devices on a separate VLAN. Issue individual keys so one lost device doesn’t mean a new password for everyone.</p>
+    </article>
+    <article>
+      <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="13.5" cy="13.5" r="10.5"/><path d="m21 21 8 8M6 14h4l3-6 3 11 2-5h3"/></svg>
+      <h3>Find the failed step</h3>
+      <p>Follow a device through sign-in, DHCP and DNS. Schedule wired checks or test over the air with a spare scan radio.</p>
+      <p hidden>When a laptop says “no internet,” see whether it joined Wi-Fi, got an IP address and could look up a website.</p>
+    </article>
+    <article>
+      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 13a12 12 0 1 1 2 10M4 5v8h8M16 9v8l5 3"/></svg>
+      <h3>Keep sites up to date</h3>
+      <p>APs update their agents from the manager. Aeolus backs up settings daily and renews its certificate automatically.</p>
+      <p hidden>Let each AP pick up agent updates from the manager. Set a backup passphrase and download a copy before your next experiment.</p>
+    </article>
+  </div>
+</section>
+<section class="story" id="operations">
+  <div class="wrap story-inner">
+    <div class="story-copy">
+      <div class="kicker"><i></i> Inside the demo</div>
+      <h2>One shift at Tideway Hotel</h2>
+      <p class="lede">A banquet tablet can’t connect. All five APs are up. What would you check before changing the network?</p>
+      <div class="tasks">
+        <a href="tour.html#incident"><small>01</small> Inspect the failed connection <span aria-hidden="true">↗</span></a>
+        <a href="tour.html#profile"><small>02</small> See which sites share a profile <span aria-hidden="true">↗</span></a>
+        <a href="tour.html#changes"><small>03</small> Check the last radio change <span aria-hidden="true">↗</span></a>
+      </div>
+    </div>
+    <a class="screen" href="tour.html" aria-label="Explore the Tideway Hotel demo">
+      <div><img src="mark-head.svg" alt="" width="24" height="24"> Tideway Hotel <span>Sample data</span></div>
+      <img src="hotel-overview.png" loading="lazy" alt="Aeolus shows five access points online, 24 clients and one failed join at Tideway Hotel.">
+    </a>
+  </div>
+</section>
+<section class="wrap pilot">
+  <div><div class="kicker">Quick start</div><h2>Start with one AP.</h2><p>Connect an access point, add a test network and follow a device all the way online. Then decide where to roll it out next.</p></div>
+  <a class="btn" href="guide.html">Get started <span aria-hidden="true">→</span></a>
+</section>
+</main>
+<footer class="wrap"><span>Aeolus &nbsp; / &nbsp; Open-source Wi-Fi management</span><a href="https://github.com/WiFiGUY512/aeolus/blob/main/docs/hardware.md">Hardware</a><a href="https://github.com/WiFiGUY512/aeolus/releases/latest">Releases</a><a href="https://github.com/WiFiGUY512/aeolus">Source</a><a href="https://github.com/WiFiGUY512/aeolus/blob/main/LICENSE">License</a></footer>
+</body>
+</html>
