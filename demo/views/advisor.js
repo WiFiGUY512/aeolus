@@ -93,7 +93,7 @@ export async function advisorPage(ctx) {
 	if (!s) {
 		return { main: [
 			h('div', { class: 'head' }, h('h1', null, 'Advisor')),
-			!a.available ? h('div', { class: 'banner info' }, 'This manager has no advisor.')
+			!a.available ? h('div', { class: 'banner info' }, 'Advisor reviews Wi-Fi issues and suggests what to check. It is offline in this read-only demo. Open Sites to explore client history and radio conditions.')
 				: h('div', { class: 'banner info setup' },
 					!a.account_set && setup(ctx, a.account),
 					h('div', null, 'No site you see has an advisor yet. An admin of a site sets one up in that site’s System settings, under Advisor: with an Anthropic API key set there, the site and everything under it are reviewed, and billed to that key. A folder below with a key of its own has its own advisor.'),
@@ -119,7 +119,7 @@ export async function advisorPage(ctx) {
 					picker,
 					s.may_review && a.available && h('button', { type: 'button', class: 'button', disabled: a.running, title: a.running && !s.running ? 'Another site’s review is under way: one runs at a time' : null, onclick: review }, 'Review now'))),
 			said,
-			!a.available && h('div', { class: 'banner info' }, 'This manager has no advisor.'),
+			!a.available && h('div', { class: 'banner info' }, 'Advisor reviews Wi-Fi issues and suggests what to check. It is offline in this read-only demo. Open Sites to explore client history and radio conditions.'),
 			// What it still needs before it can review: its account.
 			a.available && !a.account_set && h('div', { class: 'banner info setup' }, setup(ctx, a.account)),
 			((s.may_review && a.available) || questions.length > 0) && askPanel(s, a, questions),

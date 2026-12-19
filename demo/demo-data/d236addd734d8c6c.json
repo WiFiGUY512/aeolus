@@ -1,1 +1,0 @@
-{"alerts":[{"id":2,"ap":"ap-001122334405","key":"fw-crash","kind":"fw-crash","severity":"warning","short":"6 GHz firmware crashed, back","message":"6 GHz firmware crashed, back","began":"2026-12-18T08:52:00Z","ended":"2026-12-18T08:54:00Z","name":"Stage"}]}

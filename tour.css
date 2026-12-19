@@ -9,9 +9,9 @@ header { background:#081b29; color:#f1f9fa }
 #free { margin-left:auto }
 .tourbar a:hover { color:var(--mint) }
 .guide { padding-block:18px; justify-content:space-between; gap:4%; min-height:107px }
-.position { flex:none; display:grid; gap:5px; min-width:212px }
+.position { flex:none; min-inline-size:0; display:grid; gap:5px; min-width:212px }
 #count { color:var(--mint); font-size:12px }
-select { color:#fff; border:none; margin-left:-4px; width:100%; font:600 19px/1.2 system-ui; background:var(--night); cursor:pointer }
+select { min-width:0; color:#fff; border:none; margin-left:-4px; width:100%; font:600 19px/1.2 system-ui; background:var(--night); cursor:pointer }
 #prompt { font-size:clamp(15px,1.2vw,18px); line-height:1.42; text-wrap:pretty; color:#d7e8ed; flex:1; max-width:60em }
 .guide nav { gap:10px; flex:none }
 #back,#next { height:44px; border-radius:7px }

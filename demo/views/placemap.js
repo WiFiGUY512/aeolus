@@ -270,6 +270,7 @@ function pin(p, status, here) {
 // caller may change here; save is the page's save, where its place is a
 // draft.
 export function placeMap(ctx, here, page, edit, save) {
+	if (window.aeolusDemo) return h('section', { class: 'panel' }, h('h2', null, 'Location'), h('p', { class: 'pad' }, 'The sample hotel has no geographic location. Map tiles are offline in this demo.'));
 	const isAP = page.node.kind === 'ap';
 	const under = isAP && page.node.parent ? page.node.parent : here;
 	const kept = left.get(here);

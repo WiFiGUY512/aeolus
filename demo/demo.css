@@ -18,3 +18,32 @@
 .demo-badge a { color: inherit; }
 .demo-badge:has(a) { position: sticky; width: fit-content; margin: 0 8px; }
 @media (max-width: 760px) { .demo-badge:not(:has(a)) { display: none; } }
+
+/* Keep the model, channel and scan status together in the guided comparison.
+   Free exploration retains the manager's complete table. */
+body[data-tour="fleet"] .orgaps table.list tr > :is(:nth-child(3),:nth-child(4),:nth-child(9),:nth-child(10)){display:none}
+body[data-tour="fleet"] .orgaps table.list :is(td,th){padding:8px 10px}
+@media(max-width:750px){
+ body[data-tour="fleet"] .orgaps table.list tr > :is(:nth-child(2),:nth-child(7)){display:none}
+ body[data-tour="fleet"] .orgaps table.list :is(td,th){font-size:12px;padding:6px}
+}
+
+@media(max-width:550px) {
+ body[data-tour="fleet"] .orgaps table.list {width:100%;min-width:0;display:block}
+ body[data-tour="fleet"] .orgaps table.list tbody {display:block}
+ body[data-tour="fleet"] .orgaps table.list tr {
+   display:grid;
+   grid-template-columns:minmax(0,1fr) minmax(76px,30%) minmax(68px,24%);
+   align-items:start;
+   padding:7px 3px;
+   border-top:1px solid #d8e4e9;
+ }
+ body[data-tour="fleet"] .orgaps table.list tr > :is(th,td) {white-space:normal;min-width:0;padding:1px 4px;border:none;overflow-wrap:anywhere}
+ body[data-tour="fleet"] .orgaps tr > :nth-child(5) {grid-area:1 / 2 / span 2}
+ body[data-tour="fleet"] .orgaps tr > :nth-child(6) {grid-area:1 / 3 / span 2}
+ body[data-tour="fleet"] .orgaps table.list tr > td:nth-child(8) {grid-area:2 / 1}
+ body[data-tour="fleet"] .orgaps tr > th:nth-child(8),
+ body[data-tour="fleet"] .orgaps tr > td:nth-child(8) .mono,
+ body[data-tour="fleet"] .orgaps tr > td:first-child .sub {display:none}
+ body[data-tour="fleet"] .orgaps .chip.radio {padding:3px 4px;white-space:normal;font-size:11px}
+}

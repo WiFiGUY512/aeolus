@@ -17,7 +17,7 @@ if(navigator.clipboard) {
 const checks=document.querySelector('.checks');
 function update() {
   const n=checks.querySelectorAll(':checked').length;
-  checks.querySelector('output').textContent=n+' of 5 checks complete'+(n===5?' · Ready for handoff':'');
+  checks.querySelector('output').textContent=n+' of 5 checks complete'+(n===5?' · Ready to expand':'');
 }
 checks.addEventListener('change',update);
 window.addEventListener('pageshow',update);
@@ -31,3 +31,31 @@ function current() {
 }
 window.addEventListener('scroll',current,{passive:true});
 current();
+
+const choices=document.querySelector('.choice');
+const setup=[...choices.querySelectorAll('button')];
+function choosePath(path) {
+  for(const button of setup) button.setAttribute('aria-pressed',String(button.dataset.path===path));
+  for(const item of document.querySelectorAll('[data-for]')) item.hidden=item.dataset.for!==path;
+  checks.querySelectorAll('input').forEach(el=>el.checked=false);
+  update();
+}
+setup.forEach(button=>button.onclick=()=>{
+  if(button.getAttribute('aria-pressed')!=='true') choosePath(button.dataset.path);
+});
+choosePath(location.hash==='#tagged'?'site':'home');
+choices.hidden=false;
+function revealPackages(){
+  if(location.hash==='#packages') document.querySelector('#packages').open=true;
+}
+revealPackages();
+window.addEventListener('hashchange',revealPackages);
+const systems=document.querySelector('#host');
+const commands=document.querySelector('#commands');
+const linux=commands.textContent;
+systems.onchange=()=>{
+  const pve=systems.value==='pve';
+  commands.textContent=pve?linux.replace('sh "$base/deploy/install.sh"','sh "$base/deploy/proxmox.sh" --bridge vmbr0'):linux;
+  document.querySelector('#target').textContent=pve?'Proxmox VE · vmbr0':'Debian or Ubuntu';
+};
+systems.closest('label').hidden=false;

@@ -4,8 +4,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Aeolus • Guided demo</title>
-<meta name="description" content="Investigate a failed Wi-Fi join in the Aeolus manager using a fictional two-building hotel.">
-<link rel="icon" href="mark.svg">
+<meta name="description" content="Explore a managed Wi-Fi fleet of five different OpenWrt AP models. See shared profiles, optional LAN ports, channel planning and client diagnostics.">
+<link rel="canonical" href="https://wifiguy512.github.io/aeolus/tour.html">
+ <meta property="og:type" content="website">
+ <meta property="og:site_name" content="Aeolus">
+ <meta property="og:title" content="Aeolus • Guided demo">
+ <meta property="og:description" content="Explore a managed Wi-Fi fleet of five different OpenWrt AP models. See shared profiles, optional LAN ports, channel planning and client diagnostics.">
+ <meta property="og:url" content="https://wifiguy512.github.io/aeolus/tour.html">
+ <meta property="og:image" content="https://wifiguy512.github.io/aeolus/aeolus-openwrt.png">
+ <meta property="og:image:width" content="1200">
+ <meta property="og:image:height" content="630">
+ <meta property="og:image:alt" content="Five OpenWrt APs at Tideway Hotel. Enterprise Wi-Fi. On your terms.">
+ <meta name="twitter:card" content="summary_large_image">
+ <meta name="twitter:image" content="https://wifiguy512.github.io/aeolus/aeolus-openwrt.png">
+ <link rel="icon" href="mark.svg">
 <link rel="stylesheet" href="site.css">
 <link rel="stylesheet" href="tour.css">
 <script src="tour.js" defer></script>
@@ -16,15 +28,15 @@
     <a class="brand" href="./" aria-label="Aeolus home"><img src="mark-head.svg" width="30" height="30" alt="">AEOLUS</a>
     <span class="tag">Read-only demo</span>
     <span class="caption">Fictional hotel · Sample data · Changes disabled</span>
-    <a href="demo/#/sites/demo/overview" id="free">Explore freely ↗</a><a href="guide.html">Quick start</a>
+    <a href="demo/#/sites/demo/aps" id="free">Explore freely ↗</a><a href="guide.html">Quick start</a>
   </div>
   <div class="guide">
     <div class="position">
       <label for="steps" class="kicker" id="count">Guided demo</label>
       <select aria-label="Jump to a step" id="steps"></select>
     </div>
-    <p id="prompt" aria-live="polite">Follow a tablet through a failed join and its recovery.</p>
-    <nav aria-label="Tour steps"><button id="back" aria-label="Previous step">←</button><a class="btn" id="next" href="#incident">Next →</a></nav>
+    <p id="prompt" aria-live="polite">Explore five OpenWrt APs from different vendors working together.</p>
+    <nav aria-label="Tour steps"><button id="back" aria-label="Previous step">←</button><a class="btn" id="next" href="#profile">Next →</a></nav>
   </div>
   <div class="progress"><div></div></div>
 </header>

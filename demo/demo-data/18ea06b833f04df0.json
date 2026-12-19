@@ -1,1 +1,0 @@
-{"hours":24,"now":{"at":"2026-12-18T22:52:56.4944306Z","health":{"cpu":16,"cores":2,"load":[0.32,0.1,0.08],"mem_total":1015808,"mem_available":520000,"storage_total":79360,"storage_free":61000,"temp":56,"procs":112,"conntrack":340,"conntrack_max":59392},"uptime":547200},"points":[{"at":"2026-12-18T22:52:56.494Z","cpu":16,"load":0.32,"mem":49,"temp":56,"clients":3}]}
