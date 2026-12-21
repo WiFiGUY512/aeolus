@@ -1,1 +1,0 @@
-{"databases":[],"host":{"cpus":4},"process":{"goroutines":24,"heap":33554432},"slow":{"after_ms":1000,"last_hour":0,"recent":[]},"started":"2026-12-16T17:25:25.3698167Z","uptime":259200,"version":"v0.428.0"}

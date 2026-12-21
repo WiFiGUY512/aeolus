@@ -8,7 +8,7 @@
 
 import { h, link } from '../dom.js';
 import { download, get } from '../api.js';
-import { bandName, ago, byteSize, clockTime, dateTime, dateTimeSecs, took } from '../format.js';
+import { bandName, ago, byteSize, dateTimeSecs, timeSpan, took } from '../format.js';
 import { called } from '../names.js';
 import { wayPath } from './way.js';
 import { KIND, kindWords, took as roamTook } from './roaming.js';
@@ -303,7 +303,7 @@ export async function failedIn(ctx, { under, from, to, count }) {
 	const title = `Failed to get on${count ? `: ${count}` : ''}`;
 	const d = h('dialog', { class: 'failures', 'aria-label': title },
 		h('div', { class: 'failhead' },
-			h('h2', null, title, h('span', { class: 'note' }, `${dateTime(from)} to ${clockTime(to)}`)),
+			h('h2', null, title, h('span', { class: 'note' }, timeSpan(from, to))),
 			h('button', { type: 'button', class: 'button small', onclick: () => d.close() }, 'Close')),
 		box);
 	d.addEventListener('close', () => d.remove());

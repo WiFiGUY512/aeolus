@@ -1,1 +1,0 @@
-{"clients":[],"counts":{"clients":0,"dhcp":0,"known":0,"rogue":0,"suspect":1},"dhcp":[],"hours":168,"rogues":[{"bssid":"aa:bb:cc:94:00:01","ssid":"Tideway Staff","band":"5g","channel":149,"kind":"suspect","wire":{"state":"unchecked"},"heard_by":[{"ap":"ap-001122334405","name":"Stage","signal":-67,"seen":"2026-12-19T17:24:46.6725244Z"}],"clients":0}]}
