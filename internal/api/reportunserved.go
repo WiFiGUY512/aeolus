@@ -22,18 +22,28 @@ type unservedClient struct {
 // unservedMost is the most such clients a report says.
 const unservedMost = 32
 
-// unservedLongest is the longest an asking is believed to have gone on: a
-// week, past which the AP's clock was wrong at one end of it.
-const unservedLongest = 7 * 24 * 3600 * 1000
+// unservedMostProbes is the most probe requests an asking is taken with:
+// more than any comes to, and a number every reader of it holds whole.
+//
+// An asking has no longest, and no count a real one walks into (0466). It
+// goes on for as long as its client asks and its AP is up: a neighbour's
+// device, or one of ours that is stranded, for weeks and months. Nor does a
+// clock set right stretch one: the agent begins a new asking where its
+// clock goes forward two minutes or more. The week an asking was held to
+// until then was passed, seven days after an AP started, by every device
+// near it that never stops asking; the ten million probes it was held to, a
+// device that asks once a second comes to in under four months.
+const unservedMostProbes int64 = 1 << 53
 
 // check refuses a client that is not as the agent writes it: a MAC, a
 // network's ID, a band, a channel a band has, signals a radio says, at
-// least one probe, and an asking that began before it was last heard.
+// least one probe, and an asking that began before it was last heard,
+// however long before (0466).
 func (c unservedClient) check() error {
 	bad := !macRE.MatchString(c.MAC) || !networkIDRE.MatchString(c.Network) || !bands[c.Band] ||
 		(c.Channel != nil && (*c.Channel < 1 || *c.Channel > 233)) ||
 		(c.Signal != nil && (*c.Signal < -127 || *c.Signal > 0)) || (c.Best != nil && (*c.Best < -127 || *c.Best > 0)) ||
-		c.Count < 1 || c.Count > 10000000 || c.First <= 0 || c.Last < c.First || c.Last-c.First > unservedLongest
+		c.Count < 1 || int64(c.Count) > unservedMostProbes || c.First <= 0 || c.Last < c.First
 	if bad {
 		return badRequest("unserved: each is a client's MAC, a network's ID, a band and channel, signals from -127 to 0 dBm, how many probes, and when its asking began and was last heard")
 	}

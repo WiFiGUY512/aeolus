@@ -56,3 +56,7 @@
 
 == At most so many kept, those heard last the longest ago let go
   256 kept, from 02:00:00:00:00:0a; 32 said, 64 heard
+
+== One that never stops asking has one asking, however long; a clock set forward begins another
+  after eight days: began 0 ms after the first probe, 8 days long, 115201 probes
+  with the clock set forward a day: began 9 days after the first probe, 0 ms long, 1 probes

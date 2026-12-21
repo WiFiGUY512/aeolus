@@ -1,6 +1,6 @@
 # 0465. An AP removed with clients lately: the manager stays up
 
-- Status: Proposed
+- Status: Accepted (Griff, 2026-12-21: "Merge and release"). Released in v0.430.0 the same morning
 - Date: 2026-12-21
 - Proposed by: Claude, from a manager that fell over on the Home Assistant test machine (0458) when its one AP was removed
 - Fixes: 0368 (a site's own lines for its clients' health), where the fault came in; touches 0190 (clients that come back again and again) and 0127 (networks clients cannot get on)

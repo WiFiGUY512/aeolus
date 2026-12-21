@@ -19,11 +19,20 @@ Two weeks from the day the 0446 release candidate is deployed, with new features
 
 What went wrong, how it was found, and what became of it: the fix and its check, or why it waits.
 
+- **2026-12-20 22:47: two APs were said to send reports the manager could not take, with nothing wrong with them** ([0466](decisions/0466-an-asking-has-no-longest.md)). `report-trimmed:heard` on OfficeOpenWrt and Shed-AP, at every report since.
+  - **What:** the manager refused a device heard asking (0410, 0413) whose asking had gone on for more than a week. The agent keeps one asking for as long as a device asks, so a week after an AP starts, every device near it that never stops is refused: on Shed-AP, two neighbours that began at its last start, 12-13 22:46, with 97,881 and 70,947 probes since. The other APs would have followed as each passed its week.
+  - **Worse than the warning:** the same limit ended the stuck alert of a device of ours stranded for a week. None has been.
+  - **Why it was not met before:** it takes an AP that has run for a week with the same device asking all the while. These two had, since 12-13 22:46. Not caused by v0.430.0.
+  - **Found:** 12-21, checking the alerts after v0.430.0 went on.
+  - **Fix:** 0466, in the manager alone: an asking is taken however long it has gone on, and its count past ten million. The agent is unchanged. Tested, and the test seen to fail without it. Waits for Griff's word to merge and release.
+  - **Check:** not yet on the lab's manager. The warning should end 15 minutes after the fixed manager takes those APs' next reports.
+
 - **2026-12-20 22:59: a manager fell over when its AP was removed, and would not start again** ([0465](decisions/0465-an-ap-removed-with-clients-lately.md)). Not the lab's manager: the one on the Home Assistant test machine, with one bench AP.
   - **What:** an AP removed within an hour of a client coming online at it ends the manager with a nil pointer, at once and at every start until the hour has passed. In every release since 0368 (2026-11-14), v0.428.0 and v0.429.0 among them.
   - **Why it was not met before:** nobody had removed an AP that had clients in the hour. The lab's manager would do the same.
   - **Found:** the morning after, by reading the app's state on that machine. Nothing had said so in the ten hours between.
-  - **Fix:** 0465, three parts, each tested and each test seen to fail without its part. Waits for Griff's review and a release.
+  - **Fix:** 0465, three parts, each tested and each test seen to fail without its part. Merged on Griff's "Merge and release" and released as v0.430.0 on 2026-12-21.
+  - **Check:** the lab's manager went to v0.430.0 at 10:57 (down for 30 s). All 10 APs reported within 5 minutes; no error, no failed pass and no restart in its log; the alerts are those from before. The agent is unchanged. No AP was removed from the lab's manager to prove it there: the test is the proof.
 
 - **2026-12-13 22:10: the C-200 (OpenWrt0b3f) on 267 stopped reporting, then its Wi-Fi firmware crashed.** Porting found this before flashing it to 270, and is holding the flash.
   - **Silence:** it went from healthy to fully silent with no warning, and only a power cycle brought it back.

@@ -753,8 +753,9 @@ func TestAgentProbed(t *testing.T) {
 // for one of its own networks by name, that are on none of them (0410): a
 // probe request read, kept where it names a network of the AP, the same
 // one handed up again for each network taken once, an asking begun anew
-// after a gap, and those on or heard too long ago let go. unserved.out is
-// what it must print.
+// after a gap, those on or heard too long ago let go, and one that never
+// stops asking kept as one asking, however long (0466). unserved.out is what
+// it must print.
 func TestAgentUnserved(t *testing.T) {
 	agentPrints(t, "unserved", "the clients asking for a network here are kept")
 }

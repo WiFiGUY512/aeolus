@@ -38,7 +38,7 @@ func (c heardClient) check() error {
 	bad := !macRE.MatchString(c.MAC) || (c.Network != "" && !networkIDRE.MatchString(c.Network)) || !bands[c.Band] || len(c.SSIDs) > 4 ||
 		(c.Channel != nil && (*c.Channel < 1 || *c.Channel > 233)) ||
 		(c.Signal != nil && (*c.Signal < -127 || *c.Signal > 0)) || (c.Best != nil && (*c.Best < -127 || *c.Best > 0)) ||
-		c.Count < 1 || c.Count > 10000000 || c.First <= 0 || c.Last < c.First || c.Last-c.First > unservedLongest
+		c.Count < 1 || int64(c.Count) > unservedMostProbes || c.First <= 0 || c.Last < c.First
 	for _, s := range c.SSIDs {
 		bad = bad || s == "" || !shortText(s, 32)
 	}

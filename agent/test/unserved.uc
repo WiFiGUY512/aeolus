@@ -95,3 +95,21 @@ for (let i = 0; i < unserved.MOST + 10; i++)
 unserved.keep(many, {}, T + (unserved.MOST + 10) * 100);
 let left = sort(keys(many.clients));
 printf('  %d kept, from %s; %d said, %d heard\n', length(left), left[0], length(unserved.said(many)), length(unserved.heard(many)));
+
+// What the manager takes without a longest (0466): a neighbour's device
+// that asks every six seconds and never stops, heard for eight days.
+print('\n== One that never stops asking has one asking, however long; a clock set forward begins another\n');
+let ever = unserved.keeper();
+let q = unserved.probe_of(heard(probe(B, 'Neighbours'), 2412, -70));
+const DAY = 86400000;
+for (let ms = 0; ms <= 8 * DAY; ms += 6000) {
+	unserved.take(ever, q, own, 'phy0', T + ms);
+	if (ms % 600000 == 0)
+		unserved.keep(ever, {}, T + ms);
+}
+let e = unserved.heard(ever)[0];
+printf('  after eight days: began %d ms after the first probe, %d days long, %d probes\n', e.first - T, (e.last - e.first) / DAY, e.count);
+// The AP's clock set right, a day on: not the same asking stretched by it.
+unserved.take(ever, q, own, 'phy0', T + 9 * DAY);
+e = unserved.heard(ever)[0];
+printf('  with the clock set forward a day: began %d days after the first probe, %d ms long, %d probes\n', (e.first - T) / DAY, e.last - e.first, e.count);
