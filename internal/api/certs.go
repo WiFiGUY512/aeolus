@@ -137,7 +137,7 @@ func (s *Server) Certificates(ctx context.Context, every time.Duration) {
 		}
 		switch managercert.Due(now, cur.Leaf.NotAfter, next != nil, held) {
 		case "renew":
-			n, err := s.certs.Renew(now)
+			n, err := s.certs.Renew(now, s.advertisedHost())
 			if err != nil {
 				slog.Error("certificate: the next one was not made", "err", err)
 				return
@@ -155,10 +155,15 @@ func (s *Server) Certificates(ctx context.Context, every time.Duration) {
 	})
 }
 
-// certSaid is a certificate as the page is told it.
-func certSaid(p *managercert.Pair) map[string]any {
-	return map[string]any{"sha256": p.SHA256, "fingerprint": p.Fingerprint(), "from": p.Leaf.NotBefore.UTC(), "ends": p.Leaf.NotAfter.UTC(),
+// certSaid is a certificate as the page is told it; where the manager
+// advertises an address, host, whether it covers it (0455).
+func certSaid(p *managercert.Pair, host string) map[string]any {
+	out := map[string]any{"sha256": p.SHA256, "fingerprint": p.Fingerprint(), "from": p.Leaf.NotBefore.UTC(), "ends": p.Leaf.NotAfter.UTC(),
 		"names": p.Names(), "pem": string(p.PEM)}
+	if host != "" {
+		out["covers"] = p.Covers(host)
+	}
+	return out
 }
 
 // certView is the manager's certificate and the one after it, for an
@@ -167,25 +172,30 @@ func certSaid(p *managercert.Pair) map[string]any {
 // names, pem}; renews, when the next one is made by itself; and with a
 // next one, switches, when it is served at the soonest by itself, aps, how
 // many APs called in the last 30 days, hold, how many of them hold it, and
-// lacking, those that do not, each {id, name}.
+// lacking, those that do not, each {id, name}. Where the manager advertises
+// an address (0455), advertise, host:port, and each certificate's covers,
+// whether it names it.
 func (s *Server) certView(w http.ResponseWriter, _ *http.Request, c call) error {
 	if !administers(c) || s.certs == nil {
 		return errNotFound
 	}
 	now := time.Now()
-	cur := s.certs.Current()
-	out := map[string]any{"current": certSaid(cur), "renews": cur.Leaf.NotAfter.Add(-managercert.RenewBefore).UTC()}
+	cur, host := s.certs.Current(), s.advertisedHost()
+	out := map[string]any{"current": certSaid(cur, host), "renews": cur.Leaf.NotAfter.Add(-managercert.RenewBefore).UTC()}
+	if host != "" {
+		out["advertise"] = s.advertise
+	}
 	if n := s.certs.Next(); n != nil {
 		aps, hold, lacking := s.certHolders(c.state, now, n.SHA256)
 		if lacking == nil {
 			lacking = []certAP{}
 		}
-		out["next"], out["aps"], out["hold"], out["lacking"] = certSaid(n), aps, hold, lacking
+		out["next"], out["aps"], out["hold"], out["lacking"] = certSaid(n, host), aps, hold, lacking
 		out["switches"] = cur.Leaf.NotAfter.Add(-managercert.SwitchBefore).UTC()
 		out["switches_whoever"] = cur.Leaf.NotAfter.Add(-managercert.LastBefore).UTC()
 	}
 	if p := s.certs.Prev(now); p != nil {
-		out["previous"] = certSaid(p)
+		out["previous"] = certSaid(p, host)
 	}
 	writeJSON(w, http.StatusOK, out)
 	return nil
@@ -212,7 +222,7 @@ func (s *Server) certAsk(w http.ResponseWriter, r *http.Request, c call) error {
 	var err error
 	switch b.Action {
 	case "renew":
-		_, err = s.certs.Renew(now)
+		_, err = s.certs.Renew(now, s.advertisedHost())
 	case "switch":
 		n := s.certs.Next()
 		if n == nil {

@@ -516,10 +516,15 @@ export function templateSays(t) {
 	return `${t.name}, ${n} setting${n === 1 ? '' : 's'} replaced`;
 }
 
-// when is a time as the browser's own place writes one, or "never".
+// when is a time to the second as the pages say one ("Dec 18, 10:18:15
+// AM"), with its year where that is not this one; or "never". It was the
+// browser's own "12/18/2026, 10:18:15 AM", unlike every other time on the
+// pages (the demo's Changes and Health showed it).
 export function when(t) {
 	if (!t) return 'never';
-	return new Date(t).toLocaleString();
+	const d = new Date(t);
+	const year = d.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' };
+	return d.toLocaleString([], { ...year, month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' });
 }
 
 // A time as the pages say it, in the reader's own zone and words: the day
@@ -528,6 +533,16 @@ export function when(t) {
 export const dateTime = (t) => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 export const dateTimeSecs = (t) => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' });
 export const clockTime = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+// timeSpan is a span of time as its start's day and time to the end's: the
+// end's time alone on the same day ("Dec 18, 10:34 AM to 11:02 AM"), its day
+// too on another ("Dec 18, 10:34 AM to Dec 19, 10:34 AM"). A day's span
+// read as no time at all when the end's day was left out.
+export function timeSpan(from, to) {
+	const a = new Date(from), b = new Date(to);
+	const same = a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+	return `${dateTime(from)} to ${same ? clockTime(to) : dateTime(to)}`;
+}
 
 // plural is a count with its noun: "1 client", "3 clients".
 export const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;

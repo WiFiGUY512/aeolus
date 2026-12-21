@@ -20,8 +20,10 @@
 #		aeolus     the manager, with the agent in it (0079)
 #		RELEASE    what it is: key=value, a line each
 #		deploy/    install.sh, which installs it, proxmox.sh, the updater,
-#		           the units and aeolus.sh, as the tag has them
-#		docs/      getting-started.md, install.md, hardware.md and concepts.md
+#		           the units and aeolus.sh, and container/, which builds an
+#		           image of it (0456), as the tag has them
+#		docs/      getting-started.md, install.md, container.md, hardware.md
+#		           and concepts.md
 #
 # and its own deploy/install.sh installs it. A tag whose installer takes no
 # release file is refused.
@@ -48,8 +50,11 @@ deploy/aeolus.service
 deploy/aeolus-updater.service
 deploy/aeolus-updater.path
 deploy/aeolus.sh
+deploy/container/Containerfile
+deploy/container/entrypoint.sh
 docs/getting-started.md
 docs/install.md
+docs/container.md
 docs/hardware.md
 docs/concepts.md
 '

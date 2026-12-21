@@ -28,6 +28,12 @@
 #	--known-hosts <file>  that forge's host key; else it is trusted on first use
 #	--hosts <a,b,...>     the names and addresses the certificate holds, on the
 #	                      first install; else this host's name and address
+#	--advertise <host[:port]>
+#	                      the address APs are told to reach the manager at,
+#	                      where it is not this host's own: behind NAT, a load
+#	                      balancer or Kubernetes (0455). Kept in serve.env; a
+#	                      certificate made now names it, and one made before
+#	                      is renewed for it from the manager's Settings
 #	--org <id>            the Org, made on the first install; asked for if not given
 #	--org-name <name>     its display name; else its ID
 #	--admin <account>     the first admin, who runs this; asked for if not given
@@ -85,10 +91,10 @@ main() {
 	}
 
 	ref= repo= key= known= hosts= org= orgname= admin= mcp= tftp= firewall=1 token= pwstdin= password= signin=
-	from= sha= rel= relfrom= relsha=
+	from= sha= rel= relfrom= relsha= adv=
 	while [ $# -gt 0 ]; do
 		case $1 in
-		--from | --sha256 | --version | --repo | --ssh-key | --known-hosts | --hosts | --org | --org-name | --admin | --mcp-account)
+		--from | --sha256 | --version | --repo | --ssh-key | --known-hosts | --hosts | --advertise | --org | --org-name | --admin | --mcp-account)
 			[ $# -ge 2 ] || die "$1 needs a value"
 			case $1 in
 			--from) from=$2 ;;
@@ -98,6 +104,7 @@ main() {
 			--ssh-key) key=$2 ;;
 			--known-hosts) known=$2 ;;
 			--hosts) hosts=$2 ;;
+			--advertise) adv=$2 ;;
 			--org) org=$2 ;;
 			--org-name) orgname=$2 ;;
 			--admin) admin=$2 ;;
@@ -124,6 +131,11 @@ main() {
 		*) die "no option $1: the options are at the top of deploy/install.sh" ;;
 		esac
 	done
+	# A name or an address, with a port or not; the manager checks it
+	# further as it starts.
+	case $adv in
+	*[!][A-Za-z0-9.:-]*) die "--advertise is a name or an address, with a port or not, such as wifi.example.com or 203.0.113.7:8443" ;;
+	esac
 
 	[ "$(id -u)" = 0 ] || die "run it as root"
 	command -v apt-get >/dev/null 2>&1 || die "this installer knows Debian and Ubuntu, with apt"
@@ -494,6 +506,16 @@ main() {
 	elif [ -n "$hosts" ]; then
 		say "--hosts left unused: $ETC/serve.env is kept, and with it the certificate APs pin"
 	fi
+	# The address APs are told to use (0455), kept in serve.env beside the
+	# rest; the service starts again to take a new one.
+	if [ -n "$adv" ] && ! grep -qxF "AEOLUS_ADVERTISE=$adv" "$ETC/serve.env"; then
+		{
+			grep -v '^AEOLUS_ADVERTISE=' "$ETC/serve.env" || true
+			printf 'AEOLUS_ADVERTISE=%s\n' "$adv"
+		} >"$ETC/serve.env.new"
+		mv -f "$ETC/serve.env.new" "$ETC/serve.env"
+		restart=1
+	fi
 
 	if [ -n "$first" ]; then
 		say "making the Org $org, with $admin its first admin"
@@ -567,14 +589,33 @@ main() {
 		esac
 	done
 	[ -n "$at" ] || at=${1:-$(hostname)}
+	url=https://$at:8443
+	# Where the manager advertises an address (0455), the line names it,
+	# once the certificate does: until then the manager gives APs the
+	# address they fetch the installer at.
+	adv=$(sed -n 's/^AEOLUS_ADVERTISE=//p' "$ETC/serve.env" | tail -n 1)
+	if [ -n "$adv" ]; then
+		case $adv in
+		\[*\]:*) h=${adv%%]:*} h=${h#[} a=https://$adv ;;
+		\[*\]) h=${adv#[} h=${h%]} a=https://$adv:8443 ;;
+		*:*:*) h=$adv a=https://[$adv]:8443 ;;
+		*:*) h=${adv%:*} a=https://$adv ;;
+		*) h=$adv a=https://$adv:8443 ;;
+		esac
+		if "$BIN/aeolus" fingerprint -cert "$ETC/tls.crt" -covers "$h" >/dev/null 2>&1; then
+			url=$a
+		else
+			say "the certificate does not name $h, so APs are not told to use $adv yet: renew it at the Org's Settings, Certificate, and serve the next one once every AP holds it"
+		fi
+	fi
 	echo
-	echo "Aeolus $("$BIN/aeolus" version) is running: https://$at:8443/"
+	echo "Aeolus $("$BIN/aeolus" version) is running: $url/"
 	[ -z "$first" ] || echo "$signin"
 	echo "Its certificate's SHA-256 (aeolus fingerprint says it again): $fp"
 	echo
 	echo "To join an OpenWrt AP, 24.10 or later, run as root on the AP (-u <port> names its uplink):"
 	echo
-	echo "  wget -qO- --no-check-certificate https://$at:8443/install | sh -s -- -f $fp"
+	echo "  wget -qO- --no-check-certificate $url/install | sh -s -- -f $fp"
 	echo
 	if [ -n "$from" ]; then
 		echo "To upgrade: aeolus-install --from <a newer release file, or its URL>"

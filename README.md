@@ -54,9 +54,12 @@ It asks for a name for your setup (the Org), your account and a password. At the
 
 [Getting started](docs/getting-started.md) walks through each step, and what to do when something is wrong. From a checkout of this repository, `sh deploy/install.sh` builds the manager first.
 
+Behind NAT or a load balancer, `--advertise` tells the manager the address APs reach it at. For Kubernetes, the release file also builds a container image: see [Aeolus in a container](docs/container.md). It is not the way for a home, as it does not update itself.
+
 More:
 
 - [Installing](docs/install.md)
+- [Aeolus in a container](docs/container.md)
 - [Hardware](docs/hardware.md)
 - [How Aeolus holds a network](docs/concepts.md)
 - [The API](docs/api.md)

@@ -21,14 +21,21 @@ type Resolved struct {
 }
 
 // chain returns id and the nodes above it that it inherits from: upward,
-// stopping at the first node that breaks hierarchy (0005).
+// stopping at the first node that breaks hierarchy (0005). A node the tree
+// does not have, as an AP since removed that a record still names (0465),
+// inherits from nothing: its chain is empty, and nothing resolves there.
 func (t *Tree) chain(id NodeID) []NodeID {
 	var out []NodeID
-	for c := id; c != ""; c = t.nodes[c].Parent {
-		out = append(out, c)
-		if t.nodes[c].Broken || t.nodes[c].Isolated {
+	for c := id; c != ""; {
+		n := t.nodes[c]
+		if n == nil {
 			break
 		}
+		out = append(out, c)
+		if n.Broken || n.Isolated {
+			break
+		}
+		c = n.Parent
 	}
 	return out
 }

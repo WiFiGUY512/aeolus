@@ -577,3 +577,28 @@ func values(m map[Path]Resolved) map[Path]Value {
 	}
 	return out
 }
+
+// A node the tree does not have, as an AP since removed that a record
+// kept elsewhere still names (0465): nothing resolves there, and asking is
+// not a failure. The manager asked, of every AP a client had come online
+// at in the hour, and fell over on one that had been removed.
+func TestResolveAtANodeThatIsGone(t *testing.T) {
+	L := example(t).Locations
+	if _, err := L.RemoveAP("gate-ap"); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []NodeID{"gate-ap", "never-there", ""} {
+		if r, ok := L.Resolve(id, "radio.5g.width"); ok {
+			t.Fatalf("%q resolves radio.5g.width to %v", id, r)
+		}
+		if r, ok := L.Resolve(id, "system.poll"); ok {
+			t.Fatalf("%q resolves a locked field to %v", id, r)
+		}
+		if c := L.Chain(id); len(c) != 0 {
+			t.Fatalf("%q inherits from %v", id, c)
+		}
+	}
+	// What is there is read as before.
+	want(t, L, "pump-ap", "radio.5g.width", Resolved{"80", "example", OriginInherited})
+	want(t, L, "pump-ap", "system.poll", Resolved{"60", "example", OriginLocked})
+}

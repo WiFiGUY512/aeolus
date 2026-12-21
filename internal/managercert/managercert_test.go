@@ -197,3 +197,36 @@ func TestDue(t *testing.T) {
 		}
 	}
 }
+
+// The next certificate adds the address APs are told to use where the
+// current one does not name it, and nothing it names already (0455).
+func TestRenewAddsNames(t *testing.T) {
+	now := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
+	cert, key := made(t, now)
+	b, err := Open(cert, key)
+	must(t, err)
+	cur := b.Current()
+	for host, want := range map[string]bool{"aeolus.example.com": true, "192.0.2.10": true, "AEOLUS.example.com": true,
+		"wifi.example.net": false, "198.51.100.7": false, "": false} {
+		if got := cur.Covers(host); got != want {
+			t.Errorf("the current one covers %q: %v, want %v", host, got, want)
+		}
+	}
+	next, err := b.Renew(now, "wifi.example.net", "198.51.100.7", "aeolus.example.com", "192.0.2.10", "")
+	must(t, err)
+	want := []string{"aeolus.example.com", "aeolus.local", "wifi.example.net", "192.0.2.10", "198.51.100.7"}
+	if got := next.Names(); len(got) != len(want) {
+		t.Fatalf("the next one's names %v, want %v", got, want)
+	} else {
+		for i := range want {
+			if got[i] != want[i] {
+				t.Fatalf("the next one's names %v, want %v", got, want)
+			}
+		}
+	}
+	for _, h := range []string{"wifi.example.net", "198.51.100.7", "aeolus.local"} {
+		if !next.Covers(h) {
+			t.Errorf("the next one does not cover %s", h)
+		}
+	}
+}

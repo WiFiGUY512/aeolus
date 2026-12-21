@@ -78,6 +78,8 @@ type Server struct {
 	backups   *Backups          // where it keeps backups of itself, and of what (0374); nil if it keeps none
 	backing   backupBook        // how its backups go
 	certs     *managercert.Book // its TLS certificate, and the one after it (0375); nil where it is not its to renew
+	advertise string            // the host:port APs are told to reach it at (0455); "" for the one each fetched the installer at
+	container bool              // it runs in a container, which a newer image updates (0456)
 
 	sessions *sessions.Store   // sign-in sessions and the record of sign-ins (0176); nil signs in with tokens only
 	limiter  *sessions.Limiter // failed sign-ins and tokens, which lock for a while (0176)

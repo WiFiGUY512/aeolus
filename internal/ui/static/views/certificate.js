@@ -63,6 +63,11 @@ export async function certificatePanel() {
 				lacking.length > 0 && h('span', { class: 'sub' }, ` · not yet: ${lacking.join(', ')}`),
 				h('div', { class: 'sub' }, `Served by itself ${new Date(c.switches) > Date.now() ? `on ${day(c.switches)} once` : 'as soon as'} every AP holds it, and on ${day(c.switches_whoever)} whoever does.`))
 			: row('Next', h('span', { class: 'sub' }, `made by itself on ${day(c.renews)}, ${inDays(c.renews)}; the APs are then given it, and it is served a month before this one ends`)),
+		c.advertise && row('APs use', h('span', { class: 'mono', title: 'The address APs are told to reach this manager at (aeolus serve -advertise, or AEOLUS_ADVERTISE in serve.env): for a manager behind NAT, a load balancer or Kubernetes. An AP keeps the address it joined with.' }, c.advertise),
+			cur.covers
+				? h('span', { class: 'sub' }, ' · given to every AP that joins from now on')
+				: h('span', { class: 'warn' }, ` · not in this certificate, so an AP that joins is given the address it fetched the installer at. ${
+					next?.covers ? 'The next one has it: serve it once every AP holds it.' : next ? 'The next one lacks it too: drop it, then renew.' : 'Renew now makes the next certificate with it.'}`)),
 		prev && row('Before', print(prev), h('span', { class: 'sub' }, ` · the APs hold it until it ends, ${day(prev.ends)}, so that a manager put back from an older backup is still known`), ' ',
 			h('button', { type: 'button', class: 'button small', title: 'The APs let go of it: for a certificate whose key is no longer trusted',
 				onclick: act('forget', 'The certificate before is forgotten.', 'Forget the certificate before? A manager put back from a backup made before the switch is then a stranger to the APs.') }, 'Forget')),

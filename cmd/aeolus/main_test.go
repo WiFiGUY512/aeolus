@@ -25,6 +25,7 @@ import (
 	"github.com/WiFiGUY512/aeolus/internal/change"
 	"github.com/WiFiGUY512/aeolus/internal/changelog"
 	"github.com/WiFiGUY512/aeolus/internal/conditions"
+	"github.com/WiFiGUY512/aeolus/internal/managercert"
 )
 
 type paths struct{ dir, db, key, mcp, cert, tlsKey string }
@@ -160,6 +161,13 @@ func TestFingerprint(t *testing.T) {
 	if strings.ToLower(strings.ReplaceAll(got, ":", "")) != hex.EncodeToString(sum[:]) || len(got) != 95 || got != strings.ToUpper(got) {
 		t.Fatalf("fingerprint %q", got)
 	}
+	// Whether it names a host, as the installer asks of the advertised
+	// address (0455).
+	must(t, run([]string{"fingerprint", "-cert", p.cert, "-covers", "192.168.20.60"}, &out, &errOut))
+	must(t, run([]string{"fingerprint", "-cert", p.cert, "-covers", "localhost"}, &out, &errOut))
+	if err := run([]string{"fingerprint", "-cert", p.cert, "-covers", "wifi.example.net"}, &out, &errOut); err == nil {
+		t.Fatal("it covers a name it was not made for")
+	}
 	must(t, os.WriteFile(p.cert, []byte("no certificate"), 0o644))
 	if err := run([]string{"fingerprint", "-cert", p.cert}, &out, &errOut); err == nil {
 		t.Fatal("a fingerprint of no certificate")
@@ -286,6 +294,29 @@ func TestServeKeepsConditionsBesideTheLog(t *testing.T) {
 	t.Setenv("AEOLUS_KEEP_STATE_DAYS", "90")
 	if n := defaultKeepDays(); n != 90 {
 		t.Fatalf("keep days from the environment = %d", n)
+	}
+}
+
+// The address APs are told to use (0455) is checked, and a certificate
+// made at the first start names it; the environment can say it, as
+// serve.env does.
+func TestServeAdvertises(t *testing.T) {
+	p := newPaths(t)
+	runInitOK(t, p)
+	args := []string{"-db", p.db, "-key", p.key, "-cert", p.cert, "-tls-key", p.tlsKey, "-mdns", "off", "-relay-listen", "off", "-knock-listen", "off"}
+	for _, bad := range []string{"https://wifi.example.net", "wifi.example.net:0", "x'$(reboot)'"} {
+		if _, _, _, err := newServer(append(args, "-advertise", bad), &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "-advertise") {
+			t.Fatalf("-advertise %q: %v", bad, err)
+		}
+	}
+	t.Setenv("AEOLUS_ADVERTISE", "wifi.example.net:30443")
+	_, _, closeAll, err := newServer(args, &bytes.Buffer{})
+	must(t, err)
+	must(t, closeAll())
+	book, err := managercert.Open(p.cert, p.tlsKey)
+	must(t, err)
+	if !book.Current().Covers("wifi.example.net") {
+		t.Fatalf("the certificate made names %v", book.Current().Names())
 	}
 }
 

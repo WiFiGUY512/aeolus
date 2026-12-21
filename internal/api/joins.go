@@ -221,8 +221,11 @@ func (s *Server) joined(state *change.State, since time.Time) ([]conditions.Join
 	}
 	own := testClients(state)
 	mine := func(mac string) bool { _, ok := own[strings.ToLower(mac)]; return ok }
-	joins = slices.DeleteFunc(joins, func(j conditions.Join) bool { return mine(j.MAC) })
-	stops = slices.DeleteFunc(stops, func(j conditions.JoinStop) bool { return mine(j.MAC) })
+	// Nor for an AP since removed (0465): what is kept of its clients still
+	// names it, and an alert is an AP's that is there to have one.
+	gone := func(ap hierarchy.NodeID) bool { _, there := state.Org.Locations.Node(ap); return !there }
+	joins = slices.DeleteFunc(joins, func(j conditions.Join) bool { return mine(j.MAC) || gone(j.AP) })
+	stops = slices.DeleteFunc(stops, func(j conditions.JoinStop) bool { return mine(j.MAC) || gone(j.AP) })
 	return joins, stops, nil
 }
 

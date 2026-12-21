@@ -81,7 +81,9 @@ export function updatesPanel(ctx, u) {
 	if (!u.installed) {
 		return h('section', { class: 'panel' }, h('h2', null, 'Updates'),
 			h('div', { class: 'edit' }, h('div', { class: 'sub' },
-				`This manager runs ${u.running || 'a build of its own'}. It has no updater: run aeolus-install again on its host, as root, to set one up (0183).`)));
+				u.container
+					? `This manager runs ${u.running || 'a build of its own'} in a container: a newer release comes as a newer image, built from its release file (0456).`
+					: `This manager runs ${u.running || 'a build of its own'}. It has no updater: run aeolus-install again on its host, as root, to set one up (0183).`)));
 	}
 	const busy = u.pending || u.state === 'checking' || u.state === 'updating';
 	const last = u.state === 'updated' ? `Installed ${u.tag} ${ago(u.at)}.`

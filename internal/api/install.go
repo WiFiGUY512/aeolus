@@ -30,7 +30,7 @@ type Install struct {
 }
 
 // ManagerPlaceholder is replaced, in the script it serves, by the URL the
-// AP reached the manager at.
+// AP reached the manager at, or the one it advertises (0455).
 const ManagerPlaceholder = "@MANAGER@"
 
 // WithInstall gives the server what it hands out at /install.
@@ -44,7 +44,7 @@ func (s *Server) WithInstall(in Install) *Server {
 var hostRE = regexp.MustCompile(`^(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.-]+)(:[0-9]{1,5})?$`)
 
 // installScript answers with the installer, its manager the one it was
-// fetched from.
+// fetched from, or the address the manager advertises (0455).
 func (s *Server) installScript(w http.ResponseWriter, r *http.Request) {
 	if s.install == nil || s.agents == nil {
 		writeError(w, http.StatusNotFound, "this manager hands out no agent (it keeps no agent bundles, or was started without the installer)")
@@ -54,7 +54,7 @@ func (s *Server) installScript(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "fetch the installer by the manager's name or address")
 		return
 	}
-	script := bytes.ReplaceAll(s.install.Script, []byte(ManagerPlaceholder), []byte("https://"+r.Host))
+	script := bytes.ReplaceAll(s.install.Script, []byte(ManagerPlaceholder), []byte(s.managerURL(r)))
 	w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write(script)

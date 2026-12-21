@@ -12,10 +12,18 @@ Two weeks from the day the 0446 release candidate is deployed, with new features
 - **Exception, 2026-12-15.** Griff approved [Org APs and Networks](decisions/0452-org-aps-and-networks.md), including merge and deployment. This completes the four Org views measured in 0445. The agent and schema are unchanged.
 - **Exception, 2026-12-15.** Griff approved [expandable network overrides](decisions/0453-network-card-overrides.md), including merge and deployment. Network cards compare inherited and configured values. The agent and database schema are unchanged.
 - **Exception, 2026-12-15.** Griff approved [DHCP by network](decisions/0454-dhcp-by-network.md), including merge and deployment. The manager summarizes existing observations. The agent and database schema are unchanged.
+- **Exception, 2026-12-17.** Griff asked for [the address APs are told to use](decisions/0455-the-address-aps-are-told-to-use.md) ("build the advertised address setting now"), for a manager behind NAT or in Kubernetes. Nothing changes on a manager that does not set it. The agent and database schema are unchanged.
+- **Exception, 2026-12-17.** Griff asked for [a container image](decisions/0456-a-container-image-for-clusters.md) as an install path, "though not the one home users should be advised to take". It adds release files and a guide; the manager gains only the Updates card's word for a container. The agent and database schema are unchanged.
 
 ## Defects
 
 What went wrong, how it was found, and what became of it: the fix and its check, or why it waits.
+
+- **2026-12-20 22:59: a manager fell over when its AP was removed, and would not start again** ([0465](decisions/0465-an-ap-removed-with-clients-lately.md)). Not the lab's manager: the one on the Home Assistant test machine, with one bench AP.
+  - **What:** an AP removed within an hour of a client coming online at it ends the manager with a nil pointer, at once and at every start until the hour has passed. In every release since 0368 (2026-11-14), v0.428.0 and v0.429.0 among them.
+  - **Why it was not met before:** nobody had removed an AP that had clients in the hour. The lab's manager would do the same.
+  - **Found:** the morning after, by reading the app's state on that machine. Nothing had said so in the ten hours between.
+  - **Fix:** 0465, three parts, each tested and each test seen to fail without its part. Waits for Griff's review and a release.
 
 - **2026-12-13 22:10: the C-200 (OpenWrt0b3f) on 267 stopped reporting, then its Wi-Fi firmware crashed.** Porting found this before flashing it to 270, and is holding the flash.
   - **Silence:** it went from healthy to fully silent with no warning, and only a power cycle brought it back.

@@ -37,6 +37,13 @@ const (
 
 var tagRE = regexp.MustCompile(`^v(\d+)\.(\d+)\.(\d+)`)
 
+// WithContainer says the manager runs in a container (0456): it has no
+// updater, and a newer release comes as a newer image.
+func (s *Server) WithContainer(on bool) *Server {
+	s.container = on
+	return s
+}
+
 // WithUpdates gives the server the directory the updater reads its requests
 // from and writes what came of them to (0183). Where it does not exist, the
 // installer set no updater up, and there is nothing to ask.
@@ -261,6 +268,9 @@ func (s *Server) updateView(w http.ResponseWriter, _ *http.Request, c call) erro
 	}
 	automatic, window, _, channel := updateSettings(c.state)
 	out := map[string]any{"installed": s.updatable(), "running": s.version, "automatic": automatic, "window": window, "channel": channel}
+	if s.container {
+		out["container"] = true
+	}
 	if s.updatable() {
 		st := readUpdateStatus(s.updates).settled(time.Now())
 		at := func(t time.Time) any {

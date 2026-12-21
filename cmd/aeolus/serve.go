@@ -91,7 +91,8 @@ func newServer(args []string, stderr io.Writer) (*http.Server, func(), func() er
 	listen := fs.String("listen", ":8443", "address to listen on")
 	certPath := fs.String("cert", "/etc/aeolus/tls.crt", "TLS certificate (a self-signed one is made if missing)")
 	tlsKeyPath := fs.String("tls-key", "/etc/aeolus/tls.key", "TLS private key")
-	hosts := fs.String("hosts", "", "comma-separated names and IPs for a self-signed certificate")
+	hosts := fs.String("hosts", envOr("AEOLUS_HOSTS", ""), "comma-separated names and IPs for a self-signed certificate")
+	advertise := fs.String("advertise", envOr("AEOLUS_ADVERTISE", ""), "the address APs are told to reach the manager at, a name or an IP with a port or not (8443), where it is not the one they reach it by now: behind NAT, a load balancer or a Kubernetes service (0455)")
 	condsPath := fs.String("conditions", "", "conditions database (default: conditions.db beside the change log)")
 	sessionsPath := fs.String("sessions", "", "sign-in sessions and the record of sign-ins (default: sessions.db beside the change log) (0176)")
 	keepDays := fs.Int("keep-state-days", defaultKeepDays(), "days to keep AP state reports (default from AEOLUS_KEEP_STATE_DAYS, else 30)")
@@ -157,6 +158,15 @@ func newServer(args []string, stderr io.Writer) (*http.Server, func(), func() er
 	if local != "" {
 		certHosts = append(certHosts, local)
 	}
+	// The address APs are told to use (0455), which a certificate made now
+	// names too.
+	advHost, advHostPort, err := api.ParseAdvertise(*advertise)
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("-advertise: %w", err)
+	}
+	if advHost != "" {
+		certHosts = append(certHosts, advHost)
+	}
 	// A switch to the next certificate that was cut short is finished
 	// before anything reads the files (0375).
 	if err := managercert.Finish(*certPath, *tlsKeyPath); err != nil {
@@ -174,6 +184,14 @@ func newServer(args []string, stderr io.Writer) (*http.Server, func(), func() er
 	cert := certs.Current().TLS
 	// What a person checks when joining an AP by hand (0083).
 	slog.Info("TLS certificate", "path", *certPath, "sha256", fingerprint(cert.Certificate[0]))
+	switch {
+	case advHost == "":
+	case certs.Current().Covers(advHost):
+		slog.Info("APs are told to reach the manager at its advertised address", "url", "https://"+advHostPort)
+	default:
+		slog.Warn("the advertised address is not in the certificate served, so APs are given the one they fetch the installer at until it is: renew the certificate (Org Settings, Certificate), and serve the next one once every AP holds it",
+			"advertise", advHostPort, "names", strings.Join(certs.Current().Names(), ","))
+	}
 	log, err := changelog.Open(*db, changelog.Options{Check: api.Check(sch)})
 	if err != nil {
 		return nil, nil, nil, err
@@ -244,7 +262,7 @@ func newServer(args []string, stderr io.Writer) (*http.Server, func(), func() er
 		slog.Info("backups", "dir", dir)
 		apiServer = apiServer.WithBackups(api.Backups{Dir: dir, Key: *keyPath, Cert: *certPath, TLSKey: *tlsKeyPath})
 	}
-	apiServer = apiServer.WithCerts(certs)
+	apiServer = apiServer.WithCerts(certs).WithAdvertise(advHostPort).WithContainer(os.Getenv("AEOLUS_CONTAINER") != "")
 	// The sysupgrade images the manager keeps for its APs (0361), beside
 	// the databases.
 	if *firmwareDir != "off" {

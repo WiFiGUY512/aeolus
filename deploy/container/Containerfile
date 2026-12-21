@@ -1,0 +1,44 @@
+# The Aeolus manager in a container (0456), for a cluster or a host that
+# runs containers and nothing else. A home or a small office is better
+# served by deploy/install.sh or deploy/proxmox.sh: they keep the manager
+# up to date, and give it multicast DNS and the DHCP relay's port.
+#
+# Built from a release file (0316), in the directory it unpacks to, with
+# nothing fetched but the base image:
+#
+#	tar -xzf aeolus-<tag>-linux-amd64.tar.gz
+#	cd aeolus-<tag>-linux-amd64
+#	docker build -f deploy/container/Containerfile -t aeolus:<tag> .
+#
+# podman build takes the same. docs/container.md says how to run it. The
+# manager is static, with the zones it needs inside it: the base gives it a
+# shell for its entrypoint, and the CA certificates it fetches feeds with.
+ARG BASE=alpine:3.22
+FROM ${BASE}
+
+# Its own user, and everything it keeps in one volume: /etc/aeolus, where
+# the manager's commands look by default, is a link into it.
+RUN addgroup -S -g 10001 aeolus \
+	&& adduser -S -D -H -u 10001 -G aeolus -h /var/lib/aeolus -s /sbin/nologin aeolus \
+	&& mkdir -p /var/lib/aeolus/etc \
+	&& chown -R aeolus:aeolus /var/lib/aeolus \
+	&& chmod 0700 /var/lib/aeolus \
+	&& ln -s /var/lib/aeolus/etc /etc/aeolus
+
+# Marked to run whatever the file system it was unpacked on kept: --chmod
+# needs BuildKit (Docker 23 and later) or podman.
+COPY --chmod=0755 aeolus /usr/local/bin/aeolus
+COPY --chmod=0755 deploy/container/entrypoint.sh /usr/local/bin/aeolus-container
+
+# A container manager has no updater (0183), and serves without the host's
+# network: no multicast DNS, and no DHCP relay listener on UDP 67 (0068),
+# unless told otherwise.
+ENV AEOLUS_CONTAINER=1 \
+	AEOLUS_MDNS=off \
+	AEOLUS_RELAY_LISTEN=off
+
+VOLUME /var/lib/aeolus
+# The APs and the pages on 8443; the option 224 listener on 15002 (0068).
+EXPOSE 8443/tcp 15002/tcp
+USER aeolus
+ENTRYPOINT ["/usr/local/bin/aeolus-container"]

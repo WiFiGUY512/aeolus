@@ -2,6 +2,7 @@ package main
 
 import (
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/pem"
 	"errors"
 	"flag"
@@ -66,11 +67,14 @@ func fingerprint(der []byte) string {
 }
 
 // runFingerprint prints the fingerprint of the manager's certificate, the
-// one aeolus-enroll and LuCI's Aeolus page show on an AP (0083).
+// one aeolus-enroll and LuCI's Aeolus page show on an AP (0083). With
+// -covers, it fails where the certificate does not name that host, as the
+// installer asks of the address APs are told to use (0455).
 func runFingerprint(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("fingerprint", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	certPath := fs.String("cert", "/etc/aeolus/tls.crt", "TLS certificate")
+	covers := fs.String("covers", "", "fail where the certificate does not name this host, a DNS name or an IP address")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -83,5 +87,14 @@ func runFingerprint(args []string, stdout, stderr io.Writer) error {
 		return fmt.Errorf("%s holds no certificate", *certPath)
 	}
 	fmt.Fprintln(stdout, fingerprint(block.Bytes))
+	if *covers != "" {
+		leaf, err := x509.ParseCertificate(block.Bytes)
+		if err != nil {
+			return err
+		}
+		if leaf.VerifyHostname(*covers) != nil {
+			return fmt.Errorf("the certificate does not name %s", *covers)
+		}
+	}
 	return nil
 }

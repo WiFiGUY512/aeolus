@@ -39,6 +39,23 @@ Either way:
 
 To upgrade in place: from a release file, `aeolus-install --from <the newer file>`; from a checkout, run it again, or use **Update now** in the manager.
 
+**In Kubernetes, or on a host that runs only containers,** the release file builds an image: see [Aeolus in a container](container.md). It is not the way for a home: it does not update itself.
+
+### Behind NAT, a load balancer or Kubernetes
+
+Every call between an AP and the manager is made by the AP, so the manager needs no way in to the APs. Each AP keeps the address it joined with, and checks the manager's certificate against it. Where the APs reach the manager at an address that is not the host's own, tell the manager that address ([0455](decisions/0455-the-address-aps-are-told-to-use.md)):
+
+```sh
+aeolus-install --advertise <name or address>[:<port>]
+```
+
+- It goes in `/etc/aeolus/serve.env` as `AEOLUS_ADVERTISE`, and the service restarts.
+- The manager gives that address to every AP that joins from then on, once its certificate names it.
+- On a first install, the certificate is made with it. A certificate made before is renewed for it: in the Org's **Settings**, under **Certificate**, **Renew now**, then **Serve it now** once every AP holds the next one. The card says whether the certificate served covers the address.
+- APs joined before keep the address they joined with.
+
+Set it only to an address every AP can reach.
+
 ## 2. An AP
 
 Use a compatible AP with its LAN up and able to reach the manager. See [hardware tried](hardware.md) for stock OpenWrt 25.12 and the Arista port. The agent also targets 24.10, which still needs hardware testing. Then, as root on the AP:

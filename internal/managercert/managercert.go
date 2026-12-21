@@ -74,6 +74,12 @@ func (p *Pair) Names() []string {
 	return out
 }
 
+// Covers says whether the certificate is good for host, a DNS name or an
+// address, as an AP checks it when it calls (0455).
+func (p *Pair) Covers(host string) bool {
+	return host != "" && p.Leaf.VerifyHostname(host) == nil
+}
+
 // Load reads a certificate and its key.
 func Load(certPath, keyPath string) (*Pair, error) {
 	certPEM, err := os.ReadFile(certPath)
@@ -283,15 +289,28 @@ var (
 )
 
 // Renew makes the next certificate: for the names and addresses of the
-// current one, with a key of its own.
-func (b *Book) Renew(now time.Time) (*Pair, error) {
+// current one, and each of add it does not name yet (the address APs are
+// told to use, 0455), with a key of its own.
+func (b *Book) Renew(now time.Time, add ...string) (*Pair, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.next != nil {
 		return nil, ErrNext
 	}
+	dns := append([]string{}, b.cur.Leaf.DNSNames...)
+	ips := append([]net.IP{}, b.cur.Leaf.IPAddresses...)
+	for _, h := range add {
+		if h == "" || b.cur.Covers(h) {
+			continue
+		}
+		if ip := net.ParseIP(h); ip != nil {
+			ips = append(ips, ip)
+		} else {
+			dns = append(dns, h)
+		}
+	}
 	nc, nk := Beside(b.cert, "next"), Beside(b.key, "next")
-	if err := Make(nc, nk, b.cur.Leaf.DNSNames, b.cur.Leaf.IPAddresses, now); err != nil {
+	if err := Make(nc, nk, dns, ips, now); err != nil {
 		return nil, err
 	}
 	next, err := Load(nc, nk)
