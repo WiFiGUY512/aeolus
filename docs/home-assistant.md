@@ -5,13 +5,15 @@ Two pieces, each of use without the other:
 - **The app** runs the manager on Home Assistant OS. It is opened with **Open Web UI**, on its own port. Its guide is [the app's Documentation page](../deploy/homeassistant/aeolus/DOCS.md); how it is made, and what was run on a real Home Assistant, is [0458](decisions/0458-a-home-assistant-app.md).
 - **The integration** shows a manager's access points, alerts and client counts in Home Assistant, read-only, and who is home where that is turned on: [its guide](../deploy/homeassistant/INTEGRATION.md), [0460](decisions/0460-a-read-only-home-assistant-integration.md) and [0462](decisions/0462-who-is-home-only-where-it-is-turned-on.md). The manager it watches can run anywhere: the app, [a container](container.md), or [the installer or Proxmox script](install.md#1-the-manager).
 
-**Neither is published yet.** There is no repository to add in Home Assistant and no image to pull: [0459](decisions/0459-where-the-images-and-the-app-are-published.md) says where both will be. Until then they are tried from a release file, as below. This is for trying on a spare Home Assistant and a spare access point.
+**Both are installed from one repository,** since v0.433.0 (2026-12-22): [`WiFiGUY512/aeolus-homeassistant`](https://github.com/WiFiGUY512/aeolus-homeassistant). Add its address in Home Assistant's app store for the app, and in HACS for the integration; its front page has both, step by step. The app's image is pulled ready-built, for amd64 and arm64, from GitHub's registry, where the manager's own image is too: [0459](decisions/0459-where-the-images-and-the-app-are-published.md) says how each is made from a release's own files, and how to check where one came from.
+
+This is an early version. Try it on a spare Home Assistant and a spare access point first.
 
 Why the manager is not in Home Assistant's sidebar, and how an access point's Bluetooth radio is lent to Home Assistant: [0461](decisions/0461-the-manager-in-home-assistants-sidebar-looked-into.md) and [0156](decisions/0156-an-aps-bluetooth-radio-lent-to-home-assistant.md).
 
-## Trying the app from a release file
+## The app from a release file, without the repository
 
-You need the release files of one release for both architectures, with their `SHA256SUMS`, as [Getting started](getting-started.md#1-fetch-the-manager) fetches them, and a checkout of that release's source.
+For a release that is not in the repository yet, or a Home Assistant that reaches no registry. You need the release files of one release for both architectures, with their `SHA256SUMS`, as [Getting started](getting-started.md#1-fetch-the-manager) fetches them, and a checkout of that release's source.
 
 ```sh
 sh deploy/homeassistant/make.sh --from <the folder with the release files> --out <a new folder>
@@ -23,7 +25,7 @@ Copy `aeolus/` into Home Assistant's local apps folder (the `addons` share, with
 
 `sh deploy/homeassistant/check.sh <image>` takes the app's image through its first start, its refusals and a restore, without Home Assistant: see its first lines.
 
-## Trying the integration
+## The integration by hand, without HACS
 
 Copy `deploy/homeassistant/custom_components/aeolus` into the `custom_components` folder of Home Assistant's configuration, restart Home Assistant, and follow [its guide](../deploy/homeassistant/INTEGRATION.md) from "Before you add it".
 
@@ -35,3 +37,8 @@ Copy `deploy/homeassistant/custom_components/aeolus` into the `custom_components
 - The integration: Home Assistant's test harness, on Home Assistant 2026.2 and 2026.10; Home Assistant's own validator; and Home Assistant's core against a real manager over the network. Not yet seen in a running Home Assistant's pages.
 - With an access point, once: an Arista C-200 joined to the app's manager with the one line, adopted, and given a network and a guest network on its own VLAN, with a PC as the client on each. Home Assistant's core, against that manager, showed the access point and its client count, the client as home, and the access point going down and coming back. One access point of one make, and one client; a client leaving, and more than one, were tested with made-up clients only.
 - No second access point of another make was joined, nothing was done from the manager's pages by a person, and nothing ran on a Raspberry Pi.
+
+And on 2026-12-22, with v0.433.0:
+
+- The images, built by GitHub's runner for amd64 and arm64: pulled signed out and checked on x86-64, the manager's from v0.432.0 to v0.433.0 and back. The arm64 images were built, and run by nobody.
+- The app from the repository: added to the same Home Assistant OS virtual machine's store, installed with its image pulled and not built, and started. Its backup, its update and Home Assistant's pages were not tried from the repository, and the integration was not installed through HACS.

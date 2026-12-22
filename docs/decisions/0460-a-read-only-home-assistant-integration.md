@@ -1,6 +1,6 @@
 # 0460. A read-only Home Assistant integration
 
-- Status: Accepted (Griff, 2026-12-21: "Merge #590 and #591"). Released in v0.432.0, which was published on 2026-12-22 as files to try; the repository it ships in is 0459's, and not made yet. Not yet loaded into a running Home Assistant
+- Status: Accepted (Griff, 2026-12-21: "Merge #590 and #591"). Released in v0.432.0, which was published on 2026-12-22 as files to try; the repository it ships in is 0459's, `WiFiGUY512/aeolus-homeassistant`, made that day with v0.433.0. Not yet loaded into a running Home Assistant
 - Date: 2026-12-20
 - Proposed by: Griff ("a separate optional read-only integration"; "Do not grant Home Assistant general admin access"). Written up by Claude
 - Builds on: 0458 (the app), 0459 (where it is published), 0176 and 0177 (accounts, tokens, roles), 0033 and 0375 (the manager's own certificate, pinned by each access point)

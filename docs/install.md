@@ -41,7 +41,7 @@ To upgrade in place: from a release file, `aeolus-install --from <the newer file
 
 **In Kubernetes, or on a host that runs only containers,** the release file builds an image: see [Aeolus in a container](container.md). It is not the way for a home: it does not update itself.
 
-**On Home Assistant OS,** an app runs the manager, and an integration shows your access points in Home Assistant: see [Aeolus on Home Assistant](home-assistant.md). Neither is published yet; they are tried from a release file.
+**On Home Assistant OS,** an app runs the manager, and an integration shows your access points in Home Assistant: see [Aeolus on Home Assistant](home-assistant.md). Both are installed from [the Aeolus repository for Home Assistant](https://github.com/WiFiGUY512/aeolus-homeassistant).
 
 ### Behind NAT, a load balancer or Kubernetes
 

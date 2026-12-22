@@ -11,7 +11,7 @@ Three more words say what kind of run it was. **Physical** is real hardware of t
 
 A build that succeeds is not a test, and no row here is one. One access point has been joined, once, with one client: the last table says what that showed, and what it did not.
 
-Last changed 2026-12-20. Aeolus v0.429.0 unless a row says otherwise.
+Last changed 2026-12-22. Aeolus v0.429.0 unless a row says otherwise.
 
 ## The container image
 
@@ -29,11 +29,14 @@ Run with `deploy/container/check.sh`, on Debian 13 under WSL 2 on an x86-64 PC.
 | Docker 23 to 25, and Docker run as root | | Untested | |
 | A pair of releases with a schema change between them, forward and back | | Untested: no such pair to hand | |
 | arm64 hardware | | Untested | |
-| The workflow that builds and publishes the images | | Blocked: it publishes, which waits for the project owner's word | |
+| The workflow that builds and publishes the images, for v0.432.0 and v0.433.0 (2026-12-22): both check scripts on the amd64 images, then both images for amd64 and arm64, and a provenance record for each | GitHub's runner, ubuntu-24.04 | Passed. The arm64 images were built there under emulation, and run by nobody | Physical x86-64 for what was run |
+| The published images pulled signed out: `ghcr.io/wifiguy512/aeolus` 0.432.0, then 0.433.0, then back, 19 checks; 0.433.0 by itself, 17 | Docker 26.1.5, rootless, amd64 | Passed. No schema change between the two | Physical x86-64 |
+| Where each published image came from: `gh attestation verify`, all four | gh 2.102.0 | Passed: the public repository, its workflow, its main branch | |
+| The published arm64 images, run | | Untested | |
 
 ## The Home Assistant app
 
-On Home Assistant OS 18.4 (Supervisor 2026.12.4, Core 2026.12.3, Docker 29.8.2), a KVM virtual machine on an x86-64 host. A real Supervisor; a virtual machine, not a Raspberry Pi. The app was installed from Home Assistant's local apps folder and built on the device.
+On Home Assistant OS 18.4 (Supervisor 2026.12.4, Core 2026.12.3, Docker 29.8.2), a KVM virtual machine on an x86-64 host. A real Supervisor; a virtual machine, not a Raspberry Pi. The app was installed from Home Assistant's local apps folder and built on the device, but for the rows of 2026-12-22, which say where it came from.
 
 | What | Result |
 |---|---|
@@ -52,7 +55,10 @@ On Home Assistant OS 18.4 (Supervisor 2026.12.4, Core 2026.12.3, Docker 29.8.2),
 | The icon, the logo and the Documentation page as Home Assistant serves them | Passed |
 | The Configuration form, **Open Web UI** and the Log tab, in Home Assistant's pages | Untested: read over the Supervisor's API only |
 | The app on arm64, or on a Raspberry Pi | Untested. Its image passed 15 checks **emulated and simulated** (qemu, and a made-up Supervisor), which is not this |
-| The app pulled ready-built from a registry | Blocked: no image is published |
+| The app's published image, v0.433.0, pulled signed out: 15 checks | Passed, **simulated** (a made-up Supervisor), with Docker 26.1.5 on x86-64 |
+| The app pulled ready-built from the registry (2026-12-22, v0.433.0): the made app folder in local apps under another name, installed, first start | Passed: the Supervisor pulled the image and built nothing; the manager ran as its own user and answered |
+| The app from the published repository (2026-12-22, v0.433.0): the repository added to the store, the app offered, installed, given its options over the Supervisor's API, started | Passed: version 0.433.0, no update pending, icon, logo, Documentation and changelog served, no warning from the Supervisor. Removed afterwards |
+| A backup, a restore and an update of the app installed from the repository | Untested: one version has been offered so far |
 | Restore onto a machine with another address | Untested |
 | An update across a schema change, and back | Untested: no such pair to hand |
 
@@ -71,7 +77,7 @@ On Home Assistant OS 18.4 (Supervisor 2026.12.4, Core 2026.12.3, Docker 29.8.2),
 | Presence with more than one client, a client leaving, or a client moving between access points, for real | | Untested: these are simulated above | |
 | The integration in a running Home Assistant, seen in its pages | | Untested | |
 | Home Assistant 2026.12 | | Untested: the test harness does not carry it yet | |
-| Install through HACS; a blueprint imported from its button | | Blocked: both need the published repository | |
+| Install through HACS; a blueprint imported from its button | | Untested. The repository is there since 2026-12-22, and both files answer at the addresses the buttons name; neither button was pressed in a Home Assistant | |
 
 ## With access points
 

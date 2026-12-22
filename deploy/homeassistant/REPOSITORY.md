@@ -68,6 +68,7 @@ An access point that has a Bluetooth radio can lend it to Home Assistant as a Bl
 | | |
 |---|---|
 | The app on Home Assistant OS 18.4, a virtual machine, x86-64 | Install, first start, restarts, the watchdog, backup, restore, replacement, update and back: passed |
+| The app from this repository | On the same virtual machine, with v0.433.0: this repository added, the app installed with its image pulled, and started: passed. A backup, and an update to a later version, from this repository: not yet |
 | The app's image on arm64 | Passed **under emulation**. Not yet on a Raspberry Pi or any arm64 hardware |
 | The integration | Home Assistant's test harness, on Home Assistant 2026.2 and 2026.10, and Home Assistant's core against a real manager: passed. @INTEGRATION_ON_HA@ |
 | With an access point | Once: an Arista C-200 joined to the app's manager with the one line, adopted, a network and a guest network on its own VLAN broadcast, a PC on each. Home Assistant's core then showed the access point, counted the client, and saw the access point go down and come back: passed. One access point, one make, one client |

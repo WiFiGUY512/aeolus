@@ -1,6 +1,6 @@
 # 0459. Where the images and the Home Assistant app are published
 
-- Status: Accepted (Griff, 2026-12-22: "Yes, go ahead with 0459 as proposed", the repository's name `WiFiGUY512/aeolus-homeassistant` with it). Not carried out yet: no image is in a registry, no repository is made, and the workflow has never run. See "Carrying it out"
+- Status: Accepted (Griff, 2026-12-22: "Yes, go ahead with 0459 as proposed", the repository's name `WiFiGUY512/aeolus-homeassistant` with it). Carried out on 2026-12-22, with v0.433.0: see "Carried out"
 - Date: 2026-12-20
 - Proposed by: Griff ("as easy to install and use as Uptime Kuma or ESPHome"; "GHCR workflow prepared but disabled"). Written up by Claude
 - Refines: 0456 (which published no image, and left it "a separate call"), 0457, 0458, 0326 (the public export), 0316 (release files)
@@ -45,6 +45,18 @@ In this order, and nothing is offered to a Home Assistant before the last step:
 4. The images are pulled signed out, started and checked: `deploy/container/check.sh` and `deploy/homeassistant/check.sh`, and the app installed from the registry on the test machine of 0458.
 5. The repository is made with `make.sh --image` for that release, and pushed.
 
+## Carried out
+
+On 2026-12-22, on Griff's "Merge, release, publish" for v0.433.0, the release whose export has the workflow. In the order above, with one thing other than written.
+
+- **The workflow's first run, for v0.432.0,** passed every step in a minute and a half on GitHub's runner: both check scripts on the amd64 images before the push, both images for amd64 and arm64 (arm64 built under the runner's emulation), each pair joined under one name, and a provenance record for each. Then for **v0.433.0**, the same.
+- **The packages were public from the first push,** not private as step 2 and 3 say: pushed by the workflow of a public repository, they took its visibility. Nothing was left for Griff to make public, and the v0.432.0 images could be pulled by anyone from the moment of the trial. They had passed the checks before they were pushed. A trial that must not be seen needs a private repository to run in; this one could not have been that.
+- **In the registry:** `ghcr.io/wifiguy512/aeolus` `0.432.0`, `0.433.0` and `latest` (which is `0.433.0`), and `ghcr.io/wifiguy512/aeolus-homeassistant` `0.432.0` and `0.433.0`, each an index of linux/amd64 and linux/arm64. Its tag list also shows a `sha256-...` tag beside each: that is the provenance record. `gh attestation verify oci://ghcr.io/wifiguy512/aeolus:0.433.0 -R WiFiGUY512/aeolus` passes for all four, and names the repository, the workflow and the branch.
+- **Pulled signed out, on x86-64** (rootless Docker 26.1.5, no sign-in to the registry there): `deploy/container/check.sh` with the manager's `0.432.0` and then `0.433.0`, 19 checks, to the newer and back; `0.433.0` by itself, 17; and `deploy/homeassistant/check.sh` on the app's pulled `0.433.0`, 15. The arm64 images were pulled and run by nobody.
+- **On the Home Assistant OS test machine of 0458** (18.4, Supervisor 2026.12.4, a virtual machine, x86-64). First, with no repository yet, the made app folder under another slug in the local apps folder: the Supervisor pulled the image itself, built nothing, and started it; the manager ran as its own user and answered. Then, after step 5, as a user does: the repository's address added to the store, the app offered as 0.433.0, installed, given its options, started, with no update pending and no warning from the Supervisor. Both removed again. Not tried there: a backup, an update to a later version, Home Assistant's own pages, and the integration through HACS.
+- **The repository:** `WiFiGUY512/aeolus-homeassistant`, one commit, "Aeolus v0.433.0", 33 files, made by `make.sh --image` from the release's files; its default branch is `main`, which the blueprints' buttons name. `make.sh` needs a folder whose file modes it can set.
+- **Each release from here** follows "The order of a release": publish, run the workflow for the tag, try the images, then make the repository again and push it.
+
 ## Shown
 
 - `make.sh --image` makes the repository: 68 KB, the manifest naming the image, no program in it. It refuses a tag that is not a release, and a name with a tag or capitals.
@@ -54,11 +66,10 @@ In this order, and nothing is offered to a Home Assistant before the last step:
 
 ## Not shown, and to settle
 
-- **The workflow has never run.** The push by digest and the joining of two images under one name were tried by hand (see "Shown"); on GitHub's runner, with its registry, two architectures and the provenance record, nothing has. Its first run is to be watched: for v0.432.0, as "Carrying it out" says.
-- **Docker itself.** Both check scripts have run with Docker (0457, and the trial above), rootless. The workflow's check step is their first run on GitHub's runner.
-- **An app pulled, not built.** No Home Assistant has installed the app from a registry: it needs an image there. The test machine of 0458 is the place, once one is.
-- **The versions of the actions it uses** were named by major version. Each is now named by the commit of its newest release, read on 2026-12-22, with the release beside it: `actions/checkout` v7.0.1, `docker/setup-qemu-action` v4.4.0, `docker/setup-buildx-action` v4.4.1, `docker/login-action` v4.8.0 and `actions/attest-build-provenance` v4.2.2. Each still takes the inputs the workflow gives it. They are as untried as the rest of it.
-- **The packages are private when first pushed.** Each is made public by hand, once, in GitHub's pages.
+- **The arm64 images have run nowhere.** GitHub's runner built them under emulation; the checks before the push are on amd64. The same Dockerfile's arm64 image passed its checks emulated (0457, 0458), and none has run on arm64 hardware.
+- **An update through the repository.** One version has been offered and installed. A second, taken by a Home Assistant that has the first, has not.
+- **The repository is pushed by hand,** from `make.sh`'s output and nothing else. A script that does it, as `cmd/publish/publish.sh` does the source's, is not written.
+- **The versions of the actions it uses** were named by major version. Each is now named by the commit of its newest release, read on 2026-12-22, with the release beside it: `actions/checkout` v7.0.1, `docker/setup-qemu-action` v4.4.0, `docker/setup-buildx-action` v4.4.1, `docker/login-action` v4.8.0 and `actions/attest-build-provenance` v4.2.2. Each still takes the inputs the workflow gives it. They ran as named on 2026-12-22.
 - **A release must carry these files.** The workflow checks out the tag and runs that tag's own scripts: the first release it can build is the first with 0457, 0458 and this in it.
 - **Home Assistant's own build actions** (`home-assistant/builder/actions/...`) do the same for apps, with their signing. Plain Docker commands were chosen: they build both images the same way, and are fewer things that change under us. To weigh again if Home Assistant comes to expect its own signatures.
 - **A custom AppArmor profile** would raise the app's rating from 5 to 6. Not written.
