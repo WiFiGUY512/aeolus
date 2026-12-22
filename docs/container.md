@@ -2,7 +2,9 @@
 
 This is a way to run the manager for those who run everything as containers, or in Kubernetes. **It is not the way for a home or a small office:** use [the installer or the Proxmox script](install.md#1-the-manager). They keep the manager up to date by themselves, and give it multicast DNS and the DHCP relay's port, which a container does without.
 
-Aeolus publishes no image. You build one from a release file you have checked, and push it to your own registry if you need one.
+**An image of each release is published,** since v0.432.0: `ghcr.io/wifiguy512/aeolus:<version>`, such as `0.434.0`, and `latest`, for amd64 and arm64. GitHub builds it from the release's own files and records where it came from ([0459](decisions/0459-where-the-images-and-the-app-are-published.md)): `gh attestation verify oci://ghcr.io/wifiguy512/aeolus:<version> -R WiFiGUY512/aeolus` checks that. The amd64 image is checked as [Checking an image](#checking-an-image) says before it is pushed; the arm64 image is built, and has been run by nobody yet.
+
+Or build the same image yourself from a release file you have checked, as below, and push it to your own registry if you need one. Wherever this page says `aeolus:<tag>`, the published image's name does as well.
 
 ## Building the image
 
@@ -146,7 +148,7 @@ The secret `aeolus-admin` holds `password`, your password, made before: `kubectl
 
 ## Updating
 
-There is no updater in the image, and a manager in a container does not say when a newer release is out. To update, build the newer release's image, then replace the container or the pod's image. The volume carries everything over.
+There is no updater in the image, and a manager in a container does not say when a newer release is out. To update, pull or build the newer release's image, then replace the container or the pod's image. The volume carries everything over.
 
 ## Checking an image
 

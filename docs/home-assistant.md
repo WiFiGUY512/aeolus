@@ -41,4 +41,4 @@ Copy `deploy/homeassistant/custom_components/aeolus` into the `custom_components
 And on 2026-12-22, with v0.433.0:
 
 - The images, built by GitHub's runner for amd64 and arm64: pulled signed out and checked on x86-64, the manager's from v0.432.0 to v0.433.0 and back. The arm64 images were built, and run by nobody.
-- The app from the repository: added to the same Home Assistant OS virtual machine's store, installed with its image pulled and not built, and started. Its backup, its update and Home Assistant's pages were not tried from the repository, and the integration was not installed through HACS.
+- The app from the repository: added to the same Home Assistant OS virtual machine's store, installed with its image pulled and not built, and started. With v0.434.0 the same day: the app updated from 0.433.0 to 0.434.0 through the repository, and, removed with its data, restored from Home Assistant's backup; each time the same certificate, and the admin signs in. Home Assistant's pages were not tried, and the integration was not installed through HACS.

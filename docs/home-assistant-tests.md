@@ -58,7 +58,8 @@ On Home Assistant OS 18.4 (Supervisor 2026.12.4, Core 2026.12.3, Docker 29.8.2),
 | The app's published image, v0.433.0, pulled signed out: 15 checks | Passed, **simulated** (a made-up Supervisor), with Docker 26.1.5 on x86-64 |
 | The app pulled ready-built from the registry (2026-12-22, v0.433.0): the made app folder in local apps under another name, installed, first start | Passed: the Supervisor pulled the image and built nothing; the manager ran as its own user and answered |
 | The app from the published repository (2026-12-22, v0.433.0): the repository added to the store, the app offered, installed, given its options over the Supervisor's API, started | Passed: version 0.433.0, no update pending, icon, logo, Documentation and changelog served, no warning from the Supervisor. Removed afterwards |
-| A backup, a restore and an update of the app installed from the repository | Untested: one version has been offered so far |
+| An update of the app installed from the repository (2026-12-22): 0.433.0 installed and started, the store reloaded, 0.434.0 offered and taken | Passed: the Supervisor pulled the new image; same certificate, the admin signs in, serving v0.434.0. No schema change between the two |
+| A Home Assistant backup of the app installed from the repository, the app removed with its data, the backup restored (2026-12-22) | Passed: back as 0.433.0, as backed up, with the same certificate and the admin signing in, and 0.434.0 offered again |
 | Restore onto a machine with another address | Untested |
 | An update across a schema change, and back | Untested: no such pair to hand |
 
