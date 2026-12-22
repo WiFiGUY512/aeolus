@@ -1,6 +1,6 @@
 # 0463. New APs says how to add one
 
-- Status: Accepted (Griff, 2026-12-21: "Merge #590 and #591"). Merged; in no release, and published nowhere
+- Status: Accepted (Griff, 2026-12-21: "Merge #590 and #591"). Released in v0.432.0, which was published on 2026-12-22
 - Date: 2026-12-20
 - Proposed by: Claude, from the first run of the Home Assistant work (0458): a new person signs in to an empty manager and is told only "No APs here yet."
 - Refines: 0083 (installing from the manager), 0033 (enrolling, and the certificate's fingerprint), 0455 (the address APs are told to use)

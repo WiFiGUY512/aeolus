@@ -5,7 +5,7 @@ Two pieces, each of use without the other:
 - **The app** runs the manager on Home Assistant OS. It is opened with **Open Web UI**, on its own port. Its guide is [the app's Documentation page](../deploy/homeassistant/aeolus/DOCS.md); how it is made, and what was run on a real Home Assistant, is [0458](decisions/0458-a-home-assistant-app.md).
 - **The integration** shows a manager's access points, alerts and client counts in Home Assistant, read-only, and who is home where that is turned on: [its guide](../deploy/homeassistant/INTEGRATION.md), [0460](decisions/0460-a-read-only-home-assistant-integration.md) and [0462](decisions/0462-who-is-home-only-where-it-is-turned-on.md). The manager it watches can run anywhere: the app, [a container](container.md), or [the installer or Proxmox script](install.md#1-the-manager).
 
-**Neither is published yet.** There is no repository to add in Home Assistant and no image to pull: [0459](decisions/0459-where-the-images-and-the-app-are-published.md) proposes both. Until then they are tried from a release file, as below. This is for trying on a spare Home Assistant and a spare access point.
+**Neither is published yet.** There is no repository to add in Home Assistant and no image to pull: [0459](decisions/0459-where-the-images-and-the-app-are-published.md) says where both will be. Until then they are tried from a release file, as below. This is for trying on a spare Home Assistant and a spare access point.
 
 Why the manager is not in Home Assistant's sidebar, and how an access point's Bluetooth radio is lent to Home Assistant: [0461](decisions/0461-the-manager-in-home-assistants-sidebar-looked-into.md) and [0156](decisions/0156-an-aps-bluetooth-radio-lent-to-home-assistant.md).
 

@@ -1,6 +1,6 @@
 # 0457. The container image, built and checked
 
-- Status: Accepted (Griff, 2026-12-21: "Merge #590 and #591"). Merged; in no release, and published nowhere
+- Status: Accepted (Griff, 2026-12-21: "Merge #590 and #591"). Released in v0.432.0, which was published on 2026-12-22
 - Date: 2026-12-20
 - Proposed by: Claude, from Griff's brief for Aeolus on Home Assistant ("make the first working milestone a repeatable container start, authenticated login, restart and proof that the manager retained its identity")
 - Refines: 0456 (a container image, for clusters), 0374 (the manager's backups of itself)
@@ -39,7 +39,7 @@ The images are 44 MB (amd64) and 42 MB (arm64).
 
 - **The guide's password file did not work** in a real container, as above. Fixed here.
 - **v0.429.0 starts on what main at 333fbfbf left**, and the reverse: nothing the manager keeps changed between them. The check says so when it sees it, and puts the backup back when the older image does not start.
-- **The public release has no container files yet.** v0.428.0, the newest at GitHub, is from before 0456. Nothing public can be built on the image until a release with it is published, which is Griff's to say.
+- **The public release had no container files when this was written.** v0.428.0, then the newest at GitHub, was from before 0456. v0.430.0 was the first public release with the image's files, and v0.432.0 the first with these checks (2026-12-21 and 2026-12-22).
 
 ## Not yet
 

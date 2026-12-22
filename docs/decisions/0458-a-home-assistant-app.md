@@ -1,6 +1,6 @@
 # 0458. A Home Assistant app
 
-- Status: Accepted (Griff, 2026-12-21: "Merge #590 and #591"). Merged; in no release, and published nowhere (a first candidate. Run on one Home Assistant OS test machine, a virtual one: see "On Home Assistant")
+- Status: Accepted (Griff, 2026-12-21: "Merge #590 and #591"). Released in v0.432.0, which was published on 2026-12-22 as files to try; no repository or image of it is published yet, which is 0459's (a first candidate. Run on one Home Assistant OS test machine, a virtual one: see "On Home Assistant")
 - Date: 2026-12-20
 - Proposed by: Griff ("someone with Home Assistant OS, a spare OpenWrt AP and a phone should be able to add our repository, install Aeolus Wi-Fi Manager, start it, open the web interface, adopt the AP"). Written up by Claude
 - Refines: 0456 (a container image), 0457 (the image checked), 0455 (the address APs are told to use), 0316 (release files)
@@ -80,7 +80,7 @@ A backup of the app built on the device is 20 MB, nearly all of it the app's ima
 - **A restore onto a host with another address** has not been run: the address APs are told changes, and the certificate must come to hold it (0455).
 - **An update across a schema change,** and back.
 - **arm64 hardware:** the arm64 app has run emulated only. Nothing has run on a Raspberry Pi, and no arm64 Home Assistant has installed it.
-- **Where it is published:** proposed in 0459, and Griff's to decide: a small repository of its own, and images built ahead and pulled. Until then the app is installed from the local apps folder, and built on the device.
+- **Where it is published:** 0459, accepted on 2026-12-22: a small repository of its own, and images built ahead and pulled. Until then the app is installed from the local apps folder, and built on the device.
 - **Getting back in:** `aeolus password` prints a temporary password to a terminal, and Home Assistant has none. Until the app has a way, it is another owner or a restored backup.
 - **The join line is in the log, not on the manager's pages.** A page that says it would serve every install path.
 - **A sidebar panel** (ingress) is a separate piece of work, apart from the APs' port.

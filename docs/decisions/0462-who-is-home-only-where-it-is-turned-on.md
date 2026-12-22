@@ -1,6 +1,6 @@
 # 0462. Who is home, only where it is turned on
 
-- Status: Accepted (Griff, 2026-12-21: "Merge #590 and #591"). Merged; in no release, and published nowhere. No real phone has been tracked: the clients in every test are made up
+- Status: Accepted (Griff, 2026-12-21: "Merge #590 and #591"). Released in v0.432.0, which was published on 2026-12-22. No real phone has been tracked: the clients in every test are made up
 - Date: 2026-12-20
 - Proposed by: Griff ("active client count"; "Make per-client tracking strictly opt-in"; "Use asynchronous shared polling with sensible timeouts and backoff"). Written up by Claude
 - Builds on: 0460 (the read-only integration), 0445, 0450 and 0451 (the summaries: one bounded read for a whole Org)

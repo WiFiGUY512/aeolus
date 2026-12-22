@@ -1,0 +1,167 @@
+# Builds the container images of one published Aeolus release and pushes
+# them to GitHub's registry (0459): the manager's own image (0456), and the
+# Home Assistant app's (0458), each for amd64 and arm64 under one name.
+#
+# It is the one file of this folder the public repository has (0459): the
+# lab's forge reads .forgejo/workflows and does not run it. Read 0459
+# before changing what it pushes or where.
+#
+# It starts by hand only, for one tag, and builds nothing from source: the
+# manager in each image is the release's own file, checked against the
+# release's SHA256SUMS. It checks the amd64 images with the scripts of
+# 0457 and 0458 before anything is pushed, and never pushes over a tag
+# that is there already.
+#
+# Each action is named by the commit of a release, with the release beside
+# it: a tag can be moved, a commit cannot.
+name: images
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "The published release to build images of, as vX.Y.Z"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: images-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  images:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      TAG: ${{ inputs.tag }}
+      OWNER: ${{ github.repository_owner }}
+    steps:
+      - name: The tag is a release's
+        run: |
+          printf '%s\n' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || { echo "not a release tag: $TAG" >&2; exit 1; }
+          owner=$(printf '%s' "$OWNER" | tr '[:upper:]' '[:lower:]')
+          {
+            echo "VERSION=${TAG#v}"
+            echo "MANAGER=ghcr.io/$owner/aeolus"
+            echo "APP=ghcr.io/$owner/aeolus-homeassistant"
+          } >>"$GITHUB_ENV"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag }}
+          persist-credentials: false
+
+      - name: The release's own files, checked
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$TAG" --dir rel --pattern 'aeolus-*-linux-*.tar.gz' --pattern SHA256SUMS
+          cd rel
+          sha256sum -c --ignore-missing SHA256SUMS
+          for arch in amd64 arm64; do
+            [ -f "aeolus-$TAG-linux-$arch.tar.gz" ] || { echo "the release has no file for $arch" >&2; exit 1; }
+            tar -xzf "aeolus-$TAG-linux-$arch.tar.gz"
+          done
+          cd ..
+          sh deploy/homeassistant/make.sh --from rel --out app
+
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Checked before anything is pushed (amd64)
+        run: |
+          docker buildx build --load --platform linux/amd64 \
+            -f "rel/aeolus-$TAG-linux-amd64/deploy/container/Containerfile" \
+            -t "aeolus-check:$VERSION" "rel/aeolus-$TAG-linux-amd64"
+          sh deploy/container/check.sh --runtime docker "aeolus-check:$VERSION"
+          sh deploy/homeassistant/check.sh --runtime docker app/aeolus
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: No tag is pushed twice
+        run: |
+          for name in "$MANAGER" "$APP"; do
+            if docker buildx imagetools inspect "$name:$VERSION" >/dev/null 2>&1; then
+              echo "$name:$VERSION is there already: a tag is never replaced" >&2
+              exit 1
+            fi
+          done
+
+      - name: The manager's image
+        id: manager
+        run: |
+          set -eu
+          digests=
+          for arch in amd64 arm64; do
+            docker buildx build --platform "linux/$arch" --provenance=false --sbom=false \
+              -f "rel/aeolus-$TAG-linux-$arch/deploy/container/Containerfile" \
+              --label "org.opencontainers.image.version=$TAG" \
+              --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+              --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+              --output "type=image,name=$MANAGER,push-by-digest=true,name-canonical=true,push=true" \
+              --metadata-file "manager-$arch.json" "rel/aeolus-$TAG-linux-$arch"
+            digests="$digests $MANAGER@$(jq -r '."containerimage.digest"' "manager-$arch.json")"
+          done
+          # shellcheck disable=SC2086
+          docker buildx imagetools create -t "$MANAGER:$VERSION" -t "$MANAGER:latest" $digests
+          echo "digest=$(docker buildx imagetools inspect "$MANAGER:$VERSION" --format '{{json .Manifest}}' | jq -r .digest)" >>"$GITHUB_OUTPUT"
+
+      - name: The Home Assistant app's image
+        id: app
+        run: |
+          set -eu
+          digests=
+          for pair in amd64:amd64 arm64:aarch64; do
+            arch=${pair%:*} ha=${pair#*:}
+            docker buildx build --platform "linux/$arch" --provenance=false --sbom=false \
+              --build-arg "BUILD_ARCH=$ha" --build-arg "BUILD_VERSION=$VERSION" \
+              --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+              --output "type=image,name=$APP,push-by-digest=true,name-canonical=true,push=true" \
+              --metadata-file "app-$arch.json" app/aeolus
+            digests="$digests $APP@$(jq -r '."containerimage.digest"' "app-$arch.json")"
+          done
+          # Home Assistant pulls the version and nothing else: no "latest".
+          # shellcheck disable=SC2086
+          docker buildx imagetools create -t "$APP:$VERSION" $digests
+          echo "digest=$(docker buildx imagetools inspect "$APP:$VERSION" --format '{{json .Manifest}}' | jq -r .digest)" >>"$GITHUB_OUTPUT"
+
+      - name: Where the manager's image came from, signed
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.MANAGER }}
+          subject-digest: ${{ steps.manager.outputs.digest }}
+          push-to-registry: true
+
+      - name: Where the app's image came from, signed
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.APP }}
+          subject-digest: ${{ steps.app.outputs.digest }}
+          push-to-registry: true
+
+      - name: What was pushed
+        run: |
+          {
+            echo "### Images of $TAG"
+            echo
+            echo "| Image | Digest |"
+            echo "|---|---|"
+            echo "| \`$MANAGER:$VERSION\` | \`${{ steps.manager.outputs.digest }}\` |"
+            echo "| \`$APP:$VERSION\` | \`${{ steps.app.outputs.digest }}\` |"
+            echo
+            echo "The Home Assistant app repository names its version only now, after its image is here (0459)."
+          } >>"$GITHUB_STEP_SUMMARY"
