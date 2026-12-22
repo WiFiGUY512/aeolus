@@ -1,0 +1,273 @@
+{
+ "asOf": "2026-12-21T02:56:42.905630174Z",
+ "counts": {
+  "band": {
+   "2g": 11,
+   "5g": 12,
+   "6g": 1
+  },
+  "clients": 24,
+  "held": 0,
+  "maintenance": 0,
+  "sync": 5,
+  "up": 5,
+  "weak": 0,
+  "weakBand": {},
+  "weakest": null
+ },
+ "coverage": {
+  "failed": 0,
+  "heard": 5,
+  "sources": [
+   {
+    "ap": "ap-001122334401",
+    "at": "2026-12-21T02:56:34.732730845Z"
+   },
+   {
+    "ap": "ap-001122334402",
+    "at": "2026-12-21T02:56:34.736438299Z"
+   },
+   {
+    "ap": "ap-001122334403",
+    "at": "2026-12-21T02:56:34.740127625Z"
+   },
+   {
+    "ap": "ap-001122334404",
+    "at": "2026-12-21T02:56:34.742955378Z"
+   },
+   {
+    "ap": "ap-001122334405",
+    "at": "2026-12-21T02:56:34.745215277Z"
+   }
+  ],
+  "total": 5,
+  "unheard": 0
+ },
+ "matching": 5,
+ "noise": {
+  "loud_over": -85,
+  "thermal": -101
+ },
+ "offset": 0,
+ "rows": [
+  {
+   "at": "2026-12-21T02:56:34.736438299Z",
+   "clients": 8,
+   "detail": {
+    "health": {
+     "conntrack": 220,
+     "conntrack_max": 59392,
+     "cores": 2,
+     "cpu": 7,
+     "mem_available": 610000,
+     "mem_total": 1015808,
+     "procs": 112,
+     "storage_free": 61000,
+     "storage_total": 79360,
+     "temp": 50
+    },
+    "ports": [
+     {
+      "carrier": true,
+      "max": 1000,
+      "name": "eth0",
+      "neighbor": {
+       "port": "Port2",
+       "system": "switch.example.com"
+      },
+      "partner_max": 1000,
+      "speed": "1000F",
+      "stp": "forwarding",
+      "up": true,
+      "uplink": true
+     }
+    ],
+    "rrm": {}
+   },
+   "id": "ap-001122334402",
+   "model": "GL.iNet GL-MT6000",
+   "name": "Reception",
+   "radios": [],
+   "status": "In sync",
+   "tone": "ok",
+   "uptime": 525600
+  },
+  {
+   "at": "2026-12-21T02:56:34.740127625Z",
+   "clients": 6,
+   "detail": {
+    "health": {
+     "conntrack": 260,
+     "conntrack_max": 59392,
+     "cores": 2,
+     "cpu": 10,
+     "mem_available": 580000,
+     "mem_total": 1015808,
+     "procs": 112,
+     "storage_free": 61000,
+     "storage_total": 79360,
+     "temp": 52
+    },
+    "ports": [
+     {
+      "carrier": true,
+      "max": 1000,
+      "name": "eth0",
+      "neighbor": {
+       "port": "Port3",
+       "system": "switch.example.com"
+      },
+      "partner_max": 1000,
+      "speed": "1000F",
+      "stp": "forwarding",
+      "up": true,
+      "uplink": true
+     }
+    ],
+    "rrm": {}
+   },
+   "id": "ap-001122334403",
+   "model": "Linksys E8450",
+   "name": "Ballroom",
+   "radios": [],
+   "status": "In sync",
+   "tone": "ok",
+   "uptime": 532800
+  },
+  {
+   "at": "2026-12-21T02:56:34.732730845Z",
+   "clients": 5,
+   "detail": {
+    "health": {
+     "conntrack": 180,
+     "conntrack_max": 59392,
+     "cores": 2,
+     "cpu": 4,
+     "mem_available": 640000,
+     "mem_total": 1015808,
+     "procs": 112,
+     "storage_free": 61000,
+     "storage_total": 79360,
+     "temp": 48
+    },
+    "ports": [
+     {
+      "carrier": true,
+      "max": 1000,
+      "name": "eth0",
+      "neighbor": {
+       "port": "Port1",
+       "system": "switch.example.com"
+      },
+      "partner_max": 1000,
+      "speed": "1000F",
+      "stp": "forwarding",
+      "up": true,
+      "uplink": true
+     }
+    ],
+    "rrm": {}
+   },
+   "id": "ap-001122334401",
+   "model": "OpenWrt One",
+   "name": "Lobby",
+   "radios": [],
+   "status": "In sync",
+   "tone": "ok",
+   "uptime": 518400
+  },
+  {
+   "at": "2026-12-21T02:56:34.745215277Z",
+   "clients": 3,
+   "detail": {
+    "health": {
+     "conntrack": 340,
+     "conntrack_max": 59392,
+     "cores": 2,
+     "cpu": 16,
+     "mem_available": 520000,
+     "mem_total": 1015808,
+     "procs": 112,
+     "storage_free": 61000,
+     "storage_total": 79360,
+     "temp": 56
+    },
+    "ports": [
+     {
+      "carrier": true,
+      "max": 1000,
+      "name": "eth0",
+      "neighbor": {
+       "port": "Port5",
+       "system": "switch.example.com"
+      },
+      "partner_max": 1000,
+      "speed": "1000F",
+      "stp": "forwarding",
+      "up": true,
+      "uplink": true
+     }
+    ],
+    "rrm": {},
+    "scan_radio": {
+     "heal_failed": 0,
+     "heals": 0,
+     "looked_ago": 37,
+     "networks": 12,
+     "state": "clients"
+    }
+   },
+   "id": "ap-001122334405",
+   "model": "Arista C-360",
+   "name": "Stage",
+   "radios": [],
+   "status": "In sync",
+   "tone": "ok",
+   "uptime": 547200
+  },
+  {
+   "at": "2026-12-21T02:56:34.742955378Z",
+   "clients": 2,
+   "detail": {
+    "health": {
+     "conntrack": 300,
+     "conntrack_max": 59392,
+     "cores": 2,
+     "cpu": 13,
+     "mem_available": 550000,
+     "mem_total": 1015808,
+     "procs": 112,
+     "storage_free": 61000,
+     "storage_total": 79360,
+     "temp": 54
+    },
+    "ports": [
+     {
+      "carrier": true,
+      "max": 1000,
+      "name": "wan",
+      "neighbor": {
+       "port": "Port4",
+       "system": "switch.example.com"
+      },
+      "partner_max": 1000,
+      "speed": "1000F",
+      "stp": "forwarding",
+      "up": true,
+      "uplink": true
+     }
+    ],
+    "rrm": {}
+   },
+   "id": "ap-001122334404",
+   "model": "Netgear R7800",
+   "name": "Terrace",
+   "radios": [],
+   "status": "In sync",
+   "tone": "ok",
+   "uptime": 540000
+  }
+ ],
+ "since": "2026-12-20T02:56:42.905630174Z",
+ "until": "2026-12-21T02:56:42.905630174Z"
+}

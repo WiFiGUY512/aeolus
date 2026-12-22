@@ -1,0 +1,63 @@
+# An example dashboard view for the Aeolus integration, of the demo's
+# Tideway Hotel: put your own entity IDs in place of these. Paste it as a
+# view in a dashboard's raw configuration editor.
+title: Wi-Fi
+icon: mdi:wifi
+cards:
+  - type: tile
+    entity: binary_sensor.tideway_hotel_needs_attention
+    name: Wi-Fi
+    state_content:
+      - state
+      - count
+  - type: glance
+    title: Tideway Hotel
+    entities:
+      - entity: sensor.tideway_hotel_access_points
+        name: Access points
+      - entity: sensor.tideway_hotel_access_points_down
+        name: Down
+      - entity: sensor.tideway_hotel_wi_fi_clients
+        name: Clients
+      - entity: sensor.tideway_hotel_critical_alerts
+        name: Critical
+      - entity: sensor.tideway_hotel_warnings
+        name: Warnings
+  - type: entities
+    title: Access points
+    state_color: true
+    entities:
+      - entity: binary_sensor.lobby_connected
+        name: Lobby
+        secondary_info: last-changed
+      - entity: binary_sensor.reception_connected
+        name: Reception
+        secondary_info: last-changed
+      - entity: binary_sensor.ballroom_connected
+        name: Ballroom
+        secondary_info: last-changed
+      - entity: binary_sensor.terrace_connected
+        name: Terrace
+        secondary_info: last-changed
+      - entity: binary_sensor.stage_connected
+        name: Stage
+        secondary_info: last-changed
+  - type: glance
+    title: Clients on each access point
+    entities:
+      - entity: sensor.lobby_wi_fi_clients
+        name: Lobby
+      - entity: sensor.reception_wi_fi_clients
+        name: Reception
+      - entity: sensor.ballroom_wi_fi_clients
+        name: Ballroom
+      - entity: sensor.terrace_wi_fi_clients
+        name: Terrace
+      - entity: sensor.stage_wi_fi_clients
+        name: Stage
+  - type: markdown
+    title: What needs attention
+    content: >-
+      {% set alerts = state_attr('binary_sensor.tideway_hotel_needs_attention', 'alerts') or [] %}
+      {% if alerts %}{% for line in alerts %}- {{ line }}
+      {% endfor %}{% else %}Nothing. All quiet.{% endif %}

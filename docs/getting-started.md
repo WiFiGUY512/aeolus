@@ -74,7 +74,7 @@ Each network of yours can be on a VLAN of its own. If you want that, the switch 
 
 ## 5. Join each AP
 
-On each AP, as root (`ssh root@<the AP's address>`), paste the line the installer printed:
+On each AP, as root (`ssh root@<the AP's address>`), paste the line the installer printed. The manager shows the same line, to copy, under **New APs → Add an AP**:
 
 ```sh
 wget -qO- --no-check-certificate https://<manager's address>:8443/install | sh -s -- -f <fingerprint>

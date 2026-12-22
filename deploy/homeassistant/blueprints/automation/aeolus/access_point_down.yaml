@@ -1,0 +1,95 @@
+blueprint:
+  name: "Aeolus: an access point is down"
+  description: >-
+    Tells you when an access point has lost its line to the Aeolus manager
+    for longer than a restart takes, and when it is back.
+
+
+    It waits before telling you, so a restart or a firmware update does not
+    wake you. While Home Assistant cannot reach the manager it says nothing:
+    it does not know, and "unavailable" is not "down".
+  domain: automation
+  homeassistant:
+    min_version: "2026.2.0"
+  input:
+    access_points:
+      name: Access points
+      description: The **Connected** entity of each access point to watch.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - integration: aeolus
+              domain: binary_sensor
+              device_class: connectivity
+    down_for:
+      name: Down for
+      description: How long an access point is down before you are told.
+      default:
+        hours: 0
+        minutes: 5
+        seconds: 0
+      selector:
+        duration: {}
+    down_actions:
+      name: When one is down
+      description: >-
+        What to do. `{{ access_point }}` is its name and `{{ down_since }}`
+        when the manager lost it. Left as it is, a notification in Home
+        Assistant; put your phone's notify action here to have it sent there.
+      default:
+        - action: persistent_notification.create
+          data:
+            title: "Wi-Fi: {{ access_point }} is down"
+            message: >-
+              The access point has not been connected to the Aeolus manager
+              since {{ down_since or 'a few minutes ago' }}.
+            notification_id: "aeolus_down_{{ trigger.entity_id }}"
+      selector:
+        action: {}
+    back_actions:
+      name: When it is back
+      description: >-
+        What to do when an access point you were told about is back. Left as
+        it is, the notification is replaced by one that says so. Empty, nothing.
+      default:
+        - action: persistent_notification.create
+          data:
+            title: "Wi-Fi: {{ access_point }} is back"
+            message: "The access point is connected to the Aeolus manager again."
+            notification_id: "aeolus_down_{{ trigger.entity_id }}"
+      selector:
+        action: {}
+
+mode: parallel
+max: 50
+
+triggers:
+  - trigger: state
+    id: down
+    entity_id: !input access_points
+    from: "on"
+    to: "off"
+    for: !input down_for
+  - trigger: state
+    id: back
+    entity_id: !input access_points
+    from: "off"
+    to: "on"
+
+variables:
+  down_for: !input down_for
+  access_point: >-
+    {{ device_attr(trigger.entity_id, 'name_by_user') or device_attr(trigger.entity_id, 'name') or trigger.to_state.name }}
+  down_since: "{{ trigger.to_state.attributes.down_since if trigger.id == 'down' else none }}"
+  # Back counts only where you were told it was down.
+  was_told: >-
+    {{ trigger.id == 'back' and (now() - trigger.from_state.last_changed).total_seconds()
+       >= timedelta(hours=down_for.hours | default(0), minutes=down_for.minutes | default(0), seconds=down_for.seconds | default(0)).total_seconds() }}
+
+actions:
+  - choose:
+      - conditions: "{{ trigger.id == 'down' }}"
+        sequence: !input down_actions
+      - conditions: "{{ was_told }}"
+        sequence: !input back_actions

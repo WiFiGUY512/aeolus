@@ -10,7 +10,7 @@ import { h, link, icon } from '../dom.js';
 import { get } from '../api.js';
 import { group, value, ago } from '../format.js';
 import { treeAside, crumbs, fleetMap, tabBar, pick, keepPath, moved, bandRow, presentBands, pageBand, moreMenu } from '../layout.js';
-import { treeHref, oneOf, titleOf } from '../words.js';
+import { treeHref, oneOf, titleOf, shownName } from '../words.js';
 import { redrawNow } from '../refresh.js';
 import { fieldPanels, editing } from './fields.js';
 import { apPage } from './ap.js';
@@ -83,7 +83,7 @@ export async function treePage(ctx, tree, id, tab, sub, view) {
 		crumbs(ctx, tree, page.ancestry),
 		h('div', { class: 'head' },
 			h('div', { class: 'title' },
-				h('h1', null, n.name, n.broken && h('span', { class: 'chip break' }, 'Break Hierarchy')),
+				h('h1', null, shownName(n), n.broken && h('span', { class: 'chip break' }, 'Break Hierarchy')),
 				h('div', { class: 'sub' }, kind, ' · your role here: ', page.role)),
 			h('div', { class: 'headacts' },
 				// A site inside this one, where people look for it (0439).
@@ -223,7 +223,39 @@ async function landingZone(ctx, t, id, fleet) {
 		h('table', { class: 'list' }, back.map((n) => h('tr', null,
 			h('td', null, link(`/aps/${encodeURIComponent(n.id)}`, n.name)),
 			h('td', { class: 'sub' }, n.parent ? ctx.name('locations', n.parent) : '')))));
-	return [again, await waitingToBeAdopted(ctx, t, id, fleet)];
+	const waiting = t.list.some((n) => n.parent === id && n.kind === 'ap');
+	const add = await addAnAP();
+	// With none waiting, how one is added is the page; with some, they are.
+	if (waiting || !add) return [again, await waitingToBeAdopted(ctx, t, id, fleet), add];
+	return [again, add, h('div', { class: 'banner info' }, 'No APs are waiting. An AP that replaces an adopted AP is put in its place from that AP’s page, Replace…')];
+}
+
+// addAnAP is how an AP comes to wait here (0463): the one line to run on
+// it, as the manager gives it, to copy. Nothing where the manager hands out
+// no agent.
+async function addAnAP() {
+	const said = await get('/v1/install/line').catch(() => null);
+	if (!said?.line) return false;
+	const copied = h('span', { class: 'sub' });
+	const line = h('pre', { class: 'log', style: { 'word-break': 'break-all' } }, said.line);
+	const copy = h('button', { type: 'button', class: 'button small', onclick: () => {
+		const taken = () => copied.replaceChildren(' Copied.');
+		const marked = () => getSelection().selectAllChildren(line);
+		if (navigator.clipboard) navigator.clipboard.writeText(said.line).then(taken, marked);
+		else marked();
+	} }, 'Copy');
+	// A name is no use to an AP unless it was told to give one out: OpenWrt's
+	// DNS refuses a name that answers with a private address.
+	const byNumber = /^https:\/\/(\[|\d+\.\d+\.\d+\.\d+(:|$))/.test(said.url);
+	const reached = said.advertised ? ''
+		: byNumber ? ' The address is the one this page was opened at: the AP must reach the manager by it too.'
+			: ' The address is the name this page was opened by. Put the manager’s IP address in its place: OpenWrt’s DNS refuses a name that answers with a private address.';
+	return h('section', { class: 'panel' },
+		h('h2', null, 'Add an AP', h('span', { class: 'note' }, 'OpenWrt 24.10 or later: run this on it as root, over SSH')),
+		line,
+		h('p', { class: 'sub pad' }, copy, copied,
+			' It checks this manager’s certificate against the fingerprint in the line, installs the agent, and the AP then waits here: nothing on it changes until it is moved into a site.',
+			reached));
 }
 
 // waitingToBeAdopted is New APs' own APs, as landingZone lists them.

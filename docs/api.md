@@ -297,6 +297,8 @@ What an AP with nothing of Aeolus fetches, with no token, from the manager it wi
 
 All four answer `404` from a manager that keeps no agent bundles.
 
+**The line a person runs** (0463): `GET /v1/install/line`, for anyone signed in, gives `{url, fingerprint, line, advertised}`. `line` is the one above with the manager's address and `-f` and the fingerprint of the certificate served now, so the installer checks the certificate before it goes on. `url` is the manager's as an AP is given it: the advertised address (0455) where the certificate covers it, `advertised` true; else the Host the request came by, which an AP must be able to reach too. The New APs page shows it. `404` from a manager that hands out no agent.
+
 ## The feed cache
 
 `GET /feeds/<path>` (0069) is the same file as `https://downloads.openwrt.org/releases/<path>`, through the manager's cache: APs fetch their packages through it. It needs no token, since `apk` can't send one and the files are OpenWrt's own, signed by OpenWrt. It answers only paths in that tree, each part letters, digits and `._+~-`, and only `GET` and `HEAD`.

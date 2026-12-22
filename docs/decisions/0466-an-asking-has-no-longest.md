@@ -1,6 +1,6 @@
 # 0466. An asking has no longest
 
-- Status: Proposed (a defect fix in the stabilization period, 0446; merge and release are Griff's)
+- Status: Accepted (Griff, 2026-12-21: "Merge and release"). Released in v0.431.0 the same afternoon; a defect fix in the stabilization period (0446)
 - Date: 2026-12-21
 - Proposed by: Claude, from `report-trimmed:heard` on OfficeOpenWrt and Shed-AP, seen while v0.430.0 was checked
 - Fixes: 0410 (a client that asks and never joins) and 0413 (the devices heard asking, not on), where the limits came in; touches 0290 (a report taken as much as it can be)
@@ -50,5 +50,9 @@ Why not the agent, beginning a new asking at a week:
 - `internal/api` `TestAskingLongerThanAWeek`: an AP's report with a device of ours stranded nine days and a neighbour's that has asked for 130 days, 22 million times. Nothing is left out, no alert says the report was trimmed, the stuck alert says "for 9 days", and both are on the Heard page with their counts. Without the fix it fails on each of those.
 - `internal/api` `TestAskingCheck`: a week and a minute and a year are taken; last heard before it began, begun at no time and no probe are refused, as before.
 - `agent/test/unserved.uc`, run with CI's ucode: a device that asks every six seconds for eight days has one asking, eight days long, of 115,201 probes; with the clock set forward a day, the next probe begins a new one. This is a test of the agent as it is: no file an AP runs is changed.
-- **Not seen on the lab's manager yet.** There the warning should end, on OfficeOpenWrt and Shed-AP, 15 minutes after the manager with the fix takes their next reports, and the two neighbours should be on Shed-AP's Heard page again as heard now.
+- **On the lab's manager,** which went to v0.431.0 on 2026-12-21 at 14:23 Central (down for 22 s):
+  - The four askings it had refused are taken again: two on OfficeOpenWrt and two on Shed-AP, each begun 12-13 at 22:46 or 22:47 and 7.65 days long, with 22,540 to 99,236 probes. Each was last heard within the minute of its AP's latest report, where it had stood still since 12-20 22:47.
+  - `report-trimmed:heard` ended on both APs as the manager started and has not come back in the 16 minutes watched. After v0.430.0's start that morning it was back within 3 minutes.
+  - All 10 APs reported; no error and no restart in the manager's log.
+  - Read from the manager's store and its alerts, not from the Heard page in a browser.
 - **Nothing was tried on an AP:** nothing an AP runs is changed.

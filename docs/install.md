@@ -41,6 +41,8 @@ To upgrade in place: from a release file, `aeolus-install --from <the newer file
 
 **In Kubernetes, or on a host that runs only containers,** the release file builds an image: see [Aeolus in a container](container.md). It is not the way for a home: it does not update itself.
 
+**On Home Assistant OS,** an app runs the manager, and an integration shows your access points in Home Assistant: see [Aeolus on Home Assistant](home-assistant.md). Neither is published yet; they are tried from a release file.
+
 ### Behind NAT, a load balancer or Kubernetes
 
 Every call between an AP and the manager is made by the AP, so the manager needs no way in to the APs. Each AP keeps the address it joined with, and checks the manager's certificate against it. Where the APs reach the manager at an address that is not the host's own, tell the manager that address ([0455](decisions/0455-the-address-aps-are-told-to-use.md)):

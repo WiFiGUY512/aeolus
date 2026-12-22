@@ -305,6 +305,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /install/manager.crt", s.installCert)
 	mux.HandleFunc("GET /install/manifest", s.installManifest)
 	mux.HandleFunc("GET /install/files/{sha256}", s.installFile)
+	mux.Handle("GET /v1/install/line", s.auth(s.installLine))
 	return slowLog(mux)
 }
 

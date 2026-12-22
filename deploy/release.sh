@@ -52,6 +52,8 @@ deploy/aeolus-updater.path
 deploy/aeolus.sh
 deploy/container/Containerfile
 deploy/container/entrypoint.sh
+deploy/container/check.sh
+deploy/container/compose.yaml
 docs/getting-started.md
 docs/install.md
 docs/container.md

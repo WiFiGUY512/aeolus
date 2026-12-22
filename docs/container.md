@@ -48,11 +48,12 @@ Set `AEOLUS_ADVERTISE` to that address before the first start, and the certifica
 
 ```sh
 docker volume create aeolus
-install -m 0600 /dev/null admin.pw && read -rs -p 'Password: ' pw && printf '%s\n' "$pw" >admin.pw; unset pw
+mkdir -m 0700 secret && read -rs -p 'Password: ' pw && printf '%s\n' "$pw" >secret/admin.pw; unset pw
+chmod 0644 secret/admin.pw
 docker run -d --name aeolus --restart unless-stopped \
   -p 8443:8443 \
   -v aeolus:/var/lib/aeolus \
-  -v "$PWD/admin.pw:/run/secrets/admin.pw:ro" \
+  -v "$PWD/secret/admin.pw:/run/secrets/admin.pw:ro" \
   -e AEOLUS_ORG=home -e AEOLUS_ADMIN=you \
   -e AEOLUS_ADMIN_PASSWORD_FILE=/run/secrets/admin.pw \
   -e AEOLUS_ADVERTISE=192.0.2.10 \
@@ -66,7 +67,21 @@ docker logs aeolus 2>&1 | grep 'TLS certificate'
 wget -qO- --no-check-certificate https://192.0.2.10:8443/install | sh -s -- -f <sha256>
 ```
 
-Once the Org is made, the password file can go.
+The manager runs as its own user in the container, uid 10001, not as you: a password file only you can read, it cannot, and the first start says so. So the file is for all to read, and the directory it is in, `secret`, is yours alone; only the file is mounted. Once the Org is made, delete both: `rm -r secret`.
+
+## With Docker Compose
+
+The release file has an example beside the Containerfile, `deploy/container/compose.yaml`: the same volume, port and first start as above. In the unpacked release file:
+
+```sh
+cd deploy/container
+mkdir -m 0700 secret && read -rs -p 'Password: ' pw && printf '%s\n' "$pw" >secret/admin.pw; unset pw
+chmod 0644 secret/admin.pw
+AEOLUS_ADVERTISE=192.0.2.10 docker compose up -d --build
+docker compose logs | grep 'TLS certificate'
+```
+
+It builds the image from the release file it is in, and does not start with no `AEOLUS_ADVERTISE`. Once you have signed in, delete `secret` and take the secret out of the file, as its comment says: the password file is read at the first start only.
 
 ## In Kubernetes
 
@@ -132,6 +147,29 @@ The secret `aeolus-admin` holds `password`, your password, made before: `kubectl
 ## Updating
 
 There is no updater in the image, and a manager in a container does not say when a newer release is out. To update, build the newer release's image, then replace the container or the pod's image. The volume carries everything over.
+
+## Checking an image
+
+`deploy/container/check.sh` takes an image through its life on the host it is run on, with Docker or podman, on a loopback port and in a container and volumes of its own, which it takes away after:
+
+```sh
+sh deploy/container/check.sh aeolus:<tag>
+sh deploy/container/check.sh aeolus:<tag> aeolus:<next tag>
+```
+
+It checks a first start, signing in, the address APs are given, a clean stop, a restart, a kill, and a backup put back in place and on a new volume; and with a second image, moving to it and back. After each it checks that the manager kept its secret key, its certificate and its Org. It needs curl, openssl and jq.
+
+## Moving back to an older release
+
+A release that does not change what the manager keeps can be replaced by the one before it, on the same volume. One that does cannot: the older manager does not read what the newer one wrote. The manager makes a backup of itself a day, in `backups/` on the volume. Make one more just before replacing the image (the Org's **Settings**, or `POST /v1/backups`), and to go back, stop the container, put that backup back with the older image, and start it:
+
+```sh
+docker stop aeolus
+docker run --rm -v aeolus:/var/lib/aeolus aeolus:<older tag> \
+  aeolus restore -from /var/lib/aeolus/backups/<the backup> -force
+```
+
+Changes made after the backup are lost. The backup holds the secret key and the certificate, so the APs still know the manager, and none is joined again.
 
 ## Commands with the manager stopped
 

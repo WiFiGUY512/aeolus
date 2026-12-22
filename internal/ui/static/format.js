@@ -192,7 +192,7 @@ const TIPS = {
 	'network.*.replace_own': 'Takes over a network set on an AP by hand that is this one over again, so Aeolus runs it once rather than twice.',
 	// Where its traffic goes.
 	'network.*.transport.primary.type': 'How the network’s traffic leaves the AP: on a VLAN of the wired network, or through a VXLAN tunnel to a network elsewhere.',
-	'network.*.transport.primary.vlan': 'The VLAN the network’s traffic is tagged with on the AP’s wire. The switch port the AP is on must carry it.',
+	'network.*.transport.primary.vlan': 'The VLAN the network’s traffic is on at the AP’s wire. 1 is the network the AP itself is on, untagged: use it where there is one network and no VLANs. Any other is tagged, and the switch port the AP is on must carry it.',
 	'network.*.transport.primary.concentrator': 'The tunnel the network travels over, as set up under Sites.',
 	'network.*.transport.primary.vni': 'Which network at the tunnel’s far end this one joins. Both ends must agree on it.',
 	'network.*.transport.primary.probe': 'An address the AP asks, to know the way works: normally the gateway. Leave empty and the AP finds one by itself.',

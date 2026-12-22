@@ -1,0 +1,26 @@
+configuration:
+  organization:
+    name: Organization
+    description: >-
+      The name of your Wi-Fi organization, such as Home or the name of a
+      property. Read on the first start only.
+  admin:
+    name: Admin account
+    description: >-
+      The account you sign in to Aeolus with. Lower case letters, digits,
+      dot, underscore or hyphen, starting with a letter. Read on the first
+      start only.
+  admin_password:
+    name: Admin password
+    description: >-
+      At least 12 characters. Read on the first start only, to make your
+      account. After signing in, change your password in Aeolus itself.
+  address:
+    name: Address for access points
+    description: >-
+      The address your access points reach this Home Assistant at: an IP
+      address or a DNS name, with :port if you changed the port below.
+      Leave empty to use this host's own address. Give Home Assistant a
+      fixed address: access points keep it.
+network:
+  8443/tcp: The manager's pages, and the address your access points call (HTTPS)

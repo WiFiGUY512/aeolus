@@ -1,0 +1,50 @@
+# The Aeolus manager with Docker Compose (0457), from an unpacked release
+# file (0316). docs/container.md says the same at more length.
+#
+#	tar -xzf aeolus-<tag>-linux-amd64.tar.gz
+#	cd aeolus-<tag>-linux-amd64/deploy/container
+#	mkdir -m 0700 secret
+#	read -rs -p 'Password: ' pw && printf '%s\n' "$pw" >secret/admin.pw; unset pw
+#	chmod 0644 secret/admin.pw
+#	AEOLUS_ADVERTISE=192.0.2.10 docker compose up -d --build
+#
+# AEOLUS_ADVERTISE is the address your access points reach this host at: an
+# address or a DNS name, and the port too where it is not 8443. It is asked
+# for, not guessed: the certificate made at the first start names it, and
+# every access point keeps it.
+#
+# The password file is read once, at the first start, to make your account.
+# The manager runs as its own user (uid 10001), so the file is for all to
+# read and the directory it is in is yours alone. Once you have signed in:
+# rm -r secret, and take the secret out of this file.
+name: aeolus
+
+services:
+  aeolus:
+    build:
+      context: ../..
+      dockerfile: deploy/container/Containerfile
+    image: aeolus:local
+    restart: unless-stopped
+    # The manager closes its databases on SIGTERM; a slow disk gets the time.
+    stop_grace_period: 30s
+    ports:
+      - "8443:8443"
+    environment:
+      AEOLUS_ORG: ${AEOLUS_ORG:-home}
+      AEOLUS_ADMIN: ${AEOLUS_ADMIN:-admin}
+      AEOLUS_ADMIN_PASSWORD_FILE: /run/secrets/admin_password
+      AEOLUS_ADVERTISE: ${AEOLUS_ADVERTISE:?set AEOLUS_ADVERTISE to the address your access points reach this host at}
+    secrets:
+      - admin_password
+    volumes:
+      # Everything the manager keeps: its databases, its key, and the
+      # certificate your access points know it by. Back this volume up.
+      - aeolus:/var/lib/aeolus
+
+volumes:
+  aeolus:
+
+secrets:
+  admin_password:
+    file: ./secret/admin.pw

@@ -1313,7 +1313,7 @@ function form(d, net, fields, folder, lib, names, self = 'this profile') {
 		for (const slot of ['primary', 'fallback'])
 			// A VLAN transport needs its VLAN, as a VXLAN one its tunnel
 			// (Griff, 2026-11-30: one was saved without it).
-			if (typeOf(slot) === 'vlan' && rows.get(`${prefix}transport.${slot}.vlan`)?.it.read() == null) return `Give the ${slot} its VLAN: a VLAN transport needs one.`;
+			if (typeOf(slot) === 'vlan' && rows.get(`${prefix}transport.${slot}.vlan`)?.it.read() == null) return `Give the ${slot} its VLAN: 1 for the network the AP itself is on, or the one your switch carries this network on.`;
 			else if (typeOf(slot) === 'vxlan') {
 				if (!tunnelOf(slot))
 					return lib.length ? `Pick the ${slot}'s tunnel: a VXLAN transport needs one.` : 'No tunnel is set here: set one in Wired › Tunnels first.';

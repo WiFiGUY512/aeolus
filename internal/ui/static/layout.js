@@ -29,6 +29,14 @@ function ordered(t) {
 	return { apart, tree };
 }
 
+// noAPsYet is what a folder with no AP below it says of itself on its
+// Overview: that, and where an AP is added (0463), New APs.
+export function noAPsYet(ctx) {
+	const zone = ctx.trees.locations?.list.find((n) => n.isolated);
+	const where = zone ? [' An AP is added in ', link(treeHref('locations', zone.id), ctx.name('locations', zone.id)), ', and moved into a site from there.'] : '';
+	return h('div', { class: 'banner info' }, 'No APs here yet.', where);
+}
+
 // isolatedFrom is the path to a node from where it is: from the isolated
 // site it is in, New APs, which is outside the hierarchy, or else from the
 // Org.

@@ -1,0 +1,169 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Your Aeolus manager",
+        "description": "Where is the manager? Its address or name, as you open its pages: for example `192.0.2.10`, or `wifi.example.com:8443`.",
+        "data": {
+          "address": "Address"
+        },
+        "data_description": {
+          "address": "Port 8443 unless you name another."
+        }
+      },
+      "certificate": {
+        "title": "Is this your manager?",
+        "description": "The manager at {address} shows a certificate with this SHA-256 fingerprint:\n\n`{fingerprint}`\n\nCompare it with the manager's own word before going on. The Aeolus app's **Log** says it at every start, as does `aeolus fingerprint` on the manager's host. Home Assistant will talk to a manager that shows this certificate, and to no other.",
+        "data": {
+          "fingerprint": "Fingerprint (optional)"
+        },
+        "data_description": {
+          "fingerprint": "Paste the manager's own to have it compared for you, or leave empty once you have compared them yourself."
+        }
+      },
+      "account": {
+        "title": "A view-only account",
+        "description": "Sign in with an Aeolus account whose only role is **viewer**. Make one in Aeolus, under **Admin**. The password is used once, to make a token of the account's own, and is not kept.",
+        "data": {
+          "account": "Account",
+          "password": "Password"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Sign in to Aeolus again",
+        "description": "The manager at {address} now shows the certificate\n\n`{fingerprint}`\n\nThe one you confirmed before was\n\n`{was}`\n\nIf they differ, compare the new one with the manager's own word first: going on tells Home Assistant to trust it.",
+        "data": {
+          "account": "Account",
+          "password": "Password"
+        }
+      }
+    },
+    "error": {
+      "invalid_address": "That is not an address: a name or an IP address, with a port if it is not 8443.",
+      "cannot_connect": "No manager answered there.",
+      "fingerprint_differs": "That is not the fingerprint of the certificate shown. Do not go on: this may not be your manager.",
+      "invalid_auth": "Wrong account or password.",
+      "must_change": "That account has a temporary password. Sign in to Aeolus once, set its password, and try again.",
+      "too_many_tries": "Too many failed sign-ins. The manager is waiting a few minutes before it takes another.",
+      "not_view_only": "That account can change things. Use one whose only role is viewer: this integration reads, and should not hold more.",
+      "certificate_changed": "The manager now shows another certificate. Start again and compare the new one."
+    },
+    "abort": {
+      "already_configured": "This manager is already set up.",
+      "reauth_successful": "Signed in again."
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "connected": {
+        "name": "Connected"
+      },
+      "attention": {
+        "name": "Needs attention"
+      },
+      "in_sync": {
+        "name": "Settings applied"
+      }
+    },
+    "sensor": {
+      "access_points": {
+        "name": "Access points",
+        "unit_of_measurement": "access points"
+      },
+      "access_points_down": {
+        "name": "Access points down",
+        "unit_of_measurement": "access points"
+      },
+      "alerts_critical": {
+        "name": "Critical alerts",
+        "unit_of_measurement": "alerts"
+      },
+      "alerts_warning": {
+        "name": "Warnings",
+        "unit_of_measurement": "alerts"
+      },
+      "config": {
+        "name": "Settings",
+        "state": {
+          "ready": "Ready",
+          "held": "Held",
+          "unassigned": "Not assigned"
+        }
+      },
+      "firmware": {
+        "name": "Firmware"
+      },
+      "last_seen": {
+        "name": "Last seen"
+      },
+      "clients": {
+        "name": "Wi-Fi clients",
+        "unit_of_measurement": "clients"
+      }
+    },
+    "event": {
+      "alert": {
+        "name": "Alert",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "critical": "Critical",
+              "warning": "Warning",
+              "info": "Information"
+            }
+          }
+        }
+      }
+    },
+    "device_tracker": {
+      "client": {
+        "state_attributes": {
+          "access_point": {
+            "name": "Access point"
+          },
+          "network": {
+            "name": "Network"
+          },
+          "band": {
+            "name": "Band",
+            "state": {
+              "2g": "2.4 GHz",
+              "5g": "5 GHz",
+              "6g": "6 GHz"
+            }
+          },
+          "signal": {
+            "name": "Signal"
+          }
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "token_refused": {
+      "message": "The manager refused Home Assistant's token. Sign in again."
+    },
+    "certificate_changed": {
+      "message": "The manager shows another certificate ({fingerprint}). Confirm it before Home Assistant talks to it again."
+    },
+    "cannot_connect": {
+      "message": "The manager did not answer: {error}"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Presence",
+        "description": "Home Assistant can follow which Wi-Fi clients are on, to tell who is home. It is off unless you turn it on here. On, Home Assistant asks the manager every 30 seconds for the clients that are on now, and keeps a tracker for each one it has seen. A tracker starts disabled unless Home Assistant already knows the device: turn on the ones you want, under the integration's entities. Turned off again, every tracker is removed.",
+        "data": {
+          "track_clients": "Track Wi-Fi clients",
+          "consider_home": "Still home after going unseen for"
+        },
+        "data_description": {
+          "track_clients": "How many clients are on is always shown. This is about which ones.",
+          "consider_home": "A client moving between access points, or asleep for a moment, is not gone. 180 seconds suits most homes."
+        }
+      }
+    }
+  }
+}

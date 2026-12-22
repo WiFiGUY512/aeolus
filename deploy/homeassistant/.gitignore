@@ -1,0 +1,3 @@
+# Compiled Python, as a test run leaves it: never committed.
+__pycache__/
+*.pyc

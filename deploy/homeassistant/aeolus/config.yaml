@@ -1,0 +1,46 @@
+# The Aeolus manager as a Home Assistant app (0458). The manager is the
+# release's own, unchanged: run.sh reads the options and starts it.
+name: Aeolus Wi-Fi Manager
+# Stamped with the release by deploy/homeassistant/make.sh.
+version: dev
+slug: aeolus
+description: Different brands. One managed Wi-Fi network. A self-hosted manager for OpenWrt access points.
+url: https://github.com/WiFiGUY512/aeolus
+arch:
+  - aarch64
+  - amd64
+stage: experimental
+startup: services
+boot: auto
+# The manager closes its databases on SIGTERM; a slow disk gets the time.
+timeout: 30
+# One port, on the LAN: the pages, and the address every access point
+# calls. Access points check the manager's own certificate, so nothing may
+# stand between them and it: no ingress, no proxy.
+ports:
+  8443/tcp: 8443
+ports_description:
+  8443/tcp: The manager's pages, and the address your access points call (HTTPS)
+webui: https://[HOST]:[PORT:8443]
+watchdog: https://[HOST]:[PORT:8443]/healthz
+# Stopped while it is backed up: its databases are copied at rest. Access
+# points go on serving Wi-Fi meanwhile. What it only fetched is left out.
+backup: cold
+backup_exclude:
+  - aeolus/feeds/*
+  - aeolus/feeds-snapshots/*
+# Reads this host's address and the port the manager is published on, to
+# tell access points where to call. The default role: it reads, no more.
+hassio_api: true
+# The password has no default, so Home Assistant asks for it before the
+# first start. An option that is null here counts as missing even where
+# the schema makes it optional, so the address is not listed: it is under
+# the Configuration tab's unused optional options.
+options:
+  organization: Home
+  admin: admin
+schema:
+  organization: str(1,64)
+  admin: match(^[a-z][a-z0-9._-]{1,31}$)
+  admin_password: password
+  address: match(^[A-Za-z0-9.:\[\]-]{1,255}$)?

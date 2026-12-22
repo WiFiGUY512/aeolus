@@ -1,0 +1,59 @@
+{
+ "nodes": [
+  {
+   "id": "demo",
+   "kind": "org",
+   "name": "Tideway Hotel"
+  },
+  {
+   "id": "landing-zone",
+   "isolated": true,
+   "kind": "folder",
+   "name": "Landing Zone",
+   "parent": "demo"
+  },
+  {
+   "id": "main",
+   "kind": "folder",
+   "name": "Main building",
+   "parent": "demo"
+  },
+  {
+   "id": "ap-001122334401",
+   "kind": "ap",
+   "name": "Lobby",
+   "parent": "main"
+  },
+  {
+   "id": "ap-001122334402",
+   "kind": "ap",
+   "name": "Reception",
+   "parent": "main"
+  },
+  {
+   "id": "ap-001122334403",
+   "kind": "ap",
+   "name": "Ballroom",
+   "parent": "main"
+  },
+  {
+   "id": "pavilion",
+   "kind": "folder",
+   "name": "Pavilion",
+   "parent": "demo"
+  },
+  {
+   "id": "ap-001122334404",
+   "kind": "ap",
+   "name": "Terrace",
+   "parent": "pavilion"
+  },
+  {
+   "id": "ap-001122334405",
+   "kind": "ap",
+   "name": "Stage",
+   "parent": "pavilion"
+  }
+ ],
+ "tree": "locations"
+}

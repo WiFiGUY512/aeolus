@@ -2,12 +2,16 @@ package api
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/pem"
 	"errors"
 	"io/fs"
 	"net/http"
 	"regexp"
 
 	"github.com/WiFiGUY512/aeolus/internal/bundle"
+	"github.com/WiFiGUY512/aeolus/internal/managercert"
 )
 
 // Installing from the manager (0083): an AP with nothing of Aeolus gets its
@@ -75,6 +79,39 @@ func (s *Server) installCert(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/x-pem-file")
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write(pem)
+}
+
+// installLine is the one line a person runs on an AP, as root, to join it
+// to this manager (0463): GET /v1/install/line, for anyone signed in, which
+// the New APs page shows. {url, fingerprint, line, advertised}. url is the
+// manager's as the AP is given it: the advertised address where it may be,
+// else the one the page was reached at, which an AP must be able to reach
+// too (advertised says which). The line has the installer check the
+// certificate against the fingerprint, so that fetching it unchecked is
+// safe. None of it is secret: the script and the certificate are handed out
+// with no token. Not found where the manager hands out no agent.
+func (s *Server) installLine(w http.ResponseWriter, r *http.Request, _ call) error {
+	if s.install == nil || s.agents == nil || !hostRE.MatchString(r.Host) {
+		return errNotFound
+	}
+	fp := ""
+	if s.certs != nil {
+		fp = s.certs.Current().Fingerprint()
+	} else if block, _ := pem.Decode(s.install.CertPEM); block != nil {
+		sum := sha256.Sum256(block.Bytes)
+		fp = (&managercert.Pair{SHA256: hex.EncodeToString(sum[:])}).Fingerprint()
+	}
+	if fp == "" {
+		return errNotFound
+	}
+	url := s.managerURL(r)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"url":         url,
+		"fingerprint": fp,
+		"line":        "wget -qO- --no-check-certificate " + url + "/install | sh -s -- -f " + fp,
+		"advertised":  s.advertised(),
+	})
+	return nil
 }
 
 // installManifest answers with what the installer puts on the AP: the

@@ -14,7 +14,7 @@
 
 import { h, link, icon } from '../dom.js';
 import { get, shared } from '../api.js';
-import { apStatus, pageBand } from '../layout.js';
+import { apStatus, pageBand, noAPsYet } from '../layout.js';
 import { bandName, size, ago, plural, clockTime, dateTime } from '../format.js';
 import { called } from '../names.js';
 import { configs, radiosOf, upFor } from './sections.js';
@@ -51,7 +51,7 @@ const everyRow = new Set();
 // folder with no AP below it says so, and no more.
 export async function overview4Tab(ctx, id, page, fleet) {
 	const below = page.hardware?.aps || [];
-	if (!below.length) return [h('div', { class: 'banner info' }, 'No APs here yet.')];
+	if (!below.length) return [noAPsYet(ctx)];
 	const ids = new Set(below.map((a) => a.id));
 	const aps = (fleet?.aps || []).filter((a) => ids.has(a.id));
 	const under = encodeURIComponent(id);

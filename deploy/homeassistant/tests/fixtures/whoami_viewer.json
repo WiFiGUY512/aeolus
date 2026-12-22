@@ -1,0 +1,68 @@
+{
+ "account": "homeassistant",
+ "anywhere": [
+  "view"
+ ],
+ "gives": {},
+ "grants": [
+  {
+   "node": "demo",
+   "role": "viewer",
+   "tree": "locations"
+  },
+  {
+   "node": "demo",
+   "role": "viewer",
+   "tree": "services"
+  }
+ ],
+ "has_password": true,
+ "must_change": false,
+ "name": "Home Assistant",
+ "owner": false,
+ "rights": {
+  "admin": [
+   "view",
+   "administer",
+   "configure",
+   "keys",
+   "clients",
+   "aps",
+   "ports",
+   "actions",
+   "capture",
+   "shell",
+   "test-ssid",
+   "sign-ins"
+  ],
+  "installer": [
+   "view",
+   "aps",
+   "ports",
+   "actions",
+   "test-ssid"
+  ],
+  "manager": [
+   "view",
+   "keys",
+   "clients",
+   "sign-ins"
+  ],
+  "operator": [
+   "view",
+   "configure",
+   "keys",
+   "clients",
+   "aps",
+   "ports",
+   "actions",
+   "test-ssid"
+  ],
+  "viewer": [
+   "view"
+  ]
+ },
+ "source": "https://github.com/WiFiGUY512/aeolus",
+ "suggest_to": "",
+ "version": "v0.428.0"
+}

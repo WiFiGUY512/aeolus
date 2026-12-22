@@ -11,7 +11,7 @@
 import { h, link } from '../dom.js';
 import { healthTile } from './clienthealth.js';
 import { get, shared } from '../api.js';
-import { apStatus, pageBand } from '../layout.js';
+import { apStatus, pageBand, noAPsYet } from '../layout.js';
 import { bandName, size } from '../format.js';
 import { called } from '../names.js';
 import { configs, radiosOf, upFor } from './sections.js';
@@ -111,7 +111,7 @@ export function assured(a, base) {
 // 0284). A folder with no AP below it says so, and no more.
 export async function overviewTab(ctx, id, page, fleet) {
 	const below = page.hardware?.aps || [];
-	if (!below.length) return [h('div', { class: 'banner info' }, 'No APs here yet.')];
+	if (!below.length) return [noAPsYet(ctx)];
 	const ids = new Set(below.map((a) => a.id));
 	const aps = (fleet?.aps || []).filter((a) => ids.has(a.id));
 	const under = encodeURIComponent(id);

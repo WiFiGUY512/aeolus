@@ -1,0 +1,74 @@
+blueprint:
+  name: "Aeolus: a new alert"
+  description: >-
+    Tells you once for each new alert the Aeolus manager raises, of the
+    severities you choose: an access point down, a radio that stopped, a
+    rogue access point, and the like.
+
+
+    Alerts of an access point in maintenance, and those someone has taken in
+    hand in Aeolus, are left out. Nothing is said again for alerts that were
+    already there when Home Assistant started.
+  domain: automation
+  homeassistant:
+    min_version: "2026.2.0"
+  input:
+    alert_event:
+      name: The manager's alerts
+      description: The **Alert** entity of your Aeolus manager.
+      selector:
+        entity:
+          filter:
+            - integration: aeolus
+              domain: event
+    severities:
+      name: Severities
+      default:
+        - critical
+      selector:
+        select:
+          multiple: true
+          options:
+            - label: Critical
+              value: critical
+            - label: Warning
+              value: warning
+            - label: Information
+              value: info
+    alert_actions:
+      name: What to do
+      description: >-
+        `{{ access_point }}`, `{{ severity }}`, `{{ kind }}` and
+        `{{ message }}` say what it is. Left as it is, a notification in Home
+        Assistant; put your phone's notify action here to have it sent there.
+      default:
+        - action: persistent_notification.create
+          data:
+            title: "Wi-Fi: {{ access_point }}"
+            message: "{{ message }}"
+      selector:
+        action: {}
+
+mode: queued
+max: 20
+
+triggers:
+  - trigger: state
+    entity_id: !input alert_event
+    not_to:
+      - unavailable
+      - unknown
+
+variables:
+  severities: !input severities
+  severity: "{{ trigger.to_state.attributes.event_type }}"
+  access_point: "{{ trigger.to_state.attributes.name or trigger.to_state.attributes.ap }}"
+  kind: "{{ trigger.to_state.attributes.kind }}"
+  message: "{{ trigger.to_state.attributes.message or trigger.to_state.attributes.short }}"
+
+conditions:
+  # Not the entity coming back as it was when Home Assistant starts.
+  - condition: template
+    value_template: "{{ trigger.from_state is not none and severity in severities }}"
+
+actions: !input alert_actions

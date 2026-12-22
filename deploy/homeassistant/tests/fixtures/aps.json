@@ -1,0 +1,204 @@
+{
+ "aps": [
+  {
+   "agent": null,
+   "ancestry": [
+    "demo",
+    "main",
+    "ap-001122334401"
+   ],
+   "config": "ready",
+   "firmware": {
+    "release": "25.12.5-r33051-f5dae5ece4",
+    "runs": {
+     "board": "openwrt,one",
+     "dist": "OpenWrt",
+     "kernel": "6.12.94",
+     "revision": "r33051-f5dae5ece4",
+     "target": "mediatek/filogic",
+     "version": "25.12.5"
+    }
+   },
+   "id": "ap-001122334401",
+   "in_sync": true,
+   "name": "Lobby",
+   "problems": 0,
+   "seen": {
+    "at": "2026-12-21T02:56:34.754509985Z",
+    "running": 33,
+    "running_at": "2026-12-21T02:56:34.733869673Z",
+    "source": "192.0.2.1"
+   },
+   "template": {
+    "at": "demo",
+    "board": "openwrt,one",
+    "follows": true,
+    "id": "openwrt-one",
+    "model": "OpenWrt One",
+    "name": "OpenWrt One",
+    "replaced": []
+   },
+   "version": 33
+  },
+  {
+   "agent": null,
+   "ancestry": [
+    "demo",
+    "main",
+    "ap-001122334402"
+   ],
+   "config": "ready",
+   "firmware": {
+    "release": "25.12.5-r33051-f5dae5ece4",
+    "runs": {
+     "board": "glinet,gl-mt6000",
+     "dist": "OpenWrt",
+     "kernel": "6.12.94",
+     "revision": "r33051-f5dae5ece4",
+     "target": "mediatek/filogic",
+     "version": "25.12.5"
+    }
+   },
+   "id": "ap-001122334402",
+   "in_sync": true,
+   "name": "Reception",
+   "problems": 0,
+   "seen": {
+    "at": "2026-12-21T02:56:34.754695549Z",
+    "running": 33,
+    "running_at": "2026-12-21T02:56:34.737737877Z",
+    "source": "192.0.2.1"
+   },
+   "template": {
+    "at": "demo",
+    "board": "glinet,gl-mt6000",
+    "follows": true,
+    "id": "glinet-gl-mt6000",
+    "model": "GL.iNet GL-MT6000",
+    "name": "GL.iNet GL-MT6000",
+    "replaced": []
+   },
+   "version": 33
+  },
+  {
+   "agent": null,
+   "ancestry": [
+    "demo",
+    "main",
+    "ap-001122334403"
+   ],
+   "config": "ready",
+   "firmware": {
+    "release": "25.12.5-r33051-f5dae5ece4",
+    "runs": {
+     "board": "linksys,e8450-ubi",
+     "dist": "OpenWrt",
+     "kernel": "6.12.94",
+     "revision": "r33051-f5dae5ece4",
+     "target": "mediatek/mt7622",
+     "version": "25.12.5"
+    }
+   },
+   "id": "ap-001122334403",
+   "in_sync": true,
+   "name": "Ballroom",
+   "problems": 0,
+   "seen": {
+    "at": "2026-12-21T02:56:34.754867199Z",
+    "running": 33,
+    "running_at": "2026-12-21T02:56:34.741380025Z",
+    "source": "192.0.2.1"
+   },
+   "template": {
+    "at": "demo",
+    "board": "linksys,e8450-ubi",
+    "follows": true,
+    "id": "linksys-e8450-ubi",
+    "model": "Linksys E8450",
+    "name": "Linksys E8450",
+    "replaced": []
+   },
+   "version": 33
+  },
+  {
+   "agent": null,
+   "ancestry": [
+    "demo",
+    "pavilion",
+    "ap-001122334404"
+   ],
+   "config": "ready",
+   "firmware": {
+    "release": "25.12.5-r33051-f5dae5ece4",
+    "runs": {
+     "board": "netgear,r7800",
+     "dist": "OpenWrt",
+     "kernel": "6.12.94",
+     "revision": "r33051-f5dae5ece4",
+     "target": "ipq806x/generic",
+     "version": "25.12.5"
+    }
+   },
+   "id": "ap-001122334404",
+   "in_sync": true,
+   "name": "Terrace",
+   "problems": 0,
+   "seen": {
+    "at": "2026-12-21T02:56:34.753081772Z",
+    "running": 32,
+    "running_at": "2026-12-21T02:56:34.743714044Z",
+    "source": "192.0.2.1"
+   },
+   "template": {
+    "at": "demo",
+    "board": "netgear,r7800",
+    "follows": true,
+    "id": "netgear-r7800",
+    "model": "Netgear R7800",
+    "name": "Netgear R7800",
+    "replaced": []
+   },
+   "version": 32
+  },
+  {
+   "agent": null,
+   "ancestry": [
+    "demo",
+    "pavilion",
+    "ap-001122334405"
+   ],
+   "config": "ready",
+   "firmware": {
+    "release": "SNAPSHOT-r38195-7edc67adad",
+    "runs": {
+     "board": "arista,c-360",
+     "dist": "OpenWrt",
+     "kernel": "6.18.60",
+     "revision": "r38195-7edc67adad",
+     "target": "qualcommax/ipq807x",
+     "version": "SNAPSHOT"
+    }
+   },
+   "id": "ap-001122334405",
+   "in_sync": true,
+   "name": "Stage",
+   "problems": 0,
+   "seen": {
+    "at": "2026-12-21T02:56:34.753290683Z",
+    "running": 32,
+    "running_at": "2026-12-21T02:56:34.746225472Z",
+    "source": "192.0.2.1"
+   },
+   "template": {
+    "at": "demo",
+    "board": "arista,c-360",
+    "follows": true,
+    "id": "arista-c-360",
+    "model": "Arista C-360",
+    "name": "Arista C-360",
+    "replaced": []
+   },
+   "version": 32
+  }
+ ]
+}

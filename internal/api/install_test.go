@@ -3,12 +3,17 @@ package api
 import (
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/WiFiGUY512/aeolus/internal/bundle"
+	"github.com/WiFiGUY512/aeolus/internal/managercert"
 )
 
 // fetch GETs a path with no token, as an AP that has none yet, by the Host
@@ -94,5 +99,53 @@ func TestInstallFromTheManager(t *testing.T) {
 		if code, _ := f.fetch("/install/files/"+sha, ""); code != 404 {
 			t.Fatalf("file %s: %d", sha, code)
 		}
+	}
+}
+
+// The line that joins an AP (0463): anyone signed in is given it, with the
+// address an AP is to reach the manager at and the fingerprint of the
+// certificate served; nobody else is; and a manager that hands out no agent
+// has none to give.
+func TestTheLineThatJoinsAnAP(t *testing.T) {
+	f := newFixture(t)
+	if code, _ := f.do("GET", "/v1/install/line", "griff", nil); code != 404 {
+		t.Fatalf("a manager without the installer: %d", code)
+	}
+	f.agents()
+	cert, key := filepath.Join(f.dir, "one.crt"), filepath.Join(f.dir, "one.key")
+	must(t, managercert.Make(cert, key, []string{"aeolus.example.com"}, []net.IP{net.ParseIP("192.0.2.10")}, time.Now()))
+	pair, err := managercert.LoadCert(cert)
+	must(t, err)
+	f.api.WithInstall(Install{Script: []byte("#!/bin/sh\n"), CertPEM: pair.PEM})
+
+	if code, _ := f.do("GET", "/v1/install/line", "", nil); code != 401 {
+		t.Fatalf("with no token: %d", code)
+	}
+	host := strings.TrimPrefix(f.url, "http://")
+	want := "wget -qO- --no-check-certificate https://" + host + "/install | sh -s -- -f " + pair.Fingerprint()
+	for _, who := range []string{"griff", "tenant"} {
+		code, said := f.do("GET", "/v1/install/line", who, nil)
+		if code != 200 || said["line"] != want || said["url"] != "https://"+host || said["fingerprint"] != pair.Fingerprint() || said["advertised"] != false {
+			t.Fatalf("%s is given: %d %v", who, code, said)
+		}
+	}
+	if !regexp.MustCompile(`^([0-9A-F]{2}:){31}[0-9A-F]{2}$`).MatchString(pair.Fingerprint()) {
+		t.Fatalf("the fingerprint: %q", pair.Fingerprint())
+	}
+
+	// A certificate of its own to renew: the one it serves now is named, and
+	// an advertised address it covers is the one in the line.
+	book := f.certified(time.Now())
+	f.api.WithAdvertise("aeolus.example.com:8443")
+	code, said := f.do("GET", "/v1/install/line", "griff", nil)
+	served := book.Current().Fingerprint()
+	if code != 200 || served == pair.Fingerprint() || said["advertised"] != true ||
+		said["line"] != "wget -qO- --no-check-certificate https://aeolus.example.com:8443/install | sh -s -- -f "+served {
+		t.Fatalf("with an advertised address: %d %v", code, said)
+	}
+	// One it does not cover is not given, as the installer is not given it.
+	f.api.WithAdvertise("wifi.example.net:8443")
+	if _, said := f.do("GET", "/v1/install/line", "griff", nil); said["url"] != "https://"+host || said["advertised"] != false {
+		t.Fatalf("an address the certificate does not cover: %v", said)
 	}
 }

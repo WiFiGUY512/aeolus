@@ -1,0 +1,92 @@
+{
+ "account": "admin",
+ "anywhere": [
+  "view",
+  "administer",
+  "configure",
+  "keys",
+  "clients",
+  "aps",
+  "ports",
+  "actions",
+  "capture",
+  "shell",
+  "test-ssid",
+  "sign-ins"
+ ],
+ "gives": {
+  "admin": [
+   "admin",
+   "operator",
+   "manager",
+   "installer",
+   "viewer"
+  ],
+  "manager": [
+   "manager",
+   "installer",
+   "viewer"
+  ]
+ },
+ "grants": [
+  {
+   "node": "demo",
+   "role": "admin",
+   "tree": "locations"
+  },
+  {
+   "node": "demo",
+   "role": "admin",
+   "tree": "services"
+  }
+ ],
+ "has_password": false,
+ "must_change": false,
+ "name": "admin",
+ "owner": true,
+ "rights": {
+  "admin": [
+   "view",
+   "administer",
+   "configure",
+   "keys",
+   "clients",
+   "aps",
+   "ports",
+   "actions",
+   "capture",
+   "shell",
+   "test-ssid",
+   "sign-ins"
+  ],
+  "installer": [
+   "view",
+   "aps",
+   "ports",
+   "actions",
+   "test-ssid"
+  ],
+  "manager": [
+   "view",
+   "keys",
+   "clients",
+   "sign-ins"
+  ],
+  "operator": [
+   "view",
+   "configure",
+   "keys",
+   "clients",
+   "aps",
+   "ports",
+   "actions",
+   "test-ssid"
+  ],
+  "viewer": [
+   "view"
+  ]
+ },
+ "source": "https://github.com/WiFiGUY512/aeolus",
+ "suggest_to": "",
+ "version": "v0.428.0"
+}

@@ -1,0 +1,54 @@
+# Example automations for the Aeolus integration, written out in full. The
+# same two are blueprints, with the entities picked from a list:
+# blueprints/automation/aeolus/. The entity IDs here are those
+# of the demo's Tideway Hotel: put your own in their place (Settings >
+# Devices & services > Aeolus lists them). Each tells you with a
+# notification in Home Assistant; swap the action for your phone's
+# notify action to have it sent there.
+
+- id: aeolus_access_point_down
+  alias: "Aeolus: an access point has been down for 5 minutes"
+  description: >-
+    Waits 5 minutes, so a restart or a firmware update does not wake you.
+    "Unavailable" is not "off": when Home Assistant cannot reach the
+    manager it says nothing about the access points, and this stays quiet.
+  triggers:
+    - trigger: state
+      entity_id:
+        - binary_sensor.lobby_connected
+        - binary_sensor.stage_connected
+      from: "on"
+      to: "off"
+      for: "00:05:00"
+  actions:
+    - action: persistent_notification.create
+      data:
+        title: "Wi-Fi: {{ device_attr(trigger.entity_id, 'name') }} is down"
+        message: >-
+          The access point has not been connected to the Aeolus manager
+          since {{ state_attr(trigger.entity_id, 'down_since') or 'a few minutes ago' }}.
+        notification_id: "aeolus_down_{{ trigger.entity_id }}"
+
+- id: aeolus_critical_alert
+  alias: "Aeolus: a critical alert"
+  description: >-
+    Fires once for each new critical alert the manager raises: an access
+    point down, a radio that stopped, and the like. Alerts of an access
+    point in maintenance, and those someone has taken in hand, are left out.
+  triggers:
+    - trigger: state
+      entity_id: event.tideway_hotel_alert
+      not_to:
+        - unavailable
+        - unknown
+  conditions:
+    # Not the entity coming back as it was when Home Assistant starts.
+    - condition: template
+      value_template: >-
+        {{ trigger.from_state is not none
+           and trigger.to_state.attributes.event_type == 'critical' }}
+  actions:
+    - action: persistent_notification.create
+      data:
+        title: "Wi-Fi: {{ trigger.to_state.attributes.name }}"
+        message: "{{ trigger.to_state.attributes.message }}"

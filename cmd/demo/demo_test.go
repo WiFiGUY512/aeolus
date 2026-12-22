@@ -18,6 +18,7 @@ import (
 var nothing = map[string]string{
 	"/v1/aps/{ap}/actions/{id}":   "no AP has been asked to do anything",
 	"/v1/bluetooth/devices/{mac}": "no AP has a Bluetooth radio",
+	"/v1/install/line":            "the demo hands out no agent to join an AP with",
 	"/v1/recordings/{id}":         "nothing has been recorded",
 	"/v1/switches/port":           "no switch is read",
 }

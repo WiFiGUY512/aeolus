@@ -1,0 +1,5 @@
+# The Aeolus app repository for Home Assistant (0458): Settings, Apps,
+# Install app, the menu's Repositories, and this repository's address.
+name: Aeolus
+url: https://github.com/WiFiGUY512/aeolus
+maintainer: WiFiGUY512
