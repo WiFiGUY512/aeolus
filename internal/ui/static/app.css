@@ -727,6 +727,8 @@ table.list td.warnish { color: var(--warn); }
 .banner.done { background: var(--ok-bg); border: 1px solid var(--ok-line); color: var(--ok-ink); }
 
 /* Sign-in */
+/* The box fills #app, a flex row, so that the form is centred in the page. */
+.signin-box { flex: 1; min-width: 0; padding: 0 16px; }
 .signin { max-width: 520px; margin: 80px auto; padding: 32px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; display: flex; flex-direction: column; gap: 16px; }
 .signin h1 { margin: 0; font-size: 24px; }
 .signin p { margin: 0; color: var(--muted); }
