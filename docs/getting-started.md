@@ -6,7 +6,7 @@ From a release file to Wi-Fi on your own access points. Aeolus is the manager; y
 
 ## What you need
 
-- **A host for the manager:** Debian 13 or Ubuntu with systemd, on amd64 or arm64, with 2 GB of memory and 16 GB of disk. A small PC, a virtual machine or a Raspberry Pi 4 or 5 on a 64-bit OS all do. Or a **Proxmox VE** host, which makes a container for it.
+- **A host for the manager:** Debian 13 or Ubuntu with systemd, on amd64 or arm64, with 2 GB of memory and 16 GB of disk. A small PC, a virtual machine or a Raspberry Pi 4 or 5 on a 64-bit OS all do. Or a **Proxmox VE** host, which makes a container for it. On **Home Assistant OS** the manager is an app instead, and steps 1 and 2 are Home Assistant's own: see [Aeolus on Home Assistant](home-assistant.md).
 - **One or more compatible OpenWrt APs** ([hardware](hardware.md)), wired to your network.
 - **A network** where the APs get an address by DHCP and reach the manager on TCP port 8443.
 

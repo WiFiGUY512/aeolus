@@ -2,11 +2,13 @@
 
 **[Explore Aeolus](https://wifiguy512.github.io/aeolus/)** · [Quick start](https://wifiguy512.github.io/aeolus/guide.html) · [Guided demo](https://wifiguy512.github.io/aeolus/tour.html)
 
+**On Home Assistant?** Aeolus installs as an app. Add [`WiFiGUY512/aeolus-homeassistant`](https://github.com/WiFiGUY512/aeolus-homeassistant) in Home Assistant's app store and install **Aeolus Wi-Fi Manager**: see [On Home Assistant](#on-home-assistant).
+
 Aeolus manages Wi-Fi on access points that run [OpenWrt](https://openwrt.org/). It is free software, made so that anyone's OpenWrt hardware can do what commercial Wi-Fi systems lock behind their own boxes and licenses.
 
 It has two parts:
 
-- **The manager:** one Go program with a web interface. It holds what every AP should run, and runs on a small Linux host, a virtual machine or a Proxmox container.
+- **The manager:** one Go program with a web interface. It holds what every AP should run, and runs on a small Linux host, a virtual machine or a Proxmox container, or as an app on Home Assistant OS.
 - **The agent:** scripts on each OpenWrt AP. The agent takes its settings from the manager, renders them as OpenWrt config, checks and applies them, and reports back.
 
 The manager stays out of the data path. If it is down, the APs keep serving Wi-Fi as they were set. Nothing needs the internet to run.
