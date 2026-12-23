@@ -16,7 +16,7 @@ import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
-from custom_components.aeolus.const import (
+from custom_components.aeolus_wifi_manager.const import (
     CONF_ACCOUNT,
     CONF_ADDRESS,
     CONF_FINGERPRINT,
@@ -48,7 +48,7 @@ def auto_enable_custom_integrations(enable_custom_integrations: None) -> None:
 def fingerprint_shown():
     """The certificate the address shows, without a network."""
     with patch(
-        "custom_components.aeolus.config_flow.async_fetch_fingerprint",
+        "custom_components.aeolus_wifi_manager.config_flow.async_fetch_fingerprint",
         return_value=FINGERPRINT,
     ) as mock:
         yield mock

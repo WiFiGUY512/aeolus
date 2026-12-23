@@ -45,6 +45,29 @@ The first download is not checked, because the AP does not know the manager yet.
 
 The AP installs the Aeolus agent and joins the manager. It waits in **New APs**, and nothing changes on it until you adopt it. Adopt it into a site, and it takes that site's networks.
 
+## Taking Aeolus off an access point
+
+An AP can leave again without a factory reset. On the AP, as root over SSH:
+
+```sh
+aeolus-setup remove -n
+```
+
+says what it would remove and change, and changes nothing. Then one of:
+
+- **`aeolus-setup remove`** takes the agent off. The AP keeps serving the Wi-Fi the manager last gave it, as an OpenWrt AP of its own, and no client is dropped. What the agent did stops, such as steering and channel tuning: the run names what your AP was using.
+- **`aeolus-setup remove -r`** puts the AP's settings back as they were before it joined, then takes the agent off. The AP keeps a copy of them the first time it joins. If the old settings would cut the AP off from your network, or its Wi-Fi does not come back on them, the AP goes back to what the manager gave it and nothing is removed.
+
+Either asks before it starts. With `-r`, the AP's address may change and your SSH session end: the run goes on, and `/tmp/aeolus-removed.log` on the AP says what it did.
+
+An AP that joined before it kept such a copy has none, and `-r` says so. For it, use the first line, or restore an OpenWrt backup of your own.
+
+Then delete the AP in Aeolus, from its page. In that order: an AP deleted in Aeolus while it still runs the agent joins again, and comes back in **New APs**.
+
+To come back instead, do not delete it: run the join line on the AP again, and choose **Let it back in…** on its page. It returns as it was.
+
+Uninstalling this app does not touch your APs. They keep serving Wi-Fi with what they were last given. Take the agent off each one first if you do not mean to come back.
+
 ## The port
 
 The manager listens on TCP 8443, for the pages and for the APs alike. To use another port, change it under **Network** in the app's configuration and restart the app. APs that join afterwards are told the new port. APs that joined before keep the old one, so choose the port before you add APs.
@@ -71,7 +94,7 @@ Another owner can give you a temporary password, under **Admin**. If there is no
 
 Pages that Home Assistant shows inside its own are served from Home Assistant's address, together with every other app's and every custom card's. A script in any of them could then act as whoever is signed in to the manager, and the manager holds every Wi-Fi passphrase you have. So the manager keeps a page of its own.
 
-To see your Wi-Fi inside Home Assistant, add the **Aeolus integration**: your access points and alerts as entities, for dashboards and automations. It can only read. It is in the same repository as this app, and installs through HACS.
+To see your Wi-Fi inside Home Assistant, add the **Aeolus Wi-Fi Manager integration**: your access points and alerts as entities, for dashboards and automations. It can only read. It installs from Home Assistant's Marketplace (HACS, before Home Assistant 2026.11), from [a repository of its own](https://github.com/WiFiGUY512/aeolus-homeassistant-integration).
 
 ## What this app leaves out
 

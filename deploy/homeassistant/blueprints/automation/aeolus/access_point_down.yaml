@@ -19,7 +19,7 @@ blueprint:
         entity:
           multiple: true
           filter:
-            - integration: aeolus
+            - integration: aeolus_wifi_manager
               domain: binary_sensor
               device_class: connectivity
     down_for:

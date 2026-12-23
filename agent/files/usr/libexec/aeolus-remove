@@ -1,0 +1,563 @@
+#!/bin/sh
+# Takes the Aeolus agent off this AP (0467): what `aeolus-setup remove` runs.
+#
+#	aeolus-setup remove [-n] [-r [-w]] [-y]
+#
+#	-n  say what would be removed and changed, and change nothing
+#	-r  put the AP's settings from before it joined back, from the copy kept then
+#	-w  with -r, even where that turns the Wi-Fi off: it was off before the join
+#	-y  do not ask first
+#
+# Without -r the AP keeps running the config Aeolus last gave it, as an
+# OpenWrt AP of its own: its networks, VLANs and radio settings stay, nothing
+# of its network or its Wi-Fi is reloaded, and no client is dropped. What the
+# agent did for that config stops with it, and the run says what. The files
+# that config still names stay, a network's limits among them, so nothing
+# Aeolus had closed is opened.
+#
+# With -r the settings the AP had before it first joined go back, from the
+# copy aeolus-setup kept then: one that joined before a copy was kept has
+# none, and is told so. They are loaded while the agent's files are all still
+# there, and kept only if the AP then still reaches its gateway by wire and
+# every radio that was serving is serving again. Otherwise the config
+# Aeolus gave goes back, the agent is started again, and nothing is removed.
+# The AP's address may change with its settings, and a session over SSH end:
+# the run goes on without it, and /tmp/aeolus-removed.log says what it did.
+#
+# Either way the packages the join installed stay installed: the config that
+# stays may need them, and taking the full wpad out restarts every radio. The
+# run names them. The manager is not told: remove the AP there too, or it
+# shows as not heard from.
+#
+# The script needs none of the agent's other files, so it can be run from a
+# copy of its own on an AP whose agent is older than it. AEOLUS_ROOT is for
+# its tests: the root everything is under.
+set -u
+
+# Run from a pipe, sh reads a script as it goes, and this one deletes its own
+# file: all of it is read into main before any of it runs.
+main() {
+	R=${AEOLUS_ROOT:-}
+	CONFIG=$R/etc/config
+	LOG=$R/tmp/aeolus-removed.log
+	BEFORE=$R/etc/aeolus/before-join.tar.gz
+	BEFORE_PACKAGES=$R/etc/aeolus/before-join.packages
+	LEFT=$R/lib/upgrade/keep.d/aeolus-left
+	UPSTREAM=https://downloads.openwrt.org/releases/
+	SNAPSHOTS=https://downloads.openwrt.org/snapshots/
+	WIRE_WAIT=90    # seconds for the gateway to answer again after the settings from before go back
+	WIFI_WAIT=150   # seconds for the radios, a radar check included, as the agent waits after an apply
+
+	# Every place of Aeolus's on an AP, as the shell matches them: the
+	# agent's files, LuCI's page, what they keep and what they leave behind
+	# while they run. One more place is one more line; a file of the agent's
+	# that none of them takes fails the agent's tests.
+	PLACES='
+/usr/sbin/aeolus-*
+/usr/libexec/aeolus-*
+/usr/share/ucode/aeolus
+/etc/init.d/aeolus
+/etc/init.d/aeolus-*
+/etc/rc.d/[SK][0-9][0-9]aeolus
+/etc/rc.d/[SK][0-9][0-9]aeolus-*
+/etc/hotplug.d/*/*aeolus*
+/lib/upgrade/keep.d/aeolus
+/lib/upgrade/keep.d/aeolus-left
+/lib/upgrade/keep.d/luci-app-aeolus
+/www/luci-static/resources/view/aeolus
+/usr/share/luci/menu.d/luci-app-aeolus.json
+/usr/share/rpcd/acl.d/luci-app-aeolus.json
+/etc/config/aeolus
+/etc/aeolus
+/etc/aeolus-ft
+/usr/lib/aeolus
+/etc/ssl/certs/aeolus-manager.crt
+/etc/apk/repositories.d/aeolus-kmods.list
+/var/run/aeolus
+/var/run/aeolus-*
+/tmp/aeolus-*
+/tmp/.uci/aeolus
+'
+
+	# The packages of /etc/config the agent's renderer writes, but its own:
+	# what -r puts back. The agent's tests hold it to the renderer's list.
+	RENDERED="wireless network system usteer snmpd firewall dhcp iot-radio"
+
+	# The services of packages the join installs, package:service. With -r,
+	# one whose package was not there before the join is stopped and
+	# disabled: nothing configures it any more.
+	SERVICES="usteer:usteer snmpd-ssl:snmpd ustp:ustpd"
+
+	# What the agent does for a config that stays, by what in the config
+	# shows it is in use: package|pattern of uci show's lines|what stops. No
+	# line of it holds a single quote, which would end the list.
+	STOPS='
+aeolus|=steer$|Steering of clients between APs and bands stops.
+aeolus|=rrm$|Channels and power are no longer tuned: each radio stays as it is now.
+aeolus|=wired$|Sign-in on the Ethernet ports is no longer answered.
+aeolus|=power$|The transmit power Aeolus set lasts until a radio next restarts, which then picks its own.
+aeolus|=gi$|The 802.11ax guard interval Aeolus set lasts until a radio next restarts.
+wireless|\.aeolus_portal=|A guest portal no longer answers: new clients of its network are not let on.
+wireless|=wifi-station$|Per-user keys stay as they are now: none can be added or taken away.
+wireless|\.aeolus_ft=|Fast roaming (802.11r) keeps the neighbours it knows now, and learns no new ones.
+network|\.proto=.vxlan.$|Tunnels stay up, no longer probed, and their ports no longer guarded against loops.
+'
+
+	say() {
+		[ -n "$dry" ] || echo "$*" >>"$LOG" 2>/dev/null
+		echo "$*" 2>/dev/null
+		return 0
+	}
+	die() {
+		echo "aeolus-setup remove: $*" >&2
+		exit 1
+	}
+	U() {
+		if [ -n "$R" ]; then uci -c "$CONFIG" "$@"; else uci "$@"; fi
+	}
+
+	# Not read from the script's own file: run from a pipe it has none.
+	usage() {
+		cat >&2 <<'USAGE'
+	aeolus-setup remove [-n] [-r [-w]] [-y]
+
+	-n  say what would be removed and changed, and change nothing
+	-r  put the AP's settings from before it joined back, from the copy kept then
+	-w  with -r, even where that turns the Wi-Fi off: it was off before the join
+	-y  do not ask first
+USAGE
+		exit 2
+	}
+
+	dry= restore= wifi_off= yes=
+	while getopts nrwy o; do
+		case $o in
+		n) dry=1 ;;
+		r) restore=1 ;;
+		w) wifi_off=1 ;;
+		y) yes=1 ;;
+		*) usage ;;
+		esac
+	done
+	shift $((OPTIND - 1))
+	[ $# -eq 0 ] || usage
+	[ -z "$wifi_off" ] || [ -n "$restore" ] || die "-w goes with -r"
+
+	[ -f "$R/etc/openwrt_release" ] || die "this is not OpenWrt"
+	[ -n "$R" ] || [ "$(id -u)" = 0 ] || die "run it as root"
+
+	if command -v apk >/dev/null 2>&1; then
+		owned() { apk info -e "$1" >/dev/null 2>&1; }
+		DEL='apk del'
+	elif command -v opkg >/dev/null 2>&1; then
+		owned() { opkg status "$1" 2>/dev/null | grep -q '^Status:.* installed'; }
+		DEL='opkg remove'
+	else
+		owned() { return 1; }
+		DEL=:
+	fi
+
+	# found lists what is at Aeolus's places. The finder (0151) is the
+	# image's, not the agent's: it is turned off, not taken away. Nor this
+	# run's own log.
+	found() {
+		# Each pattern is matched under $R alone: unquoted in the list, the
+		# shell would match it first against the root it runs in.
+		set -f
+		for pat in $PLACES; do
+			set +f
+			for f in $R$pat; do
+				[ -e "$f" ] || [ -L "$f" ] || continue
+				case $f in *aeolus-find* | "$LOG") continue ;; esac
+				echo "${f#"$R"}"
+			done
+			set -f
+		done
+		set +f
+	}
+
+	# kept_files lists what stays of Aeolus's places where the config
+	# stays. First the files that config still names: what
+	# fw4 loads of Aeolus's (a tunnel's MSS clamp, what a network's clients
+	# may reach, how fast they go, a portal's rules) and the key holders of
+	# the networks with 802.11r. Taken away, the firewall would load
+	# without them and a network Aeolus had closed would be open. With -r
+	# the config that names them goes, and so do they.
+	kept_files() {
+		[ -z "$restore" ] || return 0
+		for f in "$R"/etc/aeolus/*.nft; do
+			[ -f "$f" ] && grep -qF "${f#"$R"}" "$CONFIG/firewall" 2>/dev/null && echo "${f#"$R"}"
+		done
+		[ -d "$R/etc/aeolus-ft" ] && grep -qF /etc/aeolus-ft/ "$CONFIG/wireless" 2>/dev/null && echo /etc/aeolus-ft
+		# And what is the person's own, of which there is no other copy: the
+		# AP's own Wi-Fi networks that Aeolus's took the place of, as they
+		# were (0137), and the AP's settings from before it joined.
+		[ -n "$(ls "$R/etc/aeolus/removed" 2>/dev/null)" ] && echo /etc/aeolus/removed
+		for f in "$BEFORE" "$BEFORE_PACKAGES"; do
+			[ -f "$f" ] && echo "${f#"$R"}"
+		done
+		return 0
+	}
+
+	# why_left says why a file of kept_files stays.
+	why_left() {
+		case $1 in
+		/etc/aeolus/removed) echo "the AP's own Wi-Fi networks that Aeolus's took the place of, as they were" ;;
+		"${BEFORE#"$R"}") echo "the AP's settings from before it joined: tar -xzf $1 -C /etc/config, then a reboot, puts them back by hand" ;;
+		"${BEFORE_PACKAGES#"$R"}") echo "the names of the packages it had then" ;;
+		*) echo "the config that stays names it" ;;
+		esac
+	}
+
+	# stops lists what the agent did for the config that stays.
+	stops() {
+		[ -z "$restore" ] || return 0
+		echo "$STOPS" | while IFS='|' read -r pkg pat what; do
+			[ -n "$pkg" ] || continue
+			U -q show "$pkg" 2>/dev/null | grep -q -- "$pat" && echo "$what"
+		done
+		return 0
+	}
+
+	# feeds_files lists the package feeds that point at the manager (0069).
+	feeds_files() {
+		[ -n "$url" ] || return 0
+		for f in "$R/etc/apk/repositories.d/distfeeds.list" "$R/etc/opkg/distfeeds.conf"; do
+			[ -f "$f" ] && grep -qF "$url/feeds/" "$f" && echo "$f"
+		done
+		return 0
+	}
+
+	# ca_is_ours: apk's /etc/apk/ca.pem holds the manager's certificate, so
+	# it is the one aeolus-packages made (ca-bundle's with the manager's).
+	ca_is_ours() {
+		[ -f "$R/etc/apk/ca.pem" ] && [ -f "$R/etc/aeolus/manager.crt" ] || return 1
+		line=$(sed -n '2p' "$R/etc/aeolus/manager.crt")
+		[ -n "$line" ] && grep -qF -- "$line" "$R/etc/apk/ca.pem"
+	}
+
+	# The manager's own SSH key (0197), by the comment the manager gives it.
+	# The keys a person set through Aeolus are that person's, and stay: no
+	# one is locked out by this.
+	MANAGER_KEY='^(ssh-ed25519|ecdsa-sha2-nistp256|ssh-rsa) [A-Za-z0-9+/=]+ aeolus-manager$'
+	has_manager_key() { grep -Eq "$MANAGER_KEY" "$R/etc/dropbear/authorized_keys" 2>/dev/null; }
+
+	# serves says whether the wireless config in the directory $1 has a
+	# network on a radio that is on.
+	serves() {
+		uci -c "$1" -q show wireless 2>/dev/null | sed "s/'//g" | awk -F= '
+			{ n = split($1, k, "."); s = k[2]; o = (n > 2 ? k[3] : "") }
+			o == "" { type[s] = $2; next }
+			o == "disabled" && $2 == "1" { off[s] = 1 }
+			o == "device" { dev[s] = $2 }
+			o == "mode" { mode[s] = $2 }
+			END {
+				for (s in type)
+					if (type[s] == "wifi-iface" && !off[s] && (mode[s] == "ap" || mode[s] == "") && dev[s] != "" && !off[dev[s]])
+						f = 1
+				exit !f
+			}'
+	}
+
+	# radios lists the radios that are up, or with "down" those that are on
+	# and not up, as netifd says.
+	radios() {
+		if [ "${1:-}" = down ]; then t='!s[r].disabled && !s[r].up'; else t='s[r].up'; fi
+		ucode -e 'let s = require("ubus").connect().call("network.wireless", "status") ?? {}; for (let r in s) if ('"$t"') print(r, "\n");' 2>/dev/null
+	}
+
+	url=$(U -q get aeolus.agent.url 2>/dev/null)
+	url=${url%/}
+	here=$(found)
+	if [ -z "$here" ] && [ -z "$url" ]; then
+		echo "No Aeolus agent is on this AP: nothing to remove."
+		exit 0
+	fi
+	kept=$(echo $(kept_files))
+	# Whether any of it is in /etc/aeolus, which then stays, as its place.
+	kept_inside=
+	case " $kept" in *" /etc/aeolus/"*) kept_inside=1 ;; esac
+	packages=$(echo $(cat "$R/etc/aeolus/packages" 2>/dev/null))
+	rebind=$(U -q get aeolus.agent.rebind 2>/dev/null)
+	# The port's dfs-look, where the agent stopped it and kept it from
+	# starting (0261): its note of that goes with /etc/aeolus, so it is read
+	# now. One a person turned off has no note, and stays off.
+	dfs_look=
+	[ -f "$R/etc/aeolus/dfs-look-off" ] && [ -x "$R/etc/init.d/dfs-look" ] && dfs_look=1
+	gw=$(ip route show default 2>/dev/null | sed -n 's/.* via \([^ ]*\).*/\1/p' | head -n 1)
+
+	tmp=
+	if [ -n "$restore" ]; then
+		[ -s "$BEFORE" ] || die "this AP has no copy of its settings from before it joined: it joined before aeolus-setup kept one. Without -r the agent is taken off and the AP keeps the config Aeolus gave it; a backup of your own goes back with sysupgrade -r <backup>, then a reboot"
+		tmp=$(mktemp -d) || die "no room in /tmp"
+		trap 'rm -rf "$tmp"' EXIT
+		mkdir "$tmp/before" "$tmp/was"
+		tar -xzf - -C "$tmp/before" <"$BEFORE" 2>/dev/null || die "the copy of this AP's settings from before it joined, $BEFORE, cannot be read: nothing is changed"
+		back=
+		for p in $RENDERED; do
+			[ -f "$tmp/before/$p" ] && back="$back $p"
+		done
+		[ -n "$back" ] || die "the copy of this AP's settings from before it joined holds none of$(printf ' %s' $RENDERED): nothing is changed"
+		if [ -f "$tmp/before/wireless" ] && ! serves "$tmp/before" && [ -z "$wifi_off" ]; then
+			die "before it joined, this AP served no Wi-Fi: putting those settings back turns its Wi-Fi off. If that is what you want, add -w. Without -r the agent is taken off and the Wi-Fi stays as it is"
+		fi
+	fi
+
+	plan() {
+		say "Aeolus on this AP${url:+, joined to $url}."
+		if [ -n "$restore" ]; then
+			say "Its settings from before it joined, kept $(date -r "$BEFORE" '+%Y-%m-%d %H:%M' 2>/dev/null), go back:$back."
+			say "  They are loaded and then checked: the AP must still reach ${gw:-its network} by wire, and every radio serving now must serve again."
+			say "  If not, the config Aeolus gave goes back, the agent starts again, and nothing is removed."
+			say "  The AP's address may change, and this session end: the run goes on, and writes ${LOG#"$R"}."
+			[ -f "$tmp/before/wireless" ] && ! serves "$tmp/before" && say "  Before it joined, this AP served no Wi-Fi: its Wi-Fi goes off (-w)."
+		else
+			say "It keeps running the config Aeolus last gave it. Nothing of its network or its Wi-Fi is reloaded."
+		fi
+		say "Stopped: the agent and its services."
+		[ -x "$R/etc/init.d/aeolus-find" ] && say "Turned off, not removed: the image's finder, which would look for a manager and join it again (/etc/init.d/aeolus-find enable turns it on)."
+		[ -n "$dfs_look" ] && say "Turned on again, from the AP's next start: the image's dfs-look, which moves a 5 GHz radio to a DFS channel after a look of its own. Aeolus had turned it off (/etc/init.d/dfs-look disable turns it off)."
+		for p in aeolus-agent luci-app-aeolus; do
+			owned $p && say "Removed as a package: $p."
+		done
+		say "Removed:"
+		for f in $here; do
+			case " $kept " in *" $f "*) continue ;; esac
+			if [ -d "$R$f" ] && [ ! -L "$R$f" ]; then
+				case $f in /etc/aeolus) [ -n "$kept_inside" ] && { say "  $f/ but what is left, below"; continue; } ;; esac
+				say "  $f/"
+			else
+				say "  $f"
+			fi
+		done
+		for f in $(feeds_files); do
+			say "Changed: ${f#"$R"} names OpenWrt's own feeds again, not the manager's."
+		done
+		ca_is_ours && say "Changed: /etc/apk/ca.pem, which held the manager's certificate, is as the image has it."
+		[ -n "$rebind" ] && [ -z "$restore" ] && say "Changed: dnsmasq's rebind_domain loses $rebind."
+		has_manager_key && say "Changed: /etc/dropbear/authorized_keys loses the manager's key. Keys you set through Aeolus stay."
+		if [ -n "$restore" ] && [ -f "$BEFORE_PACKAGES" ]; then
+			for s in $SERVICES; do
+				[ -x "$R/etc/init.d/${s#*:}" ] && ! grep -qx "${s%:*}" "$BEFORE_PACKAGES" &&
+					say "Turned off: ${s#*:}, of a package the join installed (${s%:*})."
+			done
+		fi
+		for f in $kept; do
+			say "Left: $f, $(why_left "$f")."
+		done
+		[ -n "$packages" ] && say "Left installed, the packages the join put in: $packages. And the full wpad, where it took wpad-basic's place."
+		[ -n "$packages" ] && [ -z "$restore" ] &&
+			say "  The config that stays may need them, and a sysupgrade does not bring them back: before one, set the Wi-Fi up again in LuCI."
+		stops | while read -r what; do
+			say "Stops with the agent: $what"
+		done
+		return 0
+	}
+
+	if [ -n "$dry" ]; then
+		echo "What aeolus-setup remove$([ -n "$restore" ] && echo ' -r') would do; nothing is changed:"
+		plan
+		exit 0
+	fi
+	if [ -z "$yes" ]; then
+		[ -t 0 ] || die "nobody to ask: add -y to go ahead, or -n to see what would be done"
+		dry=1
+		plan
+		dry=
+		printf 'Take Aeolus off this AP? [y/N] '
+		read -r answer || answer=
+		case $answer in y | Y | yes) ;; *) die "nothing is changed" ;; esac
+	fi
+
+	# A session that ends takes nothing down with it, nor a closed pipe.
+	trap '' HUP PIPE
+	mkdir -p "${LOG%/*}"
+	: >"$LOG"
+	# Started by the agent, should the manager ever ask for this, the run
+	# would be in the agent's procd service, which the stop below ends, and
+	# the run with it (as aeolus-packages was, 2026-10-18): out of it first.
+	grep -q ':/services/' /proc/$$/cgroup 2>/dev/null &&
+		echo $$ >/sys/fs/cgroup/cgroup.procs 2>/dev/null
+	command -v logger >/dev/null 2>&1 && logger -t aeolus "aeolus-setup remove$([ -n "$restore" ] && echo ' -r'): taking the agent off this AP"
+	# What is being done, in the log too: asked, the person has seen it.
+	if [ -n "$yes" ]; then plan; else plan >/dev/null; fi
+
+	# The agent first: running, it would put its own config back over the
+	# settings from before. And a run of aeolus-packages outside its
+	# service, by its lock's pid, where that is still such a run.
+	[ -x "$R/etc/init.d/aeolus" ] && "$R/etc/init.d/aeolus" stop >/dev/null 2>&1
+	for l in "$R/var/run/aeolus-packages.boot" "$R/var/run/aeolus-packages.lock"; do
+		pid=$(cat "$l/pid" 2>/dev/null) || continue
+		case $pid in '' | *[!0-9]*) continue ;; esac
+		tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null | grep -q aeolus-packages && kill "$pid" 2>/dev/null
+	done
+
+	if [ -n "$restore" ]; then
+		up_before=$(echo $(radios))
+		load() {
+			reload_config >/dev/null 2>&1
+			[ -x "$R/etc/init.d/firewall" ] && "$R/etc/init.d/firewall" reload >/dev/null 2>&1
+			return 0
+		}
+		# undo puts back what the settings from before took the place of.
+		undo() {
+			for p in $(cat "$tmp/swapped" 2>/dev/null); do
+				if [ -f "$tmp/was/$p" ]; then
+					cp -p "$tmp/was/$p" "$CONFIG/$p"
+				else
+					rm -f "$CONFIG/$p"
+				fi
+			done
+			load
+			[ -x "$R/etc/init.d/aeolus" ] && "$R/etc/init.d/aeolus" start >/dev/null 2>&1
+		}
+		wire_ok() {
+			[ -n "$gw" ] || return 0
+			n=0
+			while [ $n -lt $WIRE_WAIT ]; do
+				ping -c 1 -W 2 "$gw" >/dev/null 2>&1 && return 0
+				sleep 5
+				n=$((n + 5))
+			done
+			return 1
+		}
+		# Every radio that was up and is still on must be up again. Where
+		# netifd cannot be asked, none counts as up.
+		wifi_ok() {
+			[ -n "$up_before" ] || return 0
+			n=0
+			while :; do
+				down=$(radios down) || down=$up_before
+				bad=
+				for r in $down; do
+					case " $up_before " in *" $r "*) bad="$bad $r" ;; esac
+				done
+				[ -z "$bad" ] && return 0
+				[ $n -ge $WIFI_WAIT ] && return 1
+				sleep 10
+				n=$((n + 10))
+			done
+		}
+		: >"$tmp/swapped"
+		for p in $back; do
+			[ -f "$CONFIG/$p" ] && cp -p "$CONFIG/$p" "$tmp/was/$p"
+			echo "$p" >>"$tmp/swapped"
+			if ! cp -p "$tmp/before/$p" "$CONFIG/$p.aeolus-new" || ! mv "$CONFIG/$p.aeolus-new" "$CONFIG/$p"; then
+				rm -f "$CONFIG/$p.aeolus-new"
+				undo
+				say "The settings from before the join could not be written ($p): the config Aeolus gave is back, the agent runs, and nothing is removed."
+				exit 1
+			fi
+		done
+		say "The settings from before the join are loaded; checking the wire and the Wi-Fi."
+		load
+		# netifd takes the new settings up a moment after it is told, so the
+		# wire is asked once that moment has passed, and again once the
+		# radios are back: an answer from before the change proves nothing.
+		sleep 10
+		if ! wire_ok; then
+			undo
+			say "With the settings from before the join, $gw did not answer within $WIRE_WAIT seconds: the config Aeolus gave is back, the agent runs, and nothing is removed."
+			exit 1
+		fi
+		if ! wifi_ok; then
+			undo
+			say "With the settings from before the join, the Wi-Fi did not come back within $WIFI_WAIT seconds ($(echo $bad)): the config Aeolus gave is back, the agent runs, and nothing is removed."
+			exit 1
+		fi
+		if ! wire_ok; then
+			undo
+			say "With the settings from before the join, $gw stopped answering once the Wi-Fi was back: the config Aeolus gave is back, the agent runs, and nothing is removed."
+			exit 1
+		fi
+		say "The AP reaches ${gw:-its network} and its Wi-Fi is back: the settings from before the join stay."
+		# The tables Aeolus's files made, which no config loads any more.
+		nft list tables 2>/dev/null | awk '$1 == "table" && $3 ~ /^aeolus_/ { print $2, $3 }' | while read -r fam name; do
+			nft delete table "$fam" "$name" 2>/dev/null
+		done
+		if [ -f "$BEFORE_PACKAGES" ]; then
+			for s in $SERVICES; do
+				[ -x "$R/etc/init.d/${s#*:}" ] || continue
+				grep -qx "${s%:*}" "$BEFORE_PACKAGES" && continue
+				"$R/etc/init.d/${s#*:}" stop >/dev/null 2>&1
+				"$R/etc/init.d/${s#*:}" disable >/dev/null 2>&1
+			done
+		fi
+	fi
+
+	if [ -x "$R/etc/init.d/aeolus-find" ]; then
+		"$R/etc/init.d/aeolus-find" stop >/dev/null 2>&1
+		"$R/etc/init.d/aeolus-find" disable >/dev/null 2>&1
+	fi
+
+	# What the agent turned off of the image's own is turned on again: at
+	# the AP's next start, so that no channel moves under this run.
+	[ -n "$dfs_look" ] && "$R/etc/init.d/dfs-look" enable >/dev/null 2>&1
+
+	# The feeds, as feeds of aeolus-packages turned them, turned back.
+	e=$(printf '%s' "$url" | sed 's/[][\.*^$]/\\&/g')
+	for f in $(feeds_files); do
+		sed -e "s|$e/feeds/snapshots/|$SNAPSHOTS|" -e "s|$e/feeds/|$UPSTREAM|" "$f" >"$f.aeolus-new" && mv "$f.aeolus-new" "$f"
+	done
+	if ca_is_ours; then
+		if [ -f "$R/rom/etc/apk/ca.pem" ]; then
+			cp -p "$R/rom/etc/apk/ca.pem" "$R/etc/apk/ca.pem"
+		else
+			rm -f "$R/etc/apk/ca.pem"
+		fi
+	fi
+
+	# The names Aeolus put on dnsmasq's rebind_domain (0069, 0083).
+	if [ -n "$rebind" ]; then
+		for s in $(U -q show dhcp 2>/dev/null | sed -n 's/^dhcp\.\([^.=]*\)=dnsmasq$/\1/p'); do
+			for d in $rebind; do
+				U -q del_list "dhcp.$s.rebind_domain=$d" 2>/dev/null
+			done
+		done
+		U commit dhcp 2>/dev/null
+		[ -x "$R/etc/init.d/dnsmasq" ] && "$R/etc/init.d/dnsmasq" reload >/dev/null 2>&1
+	fi
+
+	if has_manager_key; then
+		a=$R/etc/dropbear/authorized_keys
+		grep -Ev "$MANAGER_KEY" "$a" >"$a.aeolus-new"
+		cat "$a.aeolus-new" >"$a"
+		rm -f "$a.aeolus-new"
+	fi
+
+	for p in aeolus-agent luci-app-aeolus; do
+		owned $p && $DEL $p >/dev/null 2>&1
+	done
+
+	for f in $here; do
+		case " $kept " in *" $f "*) continue ;; esac
+		if [ "$f" = /etc/aeolus ] && [ -n "$kept_inside" ]; then
+			for g in "$R"/etc/aeolus/* "$R"/etc/aeolus/.[!.]*; do
+				[ -e "$g" ] || [ -L "$g" ] || continue
+				case " $kept " in *" ${g#"$R"} "*) ;; *) rm -rf "$g" ;; esac
+			done
+			continue
+		fi
+		rm -rf "$R$f"
+	done
+	# What is left is kept over a sysupgrade, as the config naming it is.
+	if [ -n "$kept" ]; then
+		mkdir -p "${LEFT%/*}"
+		{
+			for f in $kept; do
+				if [ -d "$R$f" ]; then echo "$f/"; else echo "$f"; fi
+			done
+			echo "${LEFT#"$R"}"
+		} >"$LEFT"
+	fi
+
+	rm -rf "$R"/tmp/luci-indexcache* "$R/tmp/luci-modulecache"
+	[ -x "$R/etc/init.d/rpcd" ] && "$R/etc/init.d/rpcd" reload >/dev/null 2>&1
+
+	say "The Aeolus agent is off this AP."
+	[ -n "$url" ] && say "At the manager, $url, remove this AP too: it will show as not heard from until you do."
+	command -v logger >/dev/null 2>&1 && logger -t aeolus "aeolus-setup remove: the agent is off this AP"
+	exit 0
+}
+
+main "$@"

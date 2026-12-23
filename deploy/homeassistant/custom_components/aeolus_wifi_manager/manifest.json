@@ -1,6 +1,6 @@
 {
-  "domain": "aeolus",
-  "name": "Aeolus",
+  "domain": "aeolus_wifi_manager",
+  "name": "Aeolus Wi-Fi Manager",
   "codeowners": ["@WiFiGUY512"],
   "config_flow": true,
   "documentation": "https://github.com/WiFiGUY512/aeolus",

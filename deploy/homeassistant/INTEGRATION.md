@@ -48,7 +48,7 @@ Not in this version: anything that changes the Wi-Fi.
 Off unless you turn it on. Which phone is on the Wi-Fi, and when, is
 private, and is not Home Assistant's to have until you say so.
 
-**Settings > Devices & services > Aeolus > Configure**, and turn on
+**Settings > Devices & services > Aeolus Wi-Fi Manager > Configure**, and turn on
 **Track Wi-Fi clients**. Home Assistant then asks the manager, at each
 poll, for the clients that are on now, and makes a tracker for each one
 it sees:
@@ -86,7 +86,7 @@ Home Assistant.
 
 ## Adding it
 
-**Settings > Devices & services > Add integration > Aeolus**.
+**Settings > Devices & services > Add integration > Aeolus Wi-Fi Manager**.
 
 1. **Address.** Where you open the manager's pages: `192.0.2.10`, or `wifi.example.com:8443`.
 2. **Certificate.** The manager made its own certificate, so no authority vouches for it. Home Assistant shows the fingerprint of the certificate that address presents. Compare it with the manager's own word: the Aeolus app's **Log** says it at every start, and `aeolus fingerprint` says it on the manager's host. You can paste the manager's to have them compared for you. From then on Home Assistant talks only to a manager that shows that certificate.

@@ -22,9 +22,24 @@
 # needs the package is refused until it is installed. Then it checks the agent can reach the
 # manager, and starts it. The AP enrolls into Landing Zone and waits for a
 # person to adopt it. Its log: logread -e aeolus
+#
+# The first time an AP joins, its settings as they are then are kept
+# (0467), and
+#
+#	aeolus-setup remove [-n] [-r [-w]] [-y]
+#
+# takes the agent off the AP again: -n says what it would do and does
+# nothing; -r puts those settings back, where without it the AP keeps the
+# config Aeolus last gave it; -y does not ask first. aeolus-remove says the
+# rest.
 set -eu
 
-[ $# -eq 3 ] || { sed -n '6,10p' "$0" >&2; exit 2; }
+if [ "${1:-}" = remove ]; then
+	shift
+	exec /usr/libexec/aeolus-remove "$@"
+fi
+
+[ $# -eq 3 ] || { sed -n '6,10p;28,29p' "$0" >&2; exit 2; }
 url=$1 uplink=$2 cert=$3
 
 [ -f "$cert" ] || { echo "no certificate at $cert" >&2; exit 1; }
@@ -33,6 +48,33 @@ url=$1 uplink=$2 cert=$3
 mkdir -p /etc/aeolus
 chmod 0700 /etc/aeolus
 cmp -s "$cert" /etc/aeolus/manager.crt 2>/dev/null || cp "$cert" /etc/aeolus/manager.crt
+
+# The AP's settings as they are before it first joins a manager are kept
+# (0467): all of /etc/config but Aeolus's own, and the names of the packages
+# it has, for aeolus-setup remove -r to put back. Before anything below
+# changes them, and once: an AP with a token has joined before, and its
+# settings are Aeolus's already. The copy holds the AP's Wi-Fi keys, so it is
+# root's alone, in /etc/aeolus, which a sysupgrade keeps. Nothing is sent to
+# the manager. Without one the join goes on: the agent can still be taken
+# off, leaving the AP on the config Aeolus gave it.
+if [ ! -s /etc/aeolus/token ] && [ ! -f /etc/aeolus/before-join.tar.gz ]; then
+	list=$(mktemp)
+	(cd /etc/config/ && find . -type f ! -name aeolus ! -name '*.aeolus-new') >"$list"
+	if (umask 077 && tar -czf - -C /etc/config/ -T "$list" >/etc/aeolus/before-join.new) 2>/dev/null &&
+		[ -s /etc/aeolus/before-join.new ] && [ -s "$list" ]; then
+		if command -v apk >/dev/null 2>&1; then
+			apk info 2>/dev/null || true
+		else
+			opkg list-installed 2>/dev/null | cut -d' ' -f1
+		fi >/etc/aeolus/before-join.packages
+		mv /etc/aeolus/before-join.new /etc/aeolus/before-join.tar.gz
+		echo "Kept this AP's settings as they are now, before it joins: aeolus-setup remove -r puts them back."
+	else
+		rm -f /etc/aeolus/before-join.new
+		echo "No copy of this AP's settings from before the join could be kept (is its flash full?). The join goes on; aeolus-setup remove will take the agent off, leaving the AP on the config Aeolus gave it." >&2
+	fi
+	rm -f "$list"
+fi
 
 [ -f /etc/config/aeolus ] || touch /etc/config/aeolus
 uci -q get aeolus.agent >/dev/null || uci set aeolus.agent=agent

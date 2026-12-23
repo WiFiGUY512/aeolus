@@ -41,7 +41,7 @@ To upgrade in place: from a release file, `aeolus-install --from <the newer file
 
 **In Kubernetes, or on a host that runs only containers,** the release file builds an image: see [Aeolus in a container](container.md). It is not the way for a home: it does not update itself.
 
-**On Home Assistant OS,** an app runs the manager, and an integration shows your access points in Home Assistant: see [Aeolus on Home Assistant](home-assistant.md). Both are installed from [the Aeolus repository for Home Assistant](https://github.com/WiFiGUY512/aeolus-homeassistant).
+**On Home Assistant OS,** an app runs the manager, and an integration shows your access points in Home Assistant: see [Aeolus on Home Assistant](home-assistant.md). The app is installed from [its repository](https://github.com/WiFiGUY512/aeolus-homeassistant), the integration from [its own](https://github.com/WiFiGUY512/aeolus-homeassistant-integration).
 
 ### Behind NAT, a load balancer or Kubernetes
 
@@ -83,7 +83,7 @@ Options, after `sh -s --`:
 | `-u <port>` | The uplink port that carries the VLANs. Otherwise the one the default route leaves by. |
 | `-n` | Install only; join a manager later, from LuCI's Aeolus page. |
 
-Then in the manager, open **New APs**, open the AP, and **Move…** it (in its **⋯** menu) into a site: moving it out of New APs adopts it.
+Then in the manager, open **New APs**, open the AP, and click **Adopt into a site…**.
 
 - Its settings come from that site, and its agent installs the packages Aeolus needs (full wpad, vxlan, usteer and a few ucode modules) through the manager's copy of OpenWrt's feeds.
 - The AP restarts its Wi-Fi once, with the settings it was given.

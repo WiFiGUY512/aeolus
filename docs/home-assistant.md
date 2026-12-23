@@ -5,7 +5,7 @@ Two pieces, each of use without the other:
 - **The app** runs the manager on Home Assistant OS. It is opened with **Open Web UI**, on its own port. Its guide is [the app's Documentation page](../deploy/homeassistant/aeolus/DOCS.md); how it is made, and what was run on a real Home Assistant, is [0458](decisions/0458-a-home-assistant-app.md).
 - **The integration** shows a manager's access points, alerts and client counts in Home Assistant, read-only, and who is home where that is turned on: [its guide](../deploy/homeassistant/INTEGRATION.md), [0460](decisions/0460-a-read-only-home-assistant-integration.md) and [0462](decisions/0462-who-is-home-only-where-it-is-turned-on.md). The manager it watches can run anywhere: the app, [a container](container.md), or [the installer or Proxmox script](install.md#1-the-manager).
 
-**Both are installed from one repository,** since v0.433.0 (2026-12-22): [`WiFiGUY512/aeolus-homeassistant`](https://github.com/WiFiGUY512/aeolus-homeassistant). Add its address in Home Assistant's app store for the app, and in HACS for the integration; its front page has both, step by step. The app's image is pulled ready-built, for amd64 and arm64, from GitHub's registry, where the manager's own image is too: [0459](decisions/0459-where-the-images-and-the-app-are-published.md) says how each is made from a release's own files, and how to check where one came from.
+**Each is installed from a repository of its own** ([0468](decisions/0468-the-integration-is-aeolus-wifi-manager.md)). The app: add [`WiFiGUY512/aeolus-homeassistant`](https://github.com/WiFiGUY512/aeolus-homeassistant) in Home Assistant's app store. The integration: add [`WiFiGUY512/aeolus-homeassistant-integration`](https://github.com/WiFiGUY512/aeolus-homeassistant-integration) in the Marketplace, or in HACS before Home Assistant 2026.11. Each front page has the steps. The app's image is pulled ready-built, for amd64 and arm64, from GitHub's registry, where the manager's own image is too: [0459](decisions/0459-where-the-images-and-the-app-are-published.md) says how each is made from a release's own files, and how to check where one came from.
 
 This is an early version. Try it on a spare Home Assistant and a spare access point first.
 
@@ -25,9 +25,9 @@ Copy `aeolus/` into Home Assistant's local apps folder (the `addons` share, with
 
 `sh deploy/homeassistant/check.sh <image>` takes the app's image through its first start, its refusals and a restore, without Home Assistant: see its first lines.
 
-## The integration by hand, without HACS
+## The integration by hand, without the Marketplace
 
-Copy `deploy/homeassistant/custom_components/aeolus` into the `custom_components` folder of Home Assistant's configuration, restart Home Assistant, and follow [its guide](../deploy/homeassistant/INTEGRATION.md) from "Before you add it".
+Copy `deploy/homeassistant/custom_components/aeolus_wifi_manager` into the `custom_components` folder of Home Assistant's configuration, restart Home Assistant, and follow [its guide](../deploy/homeassistant/INTEGRATION.md) from "Before you add it".
 
 ## What was run, and what was not
 

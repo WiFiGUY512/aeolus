@@ -32,8 +32,8 @@ from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
-from custom_components.aeolus.api import parse_address
-from custom_components.aeolus.const import (
+from custom_components.aeolus_wifi_manager.api import parse_address
+from custom_components.aeolus_wifi_manager.const import (
     CONF_ADDRESS,
     CONF_CONSIDER_HOME,
     CONF_FINGERPRINT,

@@ -100,7 +100,7 @@ Make a site for your APs, say `House`:
 Then adopt each AP into that site:
 
 1. Open **New APs**. Its list, "Waiting to be adopted", has each AP that joined.
-2. Open an AP, open **⋯** in its heading, and click **Move…**.
+2. Open an AP, and click **Adopt into a site…**.
 3. Choose your site, then **Review** and **Apply**.
 
 An adopted AP takes its settings from its site. It installs the packages Aeolus needs through the manager, which fetches each from OpenWrt once and keeps it, and restarts its Wi-Fi once.
@@ -137,6 +137,34 @@ Choose **Review**. Check which APs the change reaches. If the scope and network 
   - **On the manager host:** `aeolus-install --from $F.tar.gz`
   - **On the Proxmox host:** `sh $F/deploy/proxmox.sh --ctid <the container's ID>`
 - **What is kept:** the settings, the history and the certificate the APs check the manager against.
+
+## Taking Aeolus off an AP
+
+An AP can leave again without a factory reset. On the AP, as root:
+
+```sh
+aeolus-setup remove -n
+```
+
+says everything it would remove, change and leave, and changes nothing. Then one of:
+
+- **`aeolus-setup remove`** takes the agent off and leaves the AP running the config Aeolus last gave it, as an OpenWrt AP of its own. Nothing of its network or its Wi-Fi is reloaded, so no client is dropped.
+  - What the agent did stops with it, such as steering, channel tuning and a guest portal. The run names what your AP was using.
+  - A transmit power set in the manager lasts until the AP next restarts. After that each radio sends at its driver's own power, which is usually louder. Set it in LuCI if it matters.
+  - The packages the join installed stay installed, and a later sysupgrade does not bring them back. So set the Wi-Fi up again in LuCI before one.
+- **`aeolus-setup remove -r`** puts the AP's settings back as they were before it joined, then takes the agent off.
+  - The AP keeps a copy of its settings the first time it joins. An AP that joined with an older agent has none, and `-r` says so: use the line above, or restore a backup of your own with `sysupgrade -r <backup>` and a reboot.
+  - The old settings are checked before they stay: the AP must still reach its gateway by wire, and every radio that was serving must serve again. If not, the AP goes back to what Aeolus gave it, the agent runs again, and nothing is removed.
+  - The AP's address may change and your SSH session end. The run goes on without it. `/tmp/aeolus-removed.log` on the AP says what it did.
+  - An AP that had its Wi-Fi off before it joined, as OpenWrt comes, is not given those settings back unless you add `-w`.
+
+Either asks before it starts; `-y` does not ask.
+
+Then delete the AP in the manager, from its page. Do it in that order: an AP deleted in the manager while it still runs the agent enrolls again, and comes back in **New APs**.
+
+To come back instead, do not delete it: run the join line on the AP again. The manager knows the AP, and its page offers **Let it back in…**, which returns it as it was.
+
+What stays on the AP either way: the packages the join installed, the full wpad among them, and any SSH keys you set through the manager. The manager's own key is removed.
 
 ## When something is wrong
 

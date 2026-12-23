@@ -12,8 +12,8 @@ from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 
-from custom_components.aeolus.const import CONF_CONSIDER_HOME, CONF_TRACK_CLIENTS
-from custom_components.aeolus.diagnostics import async_get_config_entry_diagnostics
+from custom_components.aeolus_wifi_manager.const import CONF_CONSIDER_HOME, CONF_TRACK_CLIENTS
+from custom_components.aeolus_wifi_manager.diagnostics import async_get_config_entry_diagnostics
 
 from .conftest import BASE, load
 from .test_entities import _entity, _poll, _setup

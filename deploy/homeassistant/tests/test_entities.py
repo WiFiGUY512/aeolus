@@ -12,9 +12,9 @@ from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
-from custom_components.aeolus import async_remove_config_entry_device
-from custom_components.aeolus.const import DOMAIN
-from custom_components.aeolus.diagnostics import async_get_config_entry_diagnostics
+from custom_components.aeolus_wifi_manager import async_remove_config_entry_device
+from custom_components.aeolus_wifi_manager.const import DOMAIN
+from custom_components.aeolus_wifi_manager.diagnostics import async_get_config_entry_diagnostics
 
 from .conftest import ADDRESS, BASE, FINGERPRINT, TOKEN, TOKEN_ID
 

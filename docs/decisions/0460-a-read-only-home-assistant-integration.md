@@ -17,7 +17,7 @@ Three things about the manager decide how an integration must be made:
 
 ## Decision
 
-An integration, `custom_components/aeolus`, in `deploy/homeassistant/`. Its domain is `aeolus`. It is optional and apart from the app: either works without the other, and it watches a manager wherever that runs.
+An integration, `custom_components/aeolus`, in `deploy/homeassistant/`. Its domain is `aeolus`. (Since 0468 the folder and the domain are `aeolus_wifi_manager`: another integration in Home Assistant's Marketplace has `aeolus`. HACS, named below, is that Marketplace since Home Assistant 2026.11.) It is optional and apart from the app: either works without the other, and it watches a manager wherever that runs.
 
 - **It reads, and holds only what can read.**
   - It asks `GET /v1/aps`, `/v1/aps/alive`, `/v1/alerts` and `/v1/whoami` every 30 seconds, and `/v1/trees/locations` once, for the Org's name. Nothing else.

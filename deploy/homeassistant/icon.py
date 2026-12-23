@@ -76,7 +76,7 @@ if __name__ == "__main__":
     draw(250, 100, 76, os.path.join(here, "logo.png"))
     # The integration's own (0460): Home Assistant shows a custom
     # integration's brand/ pictures, at these sizes.
-    brand = os.path.join(os.path.dirname(here), "custom_components", "aeolus", "brand")
+    brand = os.path.join(os.path.dirname(here), "custom_components", "aeolus_wifi_manager", "brand")
     os.makedirs(brand, exist_ok=True)
     draw(256, 256, 184, os.path.join(brand, "icon.png"))
     draw(512, 512, 368, os.path.join(brand, "icon@2x.png"))

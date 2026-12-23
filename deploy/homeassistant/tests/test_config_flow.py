@@ -10,8 +10,8 @@ from homeassistant.config_entries import SOURCE_USER
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 
-from custom_components.aeolus.api import CannotConnect
-from custom_components.aeolus.const import (
+from custom_components.aeolus_wifi_manager.api import CannotConnect
+from custom_components.aeolus_wifi_manager.const import (
     CONF_ADDRESS,
     CONF_FINGERPRINT,
     CONF_TOKEN,
@@ -37,7 +37,7 @@ async def _to_account(hass: HomeAssistant, typed_fingerprint: str | None = None)
 async def test_a_viewer_is_taken_and_only_a_token_kept(hass, manager, fingerprint_shown) -> None:
     result = await _to_account(hass)
     assert result["step_id"] == "account"
-    with patch("custom_components.aeolus.async_setup_entry", return_value=True):
+    with patch("custom_components.aeolus_wifi_manager.async_setup_entry", return_value=True):
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"], {"account": "homeassistant", "password": PASSWORD}
         )
@@ -103,7 +103,7 @@ async def test_no_manager_there_and_a_bad_address(hass) -> None:
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_ADDRESS: "http://manager.example"})
     assert result["errors"] == {CONF_ADDRESS: "invalid_address"}
-    with patch("custom_components.aeolus.config_flow.async_fetch_fingerprint", side_effect=CannotConnect("refused")):
+    with patch("custom_components.aeolus_wifi_manager.config_flow.async_fetch_fingerprint", side_effect=CannotConnect("refused")):
         result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_ADDRESS: "manager.example"})
     assert result["errors"] == {"base": "cannot_connect"}
 
@@ -117,7 +117,7 @@ async def test_the_same_manager_is_not_added_twice(hass, manager, fingerprint_sh
 async def test_signing_in_again_takes_the_certificate_shown(hass, manager, entry) -> None:
     await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
-    with patch("custom_components.aeolus.config_flow.async_fetch_fingerprint", return_value=OTHER_FINGERPRINT):
+    with patch("custom_components.aeolus_wifi_manager.config_flow.async_fetch_fingerprint", return_value=OTHER_FINGERPRINT):
         result = await entry.start_reauth_flow(hass)
         assert result["step_id"] == "reauth_confirm"
         shown = result["description_placeholders"]
@@ -140,7 +140,7 @@ async def test_only_the_certificate_that_was_on_the_form_is_taken(hass, manager,
     await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     third = "EF:" * 31 + "EF"
-    with patch("custom_components.aeolus.config_flow.async_fetch_fingerprint", return_value=OTHER_FINGERPRINT):
+    with patch("custom_components.aeolus_wifi_manager.config_flow.async_fetch_fingerprint", return_value=OTHER_FINGERPRINT):
         result = await entry.start_reauth_flow(hass)
     assert result["description_placeholders"]["fingerprint"] == OTHER_FINGERPRINT
     aioclient_mock.clear_requests()
@@ -148,7 +148,7 @@ async def test_only_the_certificate_that_was_on_the_form_is_taken(hass, manager,
         f"{BASE}/v1/session",
         exc=aiohttp.ServerFingerprintMismatch(b"\xcd" * 32, b"\xef" * 32, "manager.example", 8443),
     )
-    with patch("custom_components.aeolus.config_flow.async_fetch_fingerprint", return_value=third):
+    with patch("custom_components.aeolus_wifi_manager.config_flow.async_fetch_fingerprint", return_value=third):
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"], {"account": "homeassistant", "password": PASSWORD}
         )

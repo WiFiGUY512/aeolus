@@ -68,7 +68,7 @@ https://github.com/WiFiGUY512/aeolus-homeassistant
 
 Install **Aeolus Wi-Fi Manager**, set a password in its Configuration, and start it. Its Log gives the line that joins an AP, and **Open Web UI** opens the manager. Steps 2 and 3 are the same.
 
-The same repository has an integration, installed through HACS, that shows your APs in Home Assistant. It only reads: it changes nothing on the manager or the APs.
+[An integration](https://github.com/WiFiGUY512/aeolus-homeassistant-integration), installed from Home Assistant's Marketplace (HACS, before Home Assistant 2026.11), shows your APs in Home Assistant. It only reads: it changes nothing on the manager or the APs.
 
 Both are an early version. Try them on a spare Home Assistant and a spare AP first. [Aeolus on Home Assistant](docs/home-assistant.md) has the steps, and [what was tested](docs/home-assistant-tests.md) says what was run and what was not.
 

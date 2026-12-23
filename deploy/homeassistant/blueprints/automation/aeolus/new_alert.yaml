@@ -19,7 +19,7 @@ blueprint:
       selector:
         entity:
           filter:
-            - integration: aeolus
+            - integration: aeolus_wifi_manager
               domain: event
     severities:
       name: Severities

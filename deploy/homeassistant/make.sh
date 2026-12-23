@@ -14,8 +14,7 @@
 #	--repo <owner/name>  the GitHub repository this one will be, for the
 #	                links in its README; else WiFiGUY512/aeolus-homeassistant
 #
-# What it makes is a directory Home Assistant takes as a repository, and
-# HACS as an integration's (0460: custom_components/aeolus, read-only), with
+# What it makes is a directory Home Assistant takes as a repository, with
 # the app in aeolus/: this directory's files, the manager of each
 # architecture out of its release file, checked against SHA256SUMS, and the
 # release's version in config.yaml. Copied into Home Assistant's local_apps
@@ -99,23 +98,9 @@ esac
 sed -e "s/^version: dev\$/version: \"$app\"/" -e "s/^name: \\(.*\\)\$/name: \\1$name/" "$here/aeolus/config.yaml" >"$out/aeolus/config.yaml"
 grep -q "^version: \"$app\"\$" "$out/aeolus/config.yaml" || die "config.yaml has no version to stamp"
 
-# The read-only integration (0460) goes beside the app, where HACS looks for
-# one: custom_components/ and hacs.json at the top. One repository is both.
-rm -rf "$out/custom_components" "$out/examples" "$out/blueprints"
-mkdir -p "$out/custom_components"
-cp -R "$here/custom_components/aeolus" "$out/custom_components/"
-find "$out/custom_components" -name __pycache__ -prune -exec rm -rf {} +
-cp -R "$here/examples" "$out/examples"
-cp "$here/hacs.json" "$out/"
-# The blueprints, each told where it came from: Home Assistant imports one
-# by that address, and can fetch it again from there. The branch is main.
-mkdir -p "$out/blueprints/automation/aeolus"
-for f in "$here"/blueprints/automation/aeolus/*.yaml; do
-	b=$(basename "$f")
-	awk -v u="https://github.com/$repo/blob/main/blueprints/automation/aeolus/$b" '{ print } /^  domain: automation$/ { print "  source_url: " u }' "$f" >"$out/blueprints/automation/aeolus/$b"
-	grep -q "^  source_url: https://github.com/$repo/blob/main/blueprints/automation/aeolus/$b\$" "$out/blueprints/automation/aeolus/$b" || die "$b has no place for its address"
-done
-cp "$here/INTEGRATION.md" "$out/"
+# The integration has a repository of its own, made by make-integration.sh
+# (0468). What an earlier run of this left of it here goes.
+rm -rf "$out/custom_components" "$out/examples" "$out/blueprints" "$out/hacs.json" "$out/INTEGRATION.md"
 # The licence goes with it: at the tree's top in the public tree, and where
 # the export takes it from in the lab's.
 licence=
@@ -124,15 +109,11 @@ for f in "$here/../../LICENSE" "$here/../../cmd/publish/LICENSE"; do
 done
 [ -n "$licence" ] || die "no LICENSE found for the repository: it is not made without one"
 cp "$licence" "$out/LICENSE"
-# The repository's front page, with its own address in the links. What it
-# says of the integration on a running Home Assistant is true only once
-# that was done: it says "not yet" until this line is changed with it.
+# The repository's front page, with its own address in the links.
 url=https://github.com/$repo
 enc=$(printf %s "$url" | sed -e 's|:|%3A|g' -e 's|/|%2F|g')
-sed -e "s|@REPO_URL_ENCODED@|$enc|g" -e "s|@REPO_URL@|$url|g" -e 's|@INTEGRATION_ON_HA@|Not yet loaded into a running Home Assistant by its author|' "$here/REPOSITORY.md" >"$out/README.md"
+sed -e "s|@REPO_URL_ENCODED@|$enc|g" -e "s|@REPO_URL@|$url|g" "$here/REPOSITORY.md" >"$out/README.md"
 ! grep -q '@[A-Z_]*@' "$out/README.md" || die "REPOSITORY.md has a placeholder make.sh does not fill"
-sed "s/\"version\": \"0.0.0\"/\"version\": \"$app\"/" "$here/custom_components/aeolus/manifest.json" >"$out/custom_components/aeolus/manifest.json"
-grep -q "\"version\": \"$app\"" "$out/custom_components/aeolus/manifest.json" || die "manifest.json has no version to stamp"
 
 if [ -n "$image" ]; then
 	# A test build is never one to publish: its version is no release's.

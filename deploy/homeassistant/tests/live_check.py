@@ -24,7 +24,7 @@ import aiohttp
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from custom_components.aeolus.api import (  # noqa: E402
+from custom_components.aeolus_wifi_manager.api import (  # noqa: E402
     AeolusClient,
     AeolusError,
     CannotConnect,

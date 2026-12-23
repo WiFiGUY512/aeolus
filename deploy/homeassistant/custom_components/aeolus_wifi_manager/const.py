@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-DOMAIN = "aeolus"
+DOMAIN = "aeolus_wifi_manager"
 
 DEFAULT_PORT = 8443
 SCAN_INTERVAL = timedelta(seconds=30)

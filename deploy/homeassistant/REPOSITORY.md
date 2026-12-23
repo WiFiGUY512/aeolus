@@ -4,12 +4,12 @@
 
 [Aeolus](https://github.com/WiFiGUY512/aeolus) manages OpenWrt access points from one place: the same networks, passwords and VLANs on every access point, whoever made it. It is self-hosted and open source ([AGPL-3.0](LICENSE)), with no per-AP charges, no account and no cloud. Your access points keep serving Wi-Fi by themselves when the manager, or Home Assistant, is off.
 
-This repository puts it on Home Assistant, in two pieces. Use either, or both:
+This repository puts the manager on Home Assistant OS, as an app. An integration, from a repository of its own, shows your Wi-Fi in Home Assistant. Use either, or both:
 
 | | What it is | Install with |
 |---|---|---|
 | **Aeolus Wi-Fi Manager** (an app) | The manager itself, running on Home Assistant OS. Opened with **Open Web UI** | Home Assistant's app store, from this repository |
-| **Aeolus** (an integration) | Your access points, alerts and client counts as entities, for dashboards and automations, and who is home if you turn that on. Read-only | HACS, from this repository |
+| **Aeolus Wi-Fi Manager** (an integration) | Your access points, alerts and client counts as entities, for dashboards and automations, and who is home if you turn that on. Read-only | The Marketplace, from [its own repository](https://github.com/WiFiGUY512/aeolus-homeassistant-integration) |
 
 Want a look first? [The guided demo](https://wifiguy512.github.io/aeolus/tour.html) is a made-up hotel's Wi-Fi, in your browser, with nothing to install.
 
@@ -38,22 +38,9 @@ The app's **Documentation** tab has the rest: checking the certificate, adding a
 
 Give Home Assistant a fixed address first (a DHCP reservation will do). Each access point keeps the address it joined at.
 
-## Install the integration
+## The integration
 
-In HACS, add `@REPO_URL@` as a custom repository of the type **Integration**, install **Aeolus**, and restart Home Assistant. Then **Settings > Devices & services > Add integration > Aeolus**.
-
-It asks for three things: the manager's address, your word that the certificate it shows is your manager's, and an Aeolus account whose only role is **viewer**. It refuses an account that can change anything, and keeps a token, never the password. [INTEGRATION.md](INTEGRATION.md) has every entity, and what each step is for.
-
-Two automations, ready to import:
-
-| | |
-|---|---|
-| **An access point is down**, and back | [![Import this blueprint.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=@REPO_URL_ENCODED@%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Faeolus%2Faccess_point_down.yaml) |
-| **A new alert** | [![Import this blueprint.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=@REPO_URL_ENCODED@%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Faeolus%2Fnew_alert.yaml) |
-
-[examples/](examples) has a dashboard view to start from.
-
-**Who is home** is off until you turn it on, in the integration's **Configure**. Then each Wi-Fi client can be a presence tracker, and you choose which ones.
+[Aeolus Wi-Fi Manager for Home Assistant](https://github.com/WiFiGUY512/aeolus-homeassistant-integration) shows your access points, alerts and client counts as entities, and has two automations ready to import. It only reads. It is installed from Home Assistant's Marketplace, and its page has the steps.
 
 ## Why it is not in the sidebar
 
@@ -70,7 +57,7 @@ An access point that has a Bluetooth radio can lend it to Home Assistant as a Bl
 | The app on Home Assistant OS 18.4, a virtual machine, x86-64 | Install, first start, restarts, the watchdog, backup, restore, replacement, update and back: passed |
 | The app from this repository | On the same virtual machine, with v0.433.0: this repository added, the app installed with its image pulled, and started: passed. Then updated to v0.434.0 from this repository, and, removed with its data, restored from Home Assistant's backup: passed, with the same certificate each time. Neither release changes what the manager keeps |
 | The app's image on arm64 | Passed **under emulation**. Not yet on a Raspberry Pi or any arm64 hardware |
-| The integration | Home Assistant's test harness, on Home Assistant 2026.2 and 2026.10, and Home Assistant's core against a real manager: passed. @INTEGRATION_ON_HA@ |
+| The integration | Home Assistant's test harness, on Home Assistant 2026.2 and 2026.10, and Home Assistant's core against a real manager: passed. Not yet installed from the Marketplace into a running Home Assistant by its author |
 | With an access point | Once: an Arista C-200 joined to the app's manager with the one line, adopted, a network and a guest network on its own VLAN broadcast, a PC on each. Home Assistant's core then showed the access point, counted the client, and saw the access point go down and come back: passed. One access point, one make, one client |
 | Presence | That one client showed as home, on its access point. Leaving, and more than one client, in Home Assistant's test harness only, with made-up clients |
 | The manager itself | In daily use on the author's own network, on Arista, OpenWrt One and Netgear access points |

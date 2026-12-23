@@ -29,8 +29,8 @@ from homeassistant.helpers import entity_registry as er
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.aeolus.api import AeolusClient, InvalidAuth, parse_address, parse_fingerprint
-from custom_components.aeolus.const import (
+from custom_components.aeolus_wifi_manager.api import AeolusClient, InvalidAuth, parse_address, parse_fingerprint
+from custom_components.aeolus_wifi_manager.const import (
     CONF_ACCOUNT,
     CONF_ADDRESS,
     CONF_CONSIDER_HOME,

@@ -78,7 +78,7 @@ On Home Assistant OS 18.4 (Supervisor 2026.12.4, Core 2026.12.3, Docker 29.8.2),
 | Presence with more than one client, a client leaving, or a client moving between access points, for real | | Untested: these are simulated above | |
 | The integration in a running Home Assistant, seen in its pages | | Untested | |
 | Home Assistant 2026.12 | | Untested: the test harness does not carry it yet | |
-| Install through HACS; a blueprint imported from its button | | Untested. The repository is there since 2026-12-22, and both files answer at the addresses the buttons name; neither button was pressed in a Home Assistant | |
+| Install from the Marketplace, or through HACS before Home Assistant 2026.11; a blueprint imported from its button | | Untested. The repository is there since 2026-12-22, and both files answer at the addresses the buttons name; neither button was pressed in a Home Assistant | |
 
 ## With access points
 
@@ -90,7 +90,7 @@ Run once, on 2026-12-20, with the access point's owner's say: an Arista C-200 (t
 | Adopted: moved into a site | Passed: running what the manager gave it 25 s later | The same |
 | A test network of the site (WPA2, on a VLAN), broadcast, and a client on it | Passed: the access point said it ran the change 60 s after it was made, with the network on the air on both bands; the client joined in under a second and had its address 2 s later | **Physical** access point and client |
 | From the join line to a client online | 5 minutes 14 seconds, the time between steps included; the access point's own part of it was about 100 seconds | The same. Not the published steps on a clean Home Assistant: see the next row |
-| A clean Home Assistant, following the published steps, to a first client online, timed | Blocked: nothing is published | |
+| A clean Home Assistant, following the published steps, to a first client online, timed | Untested | The steps are published since 2026-12-22; nobody outside has followed them yet |
 | A guest network on its own VLAN, its clients let to the internet alone | Passed: the client had an address of that VLAN's own range; none of three pings each to a host on the wired network, the manager on another VLAN, or its own gateway was answered, and all three to each of two internet addresses were. The access point's own rules were read, and refuse local addresses from that network | **Physical** access point and client |
 | The access point put back on the manager it came from | Passed: its kept token was taken, with nothing to approve; the same settings version, its household networks on the air again within a minute, its 22 settings files holding the same lines as before, and its own clients joining it again | **Physical** |
 | A second access point of another make joined beside it | Blocked: one access point was lent | |
