@@ -52,7 +52,7 @@ It asks for a name for your setup (the Org), your account and a password. At the
 
 **2. Join each AP.** As root on the AP (`ssh root@<the AP's address>`), paste the line the installer printed. The AP waits in **New APs**.
 
-**3. Adopt the APs and add a network.** Open the manager's address, sign in, and make a site. **Move…** each AP from New APs into it, then click **Add a network** on the site's **Networks** tab.
+**3. Adopt the APs and add a network.** Open the manager's address, sign in, and make a site. Open each AP in New APs and click **Adopt into a site…**, then click **Add a network** on the site's **Networks** tab.
 
 [Getting started](docs/getting-started.md) walks through each step, and what to do when something is wrong. From a checkout of this repository, `sh deploy/install.sh` builds the manager first.
 
