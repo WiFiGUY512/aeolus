@@ -5,7 +5,7 @@
 // network each is part of: Thread's, which a home hub makes or gives, and
 // Zigbee's, which is the hub's own. Bluetooth has none.
 
-import { h } from '../dom.js';
+import { h, heading } from '../dom.js';
 import { ago, origin } from '../format.js';
 import { followButton } from './follow.js';
 import { bluetooth } from './health.js';
@@ -290,13 +290,13 @@ export function iotNetworks(rows, isAP) {
 						h('td', { class: 'mono' }, t.backbone || '—'));
 				}))),
 			attached && (neighbours.length ? h('div', { class: 'widetable' }, h('table', { class: 'list' },
-				h('tr', null, ['Neighbour', 'RLOC16', 'Extended address', 'Heard', 'Signal'].map((x) => h('th', null, x))),
+				h('tr', null, ['Neighbour', 'RLOC16', 'Extended address', 'Heard', ['Signal', 'dBm']].map((x) => heading(x))),
 				neighbours.map((n) => h('tr', null,
 					h('td', null, n.role || '—'),
 					h('td', { class: 'mono' }, n.rloc16 ? `0x${n.rloc16}` : '—'),
 					h('td', { class: 'mono' }, n.extaddr || '—'),
 					h('td', { class: 'nowrap' }, n.age != null ? `${n.age} s ago` : '—'),
-					h('td', { class: 'nowrap' }, n.rssi != null ? `${n.rssi} dBm` : '—')))))
+					h('td', { class: 'nowrap' }, n.rssi ?? '—')))))
 				: h('p', { class: 'sub pad' }, one.neighbors ? `${one.neighbors} neighbours, not listed.` : 'It is alone on its network.'))),
 		zigbees.length > 0 && h('section', { class: 'panel' },
 			h('h2', null, 'Zigbee network', h('span', { class: 'note', title: 'The AP is the radio. The Zigbee network, its channel and its devices are kept by the software that uses the radio, as Home Assistant (ZHA) or Zigbee2MQTT.' }, 'kept by the home hub: the AP is its radio')),
@@ -343,14 +343,14 @@ function meshPanels(meshes, isAP, where) {
 		h('section', { class: 'panel' },
 			h('h2', null, 'The Thread mesh', h('span', { class: 'note', title: 'The network’s routers, and the children of the border routers here: each by its addresses in the mesh, how well it is heard (0 to 3) and how strongly, where the AP hears it itself.' }, 'routers, and these border routers’ children')),
 			h('div', { class: 'widetable' }, h('table', { class: 'list' },
-				h('tr', null, [!isAP && 'Said by', 'Network', 'What', 'RLOC16', 'Extended address', 'Link quality', 'Signal', 'Heard'].filter(Boolean).map((x) => h('th', null, x))),
+				h('tr', null, [!isAP && 'Said by', 'Network', 'What', 'RLOC16', 'Extended address', 'Link quality', ['Signal', 'dBm'], 'Heard'].filter(Boolean).map((x) => heading(x))),
 				nodes.map(({ ap, net, n, kind }) => h('tr', null, where(ap),
 					h('td', null, net || '—'),
 					h('td', null, kind),
 					h('td', { class: 'mono' }, n.rloc16 ? `0x${n.rloc16}` : '—'),
 					h('td', { class: 'mono' }, n.extaddr || '—'),
 					h('td', { class: 'nowrap' }, n.self ? '—' : lq(n)),
-					h('td', { class: 'nowrap' }, n.avg_rssi != null ? `${n.avg_rssi} dBm` : '—'),
+					h('td', { class: 'nowrap' }, n.avg_rssi ?? '—'),
 					h('td', { class: 'nowrap' }, n.self || n.age == null ? '—' : `${n.age} s ago`)))))),
 	];
 }
@@ -386,14 +386,14 @@ export function iotClients(rows, isAP, which) {
 	return [h('section', { class: 'panel' },
 		h('h2', null, 'Thread devices', h('span', { class: 'note', title: 'Those each AP’s border router hears itself: its children and the routers next to it, by its last report. A device further in the mesh, behind another router, is not said by the AP yet.' }, 'heard by the border routers here')),
 		heard.length > 0 && h('div', { class: 'widetable' }, h('table', { class: 'list' },
-			h('tr', null, [!isAP && 'Heard by', 'Network', 'Extended address', 'RLOC16', 'Role', 'Heard', 'Signal'].filter(Boolean).map((x) => h('th', null, x))),
+			h('tr', null, [!isAP && 'Heard by', 'Network', 'Extended address', 'RLOC16', 'Role', 'Heard', ['Signal', 'dBm']].filter(Boolean).map((x) => heading(x))),
 			heard.map(({ ap, n, net }) => h('tr', null, where(ap),
 				h('td', null, net || '—'),
 				h('td', { class: 'mono' }, n.extaddr || '—'),
 				h('td', { class: 'mono' }, n.rloc16 ? `0x${n.rloc16}` : '—'),
 				h('td', null, n.role || '—'),
 				h('td', { class: 'nowrap' }, n.age != null ? `${n.age} s ago` : '—'),
-				h('td', { class: 'nowrap' }, n.rssi != null ? `${n.rssi} dBm` : '—'))))),
+				h('td', { class: 'nowrap' }, n.rssi ?? '—'))))),
 		!heard.length && h('div', { class: 'empty' }, !ts.length ? (isAP ? 'This AP has no Thread radio, or its border router is off.' : 'No AP here runs a Thread border router.')
 			: ts.some((x) => x.r.thread.provisioned) ? 'No Thread device is heard yet: the border router is alone on its network.' : 'No Thread network is on the border router yet.'))];
 }

@@ -64,7 +64,8 @@ export async function heardPanel(under) {
 	const row = (d) => h('tr', null,
 		h('td', { class: 'nowrap' }, d.now ? h('span', { class: 'chip ok', title: 'Heard in the last quarter hour' }, 'now') : h('span', { class: 'sub' }, ago(d.last))),
 		h('td', null, clientLink(d.mac, called(d.mac) || d.name || d.host || d.mac),
-			h('div', { class: 'sub' }, [d.mac !== (called(d.mac) || d.name || d.host || d.mac) && d.mac, d.maker, d.kind, d.private && 'private address'].filter(Boolean).join(' · '))),
+			d.mac !== (called(d.mac) || d.name || d.host || d.mac) && h('div', { class: 'sub mono' }, d.mac),
+			h('div', { class: 'sub' }, [d.maker, d.kind, d.private && 'private address'].filter(Boolean).join(' · '))),
 		h('td', null, h('div', { class: 'chiprow flush' }, asks(d.asks))),
 		h('td', null, heardBy(d)),
 		h('td', null, wasOn(d)));

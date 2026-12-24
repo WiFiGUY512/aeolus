@@ -10,7 +10,7 @@
 // - Where it stayed, its sessions over the last day or week, from the APs'
 //   state reports (0103).
 
-import { h, link } from '../dom.js';
+import { h, heading, link } from '../dom.js';
 import { spanPicker } from '../chart.js';
 import { get } from '../api.js';
 import { redrawNow } from '../refresh.js';
@@ -478,15 +478,15 @@ export async function clientPage(ctx, mac, tab, at) {
 				: 'from the APs’ reports every few minutes')),
 		sessions.length
 			? h('div', { class: 'widetable scrollbox' }, h('table', { class: 'list dense' },
-				h('tr', null, ['From', 'For', 'Where', 'Band', 'Network', 'Signal', 'Rate', 'Retries', 'Address'].map((t) => h('th', t === 'Retries' ? { title: 'Over its busy minutes alone' } : null, t))),
+				h('tr', null, ['From', 'For', 'Where', 'Band', 'Network', ['Signal', 'dBm'], ['Rate', 'Mbit/s'], 'Retries', 'Address'].map((t) => heading(t, t === 'Retries' ? { title: 'Over its busy minutes alone' } : null))),
 				sessions.map((s) => h('tr', null,
 					h('td', { class: 'mono' }, dateTime(s.from)),
 					h('td', null, span(s)),
 					h('td', null, link(`/aps/${encodeURIComponent(s.ap)}/clients`, where(ctx, s.ap, s.name))),
 					h('td', null, bandName(s.band) || '—', s.gen && h('span', { class: 'sub' }, ` · 802.11${s.gen}`)),
 					h('td', null, s.ssid || s.network || '—'),
-					h('td', null, s.signal_avg != null ? `${s.signal_avg} dBm` : '—', s.signal_min != null && s.signal_min !== s.signal_max && h('span', { class: 'sub' }, ` (${s.signal_min} to ${s.signal_max})`)),
-					h('td', null, s.tx_rate ? `${Math.round(s.tx_rate)} Mbit/s` : '—'),
+					h('td', null, s.signal_avg ?? '—', s.signal_min != null && s.signal_min !== s.signal_max && h('span', { class: 'sub' }, ` (${s.signal_min} to ${s.signal_max})`)),
+					h('td', null, s.tx_rate ? String(Math.round(s.tx_rate)) : '—'),
 					h('td', { title: s.retries != null
 						? `Sent again, of what was sent to it, over the ${s.busy_minutes === 1 ? 'minute' : `${s.busy_minutes} minutes`} it moved a megabyte or more`
 						: 'No minute it moved a megabyte in: idle, what is sent again is mostly rate control trying faster rates' }, s.retries != null ? `${Math.round(s.retries * 100)}%` : '—'),

@@ -4,7 +4,7 @@
 // it off and why, as the AP's hostapd frames said, and how strongly the AP
 // last heard it. Folded away until asked for: the tile says how it stands.
 
-import { h } from '../dom.js';
+import { h, heading } from '../dom.js';
 import { get } from '../api.js';
 import { ago, bandName, plural } from '../format.js';
 import { clientLink } from './journey.js';
@@ -59,7 +59,7 @@ export async function leavingPanel(params, open = false) {
 		!one && h('td', null, clientLink(l.mac, called(l.mac) || l.mac)),
 		h('td', null, `${l.ap_name || l.ap} ${bandName(l.band)}`),
 		h('td', null, l.words, l.reason_words && h('span', { class: 'sub' }, ` · ${l.by === 'client' ? 'it said' : 'reason'}: ${l.reason_words}`)),
-		h('td', { class: 'mono nowrap sub' }, l.signal != null ? `${l.signal} dBm` : ''),
+		h('td', { class: 'mono nowrap sub' }, l.signal ?? ''),
 		h('td', { class: 'sub nowrap' }, then(l)));
 	return h('details', { class: 'panel logpanel', open },
 		h('summary', null, h('h2', null, one ? 'Left' : 'Why clients left', h('span', { class: 'note' },
@@ -68,6 +68,6 @@ export async function leavingPanel(params, open = false) {
 		dropping,
 		lines,
 		h('table', { class: 'list' },
-			h('tr', null, ['When', ...(one ? [] : ['Client']), 'Left', 'Why', 'Heard at', 'Then'].map((t) => h('th', null, t))),
+			h('tr', null, ['When', ...(one ? [] : ['Client']), 'Left', 'Why', ['Heard at', 'dBm'], 'Then'].map((t) => heading(t))),
 			v.latest.map(row)));
 }

@@ -6,7 +6,7 @@
 // (0321), pinning to one (0319), or coverage. One band at a time, by the
 // page's band picker (Griff, 2026-10-22).
 
-import { h } from '../dom.js';
+import { h, heading } from '../dom.js';
 import { spanPicker } from '../chart.js';
 import { get } from '../api.js';
 import { ago, bandName, minutesSaid } from '../format.js';
@@ -48,7 +48,7 @@ export async function stickyPanel(id, band) {
 	const about = h('p', { class: 'sub pad' }, `A client is listed where it spent half an hour or more heard at ${r.weak} dBm or weaker on one AP, on ${band && band !== 'all' ? bandName(band) : 'a band'}, over the last ${{ 24: 'day', 72: '3 days', 168: 'week' }[r.hours] || `${r.hours} hours`}. It is sticky where it had somewhere better: another AP heard it 10 dB or more better over ten minutes or more, or it moved to another AP and was heard there 15 dB or more stronger the next minute, so it was within that AP’s reach while it held on. The one there now first.`);
 	if (!rows.length)
 		return h('section', { class: 'panel' }, head, about, h('p', { class: 'sub pad' }, `No client held on weakly here${band && band !== 'all' ? ` on ${bandName(band)}` : ''}.`));
-	const signal = (s) => h('span', { class: s <= r.weak ? 'chip warn mono' : 'mono' }, `${s} dBm`);
+	const signal = (s) => h('span', { class: s <= r.weak ? 'chip warn mono' : 'mono' }, String(s));
 	const rule = (c) => {
 		const bits = [];
 		if (c.rule) bits.push(c.rule.alone ? 'Left alone' : c.rule.nearest ? 'Nearest AP' : `Pinned to ${c.rule.aps.map((a) => a.name).join(', ')}`);
@@ -63,7 +63,7 @@ export async function stickyPanel(id, band) {
 	};
 	return h('section', { class: 'panel' }, head, about,
 		h('table', { class: 'list' },
-			h('tr', null, ['Client', 'Held on', 'Weak for', 'Its signal there', 'Better', 'What may help'].map((t) => h('th', null, t))),
+			h('tr', null, ['Client', 'Held on', 'Weak for', ['Its signal there', 'dBm'], 'Better', 'What may help'].map((t) => heading(t))),
 			rows.map((c) => h('tr', { class: c.class === 'sticky' ? '' : 'plain' },
 				h('td', null, clientLink(c.mac, c.name || called(c.mac, c.host) || c.mac),
 					c.bands.length === 1 && h('div', { class: 'sub', title: 'Seen on this band alone over these hours: never sent to another band' }, `${bandName(c.bands[0])} only`)),

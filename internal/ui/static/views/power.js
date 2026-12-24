@@ -7,7 +7,7 @@
 // took a step down badly, the page offers the two answers: guard them, or
 // ignore them.
 
-import { h, link } from '../dom.js';
+import { h, heading, link } from '../dom.js';
 import { bandName, ago, value } from '../format.js';
 import { get } from '../api.js';
 import { called } from '../names.js';
@@ -29,7 +29,8 @@ const pct = (r) => (r == null ? '—' : `${Math.round(r * 100)}%`);
 
 // hears is what a lonely client hears of its AP: as it says itself (802.11k)
 // plainly, else reckoned, with ≈; hearsHow says which.
-const hears = (c) => `${c.measured ? '' : '≈'}${c.est} dBm`;
+const heard = (c) => `${c.measured ? '' : '≈'}${c.est}`;
+const hears = (c) => `${heard(c)} dBm`;
 const hearsHow = (c) => (c.measured
 	? 'As the client says itself: it measured the AP\'s beacons when asked (802.11k)'
 	: 'Reckoned from how strongly the AP hears it, at the AP\'s power, taking the client to send at 15 dBm: it cannot be asked (no 802.11k)');
@@ -170,15 +171,15 @@ function lonelyPanel(radios, band) {
 	const lines = radios.flatMap(({ a, r }) => (r.lonely || []).map((c, i) => h('tr', null,
 		h('td', null, i === 0 && (band ? a.name : `${a.name} · ${bandName(r.band)}`)),
 		h('td', null, called(c.mac, c.host) || h('span', { class: 'mono' }, c.mac)),
-		h('td', { class: 'mono', title: hearsHow(c) }, hears(c), c.est < a.client_floor && [' ', h('span', { class: 'chip warn' }, `below ${a.client_floor}`)]),
-		h('td', { class: 'mono' }, `${c.signal} dBm`),
-		h('td', { class: 'mono' }, c.other != null ? `${c.other} dBm` : h('span', { class: 'sub' }, 'none')),
-		h('td', { class: 'mono' }, `${c.need} dBm`))));
+		h('td', { class: 'mono', title: hearsHow(c) }, heard(c), c.est < a.client_floor && [' ', h('span', { class: 'chip warn' }, `below ${a.client_floor}`)]),
+		h('td', { class: 'mono' }, String(c.signal)),
+		h('td', { class: 'mono' }, c.other ?? h('span', { class: 'sub' }, 'none')),
+		h('td', { class: 'mono' }, String(c.need)))));
 	if (!lines.length) return null;
 	return h('section', { class: 'panel' },
 		h('h2', null, 'Lonely clients', h('span', { class: 'note' }, 'no other AP hears them 3 dB better; on for 30 min or more')),
 		h('table', { class: 'list' },
-			h('tr', null, [band ? 'AP' : 'Radio', 'Client', 'It hears the AP', 'The AP hears it', 'Best elsewhere', 'Power it needs'].map((c) => h('th', null, c))),
+			h('tr', null, [band ? 'AP' : 'Radio', 'Client', ['It hears the AP', 'dBm'], ['The AP hears it', 'dBm'], ['Best elsewhere', 'dBm'], ['Power it needs', 'dBm']].map((c) => heading(c))),
 			lines));
 }
 

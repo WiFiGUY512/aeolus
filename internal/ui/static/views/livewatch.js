@@ -12,7 +12,7 @@
 // keeps the page from redrawing under it (data-editing), as a form does,
 // and stops when its Stop is pressed or the page is left.
 
-import { h, link, svg } from '../dom.js';
+import { h, heading, link, svg } from '../dom.js';
 import { lines } from '../api.js';
 import { bandName } from '../format.js';
 import { called } from '../names.js';
@@ -155,7 +155,8 @@ function again(points) {
 function draw(w) {
 	if (w.box?.isConnected) {
 		w.lost = null;
-		w.box.replaceChildren(...body(w));
+		// The page's own replaceChildren writes "null" and "false" out.
+		w.box.replaceChildren(...body(w).filter(Boolean));
 		return;
 	}
 	w.lost ??= Date.now();
@@ -177,17 +178,17 @@ function body(w) {
 	const pick = h('span', { class: 'segmented', role: 'group', 'aria-label': 'How many clients come first' }, TOPS.map((n) => h('button', {
 		type: 'button', class: n === top ? 'on' : null, 'aria-pressed': String(n === top), onclick: () => { top = n; draw(w); },
 	}, `Top ${n}`)));
-	const head = (line) => h('tr', null, ['Client', 'AP', 'Signal', 'Hears the AP', 'Rate', 'Retried, 30 s', 'Data now', ...(line ? ['Last 5 minutes'] : [])].map((c) => h('th', null, c)));
+	const head = (line) => h('tr', null, ['Client', 'AP', ['Signal', 'dBm'], ['Hears the AP', 'dBm'], ['Rate', 'Mbit/s'], 'Retried, 30 s', 'Data now', ...(line ? ['Last 5 minutes'] : [])].map((c) => heading(c)));
 	const row = (l, line) => {
 		const c = l[l.length - 1], r = again(l.slice(-6)), mbps = rate(c);
 		return h('tr', null,
 			h('td', null, called(c.mac, c.host) || h('span', { class: 'mono' }, c.mac), c.ssid && h('div', { class: 'sub' }, c.ssid)),
 			h('td', null, c.ap_name),
-			h('td', { class: 'mono', title: 'how strongly the AP hears it' }, c.signal != null ? `${c.signal} dBm` : '—'),
+			h('td', { class: 'mono', title: 'how strongly the AP hears it' }, c.signal ?? '—'),
 			// As it says itself (802.11k), where it can.
-			h('td', { class: 'mono', title: 'as the client says itself, when asked (802.11k)' }, c.heard != null ? `${c.heard} dBm` : h('span', { class: 'sub' }, '—')),
+			h('td', { class: 'mono', title: 'as the client says itself, when asked (802.11k)' }, c.heard ?? h('span', { class: 'sub' }, '—')),
 			h('td', { class: 'mono', title: 'what the AP sends it at, and what it sends at' }, c.tx_rate != null ? `${Math.round(c.tx_rate)}` : '—',
-				h('span', { class: 'sub' }, c.rx_rate != null ? ` / ${Math.round(c.rx_rate)} Mbit/s` : ' Mbit/s')),
+				c.rx_rate != null && h('span', { class: 'sub' }, ` / ${Math.round(c.rx_rate)}`)),
 			h('td', { class: 'mono' }, r == null ? h('span', { class: 'sub' }, 'little sent') : `${r.toFixed(1)}%`),
 			h('td', { class: 'mono' }, mbps > 0 ? mbit(mbps) : h('span', { class: 'sub' }, 'idle')),
 			line && h('td', null, dataSpark(l)));

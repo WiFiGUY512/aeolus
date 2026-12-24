@@ -3,7 +3,7 @@
 // folders set (Settings, Client health). A part of a folder's Clients of
 // its own; each count narrows the list to its clients.
 
-import { h, link } from '../dom.js';
+import { h, heading, link } from '../dom.js';
 import { spanPicker } from '../chart.js';
 import { get } from '../api.js';
 import { ago, bandName } from '../format.js';
@@ -61,17 +61,17 @@ export async function healthPanel(id) {
 		where.length > 0 && h('span', null, ' With a fault: ', where.join('; '), '.'));
 	const rows = r.list.filter((c) => !view.cause || c.causes.includes(view.cause));
 	if (!rows.length) return h('section', { class: 'panel' }, head, counts, about, h('p', { class: 'sub pad' }, 'No client here has a fault by these lines.'));
-	const num = (v, unit, bad) => (v == null ? h('span', { class: 'sub' }, '—') : h('span', { class: bad ? 'chip warn mono' : 'mono' }, `${v} ${unit}`));
+	const num = (v, bad) => (v == null ? h('span', { class: 'sub' }, '—') : h('span', { class: bad ? 'chip warn mono' : 'mono' }, String(v)));
 	return h('section', { class: 'panel' }, head, counts, about,
 		h('table', { class: 'list wraps' },
-			h('tr', null, ['Client', 'On', 'Band', 'Signal', 'Rate', 'Sent again', 'What'].map((t) => h('th', null, t))),
+			h('tr', null, ['Client', 'On', 'Band', ['Signal', 'dBm'], ['Rate', 'Mbit/s'], ['Sent again', '%'], 'What'].map((t) => heading(t))),
 			rows.map((c) => h('tr', null,
 				h('td', null, clientLink(c.mac, c.name || c.mac), c.name && h('div', { class: 'sub mono' }, c.mac)),
 				h('td', null, h('div', { class: 'nowrap' }, c.ap_name), h('div', { class: 'sub nowrap' }, [c.ssid, `last ${ago(c.last)}`].filter(Boolean).join(' · '))),
 				h('td', { class: 'nowrap' }, c.band ? bandName(c.band) : h('span', { class: 'sub' }, '—')),
-				h('td', { class: 'nowrap' }, num(c.signal, 'dBm', c.causes.includes('weak'))),
-				h('td', { class: 'nowrap' }, num(c.rate != null ? Math.round(c.rate) : null, 'Mbit/s', c.causes.includes('slow'))),
-				h('td', { class: 'nowrap', title: c.busy ? `over ${c.busy} busy minute${c.busy === 1 ? '' : 's'}` : null }, num(c.resent != null ? Math.round(c.resent * 100) : null, '%', c.causes.includes('resent'))),
+				h('td', { class: 'nowrap' }, num(c.signal, c.causes.includes('weak'))),
+				h('td', { class: 'nowrap' }, num(c.rate != null ? Math.round(c.rate) : null, c.causes.includes('slow'))),
+				h('td', { class: 'nowrap', title: c.busy ? `over ${c.busy} busy minute${c.busy === 1 ? '' : 's'}` : null }, num(c.resent != null ? Math.round(c.resent * 100) : null, c.causes.includes('resent'))),
 				h('td', null, c.causes.map((k) => {
 					const [label, cls, what] = CAUSES[k] || [k, '', ''];
 					return [h('span', { class: `chip ${cls}`, title: what }, label), ' '];

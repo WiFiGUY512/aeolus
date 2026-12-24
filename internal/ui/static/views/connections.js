@@ -6,7 +6,7 @@
 // Locations, and one that failed has its capture nested in it (0147). They
 // are listed on the client's own page, a line each (0222).
 
-import { h, link } from '../dom.js';
+import { h, heading, link } from '../dom.js';
 import { download, get } from '../api.js';
 import { bandName, ago, byteSize, dateTimeSecs, timeSpan, took } from '../format.js';
 import { called } from '../names.js';
@@ -196,7 +196,7 @@ const CELLS = {
 	band: ['Band', (ctx, c) => h('td', null, bandName(c.band) || '—')],
 	network: ['Network', (ctx, c) => h('td', null, c.ssid || c.network || '—')],
 	what: ['What', (ctx, c) => h('td', { title: c.roam ? KIND[c.roam.kind]?.[1] || '' : 'It came online here from nothing: not from another AP or radio, moments before' }, whatItWas(ctx, c))],
-	signal: ['Signal', (ctx, c) => h('td', null, c.record?.signal != null ? `${c.record.signal} dBm` : '—')],
+	signal: [['Signal', 'dBm'], (ctx, c) => h('td', null, c.record?.signal ?? '—')],
 	how: ['How it went', (ctx, c) => h('td', null, outcomeChip(c))],
 	why: ['', (ctx, c) => h('td', { class: 'why' }, (c.outcome === 'failed' || c.outcome === 'left') && c.reason, packetsLink(c))],
 	// Whose it was, where the list is of more clients than one (0409): the
@@ -244,7 +244,7 @@ function attemptRows(ctx, at, cols = COLS) {
 // attemptsTable is attempts' lines, body, under the heads of cols: heads
 // names any otherwise.
 const attemptsTable = (body, cols = COLS, heads = {}, boxed = false) => h('div', { class: boxed ? 'widetable scrollbox attemptsbox' : 'widetable' },
-	h('table', { class: 'list dense attempts' }, h('thead', null, h('tr', null, cols.map((k) => h('th', null, heads[k] ?? CELLS[k][0])))), body));
+	h('table', { class: 'list dense attempts' }, h('thead', null, h('tr', null, cols.map((k) => heading(heads[k] ?? CELLS[k][0])))), body));
 
 // failedJoins shows a client's failed attempts to come online alone (0330),
 // over the page: over the last hours, where hours is given, and on the APs

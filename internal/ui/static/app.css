@@ -274,6 +274,10 @@ table.list th { text-align: left; font-size: 13px; font-weight: 600; color: var(
 table.list td { padding: 10px 20px; border-top: 1px solid var(--line-2); vertical-align: top; }
 table.list td.mono { font-family: var(--mono); }
 table.list th.num, table.list td.num { text-align: right; font-variant-numeric: tabular-nums; }
+/* A column's unit, said once in its heading (0469). */
+table.list th.num, table.list th .unit { white-space: nowrap; }
+table.list th .unit { font-weight: 400; }
+table.list.fitted th, table.list.fitted th .unit { white-space: normal; }
 /* A right-aligned last column leaves room for the table's column menu. */
 table.list th.num:last-child, table.list td.num:last-child { padding-right: 52px; }
 table.list tr.sel td { background: var(--accent-bg); }
@@ -378,6 +382,8 @@ table.testers td:first-child { padding-left: 20px; font-weight: 600; width: 190p
 .tile .tsub { overflow-wrap: anywhere; }
 /* A list whose last cell may run long, as what came of an action. */
 table.list.wraps td { white-space: normal; overflow-wrap: anywhere; }
+/* A MAC under a client's name is never broken over two lines. */
+table.list.wraps td .sub.mono { white-space: nowrap; }
 table.list.wraps .chip { white-space: normal; height: auto; }
 /* A panel that is a log: closed until asked for. */
 details.logpanel > summary { list-style: none; cursor: pointer; display: flex; padding: 0; }

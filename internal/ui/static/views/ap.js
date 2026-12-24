@@ -9,7 +9,7 @@
 // the checks and reports as they are kept (0363). Its client tests have a
 // tab of their own, as a folder's.
 
-import { h, link } from '../dom.js';
+import { h, heading, link } from '../dom.js';
 import { captureTab, captureAgain } from './captures.js';
 import { redrawNow } from '../refresh.js';
 import { get } from '../api.js';
@@ -399,17 +399,17 @@ function radioPanel(id, cfg, cond, base, seen, noise) {
 	return h('section', { class: 'panel main' },
 		h('h2', null, `${bandName(band)} radio`, h('span', { class: 'note' }, link(`${base}/radios/neighbours`, 'neighbours, load, ratings'))),
 		facts,
-		list.length ? h('table', { class: 'list' },
-			h('tr', null, h('th', null, 'Client'), h('th', null, 'Network'), h('th', { class: 'num' }, 'Signal'), h('th', { class: 'num' }, 'Rate'), h('th', { class: 'num' }, 'Joins, 24 h')),
+		list.length ? h('div', { class: 'widetable' }, h('table', { class: 'list' },
+			h('tr', null, h('th', null, 'Client'), h('th', null, 'Network'), heading(['Signal', 'dBm'], { class: 'num' }), heading(['Rate', 'Mbit/s'], { class: 'num' }), h('th', { class: 'num' }, 'Joins, 24 h')),
 			list.map((c) => {
 				const j = joins.get(c.mac);
 				return h('tr', null,
-					h('td', null, link(`/clients/${c.mac}`, called(c.mac, c.host) || c.mac), called(c.mac, c.host) && h('span', { class: 'sub mono' }, ` ${c.mac}`)),
+					h('td', null, link(`/clients/${c.mac}`, called(c.mac, c.host) || c.mac), called(c.mac, c.host) && h('div', { class: 'sub mono' }, c.mac)),
 					h('td', null, c.ssid || c.network || '—'),
-					h('td', { class: 'num' }, c.signal != null ? h('span', { class: c.signal <= -80 ? 'warn' : null }, `${c.signal} dBm`) : '—'),
-					h('td', { class: 'num' }, c.tx_rate != null ? `${Math.round(c.tx_rate)} Mb/s` : '—'),
+					h('td', { class: 'num' }, c.signal != null ? h('span', { class: c.signal <= -80 ? 'warn' : null }, String(c.signal)) : '—'),
+					h('td', { class: 'num' }, c.tx_rate != null ? String(Math.round(c.tx_rate)) : '—'),
 					h('td', { class: 'num' }, j ? [String(j.attempts), j.failed ? h('span', { class: 'bad' }, ` ${j.failed} failed`) : null] : '—'));
-			}))
+			})))
 			: h('p', { class: 'sub pad' }, `No client on its ${bandName(band)} radio now.`));
 }
 

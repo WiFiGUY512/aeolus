@@ -7,7 +7,7 @@
 // and when the APs heard it, and its stays. Where and when is drawn with
 // Plotly (0294).
 
-import { h, link, svg } from '../dom.js';
+import { h, heading, link, svg } from '../dom.js';
 import { get, put } from '../api.js';
 import { configs } from './sections.js';
 import { chart, at, token, spanPicker, HOW } from '../chart.js';
@@ -53,7 +53,7 @@ function more(d) {
 
 // signal is a device's signal now, with its average and best.
 function signal(d) {
-	return [h('div', null, d.rssi != null ? `${d.rssi} dBm` : '—'),
+	return [h('div', null, d.rssi ?? '—'),
 		(d.rssi_avg != null || d.rssi_max != null) && h('div', { class: 'sub' },
 			[d.rssi_avg != null && `avg ${d.rssi_avg}`, d.rssi_max != null && `best ${d.rssi_max}`].filter(Boolean).join(' · '))];
 }
@@ -81,7 +81,7 @@ function spark(points, hours) {
 // maker, address, signal, and when.
 function devicesTable(list, old, where) {
 	return h('div', { class: 'widetable' }, h('table', { class: 'list' },
-		h('tr', null, ['Name', 'Kind', 'What', 'Maker', 'Address', 'Signal', where && 'Heard by', 'Heard', 'First', 'Last'].filter(Boolean).map((c) => h('th', null, c))),
+		h('tr', null, ['Name', 'Kind', 'What', 'Maker', 'Address', ['Signal', 'dBm'], where && 'Heard by', 'Heard', 'First', 'Last'].filter(Boolean).map((c) => heading(c))),
 		list.map((d) => h('tr', null,
 			h('td', null, d.name ? deviceLink(d.mac, h('span', { class: 'mono' }, d.name)) : h('span', { class: 'sub' }, '—')),
 			h('td', null, kindChip(d.kind)),
@@ -99,13 +99,13 @@ function devicesTable(list, old, where) {
 // maker, kind, how many addresses, the strongest heard, and when.
 function rotatingTable(groups, where, series) {
 	return h('div', { class: 'widetable' }, h('table', { class: 'list' },
-		h('tr', null, ['Maker', 'Kind', 'What', 'Addresses', 'Strongest', where && 'Heard by', 'Last day', 'Last'].filter(Boolean).map((c) => h('th', null, c))),
+		h('tr', null, ['Maker', 'Kind', 'What', 'Addresses', ['Strongest', 'dBm'], where && 'Heard by', 'Last day', 'Last'].filter(Boolean).map((c) => heading(c))),
 		groups.map((g) => h('tr', null,
 			h('td', null, maker(g)),
 			h('td', null, kindChip(g.kind)),
 			h('td', null, g.what || h('span', { class: 'sub' }, '—'), g.mfr && h('div', { class: 'sub mono' }, `data ${g.mfr}…`)),
 			h('td', null, String(g.count)),
-			h('td', { class: 'nowrap' }, g.rssi_max != null ? `${g.rssi_max} dBm` : '—'),
+			h('td', { class: 'nowrap' }, g.rssi_max ?? '—'),
 			where && h('td', null, where(g)),
 			h('td', null, spark(series.get(g.label), 24)),
 			h('td', { class: 'nowrap sub' }, secs(g.last))))));
@@ -372,13 +372,13 @@ export async function bluetoothDevicePage(ctx, mac) {
 			h('section', { class: 'panel' },
 				h('h2', null, 'Stays', h('span', { class: 'note' }, `${st.length}`)),
 				st.length ? h('div', { class: 'widetable' }, h('table', { class: 'list' },
-					h('tr', null, ['AP', 'From', 'To', 'For', 'Best'].map((c) => h('th', null, c))),
+					h('tr', null, ['AP', 'From', 'To', 'For', ['Best', 'dBm']].map((c) => heading(c))),
 					st.slice(0, 300).map((s) => h('tr', null,
 						h('td', null, link(`/aps/${encodeURIComponent(s.ap)}/bluetooth`, ctx.name('locations', s.ap))),
 						h('td', { class: 'nowrap' }, dateTime(s.first)),
 						h('td', { class: 'nowrap' }, dateTime(s.last + 300e3)),
 						h('td', { class: 'nowrap' }, secs((s.last + 300e3 - s.first) / 1000)),
-						h('td', { class: 'nowrap' }, s.best > -127 ? `${s.best} dBm` : '—'))))) : h('p', { class: 'sub pad' }, 'None in this time.')));
+						h('td', { class: 'nowrap' }, s.best > -127 ? String(s.best) : '—'))))) : h('p', { class: 'sub pad' }, 'None in this time.')));
 	};
 	await draw();
 	return { main: [h('div', { class: 'head' }, head), box], refresh: 60 };

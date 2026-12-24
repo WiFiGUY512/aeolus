@@ -7,7 +7,7 @@
 // the page refreshes. The hosts on the APs' own Ethernet ports (0378) are the
 // tab's third list.
 
-import { h, link } from '../dom.js';
+import { h, heading, link } from '../dom.js';
 import { get, post } from '../api.js';
 import { flash, redrawNow } from '../refresh.js';
 import { unread, told } from '../coverage.js';
@@ -388,17 +388,17 @@ function controls(all, folder, draw, list) {
 // rate, its MCS and its streams are a column each (Griff, 2026-10-12), so
 // that each can be sorted by, made wider or narrower, and shown or hidden
 // (0143); the channel and its width too (Griff, 2026-10-15: "those need to
-// be three seperate columns").
+// be three seperate columns"). A fourth is the unit its heading says (0469).
 const COLUMNS = [
 	['client', 'Client', (c) => (called(c.mac, c.host) || c.mac).toLowerCase()],
 	['ap', 'AP', (c) => c.ap.name.toLowerCase()],
 	['ssid', 'Network', (c) => c.ssid || ''],
 	['band', 'Band', (c) => ['2g', '5g', '6g'].indexOf(c.band)],
 	['channel', 'Channel', (c) => radioOf(c)?.channel ?? -1],
-	['width', 'Width', (c) => radioOf(c)?.width ?? -1],
+	['width', 'Width', (c) => radioOf(c)?.width ?? -1, 'MHz'],
 	// One whose signal its AP did not say comes after the weakest.
-	['signal', 'Signal', (c) => c.signal ?? 1],
-	['rate', 'Rate', (c) => c.tx_rate ?? 0],
+	['signal', 'Signal', (c) => c.signal ?? 1, 'dBm'],
+	['rate', 'Rate', (c) => c.tx_rate ?? 0, 'Mbit/s'],
 	// What steering does to it (0355): those it does most to first.
 	['steering', 'Steering', (c) => { const s = steerOf(c); return (s.rule ? 4 : 0) + (s.now ? 2 : 0) + (s.last ? 1 : 0); }],
 	['mcs', 'MCS', (c) => c.tx_mcs ?? -1],
@@ -439,11 +439,13 @@ function table(ctx, all, folder, draw, out, more) {
 }
 
 function clientTable(ctx, shown, folder, draw, out, more, state) {
-	const head = COLUMNS.filter(([k]) => folder || k !== 'ap').map(([k, name]) => {
+	const head = COLUMNS.filter(([k]) => folder || k !== 'ap').map(([k, name, , unit]) => {
 		const sort = () => { state.up = state.sort === k ? !state.up : true; state.sort = k; draw(); };
-		return h('th', { class: 'sortable', tabindex: 0, 'aria-sort': state.sort === k ? (state.up ? 'ascending' : 'descending') : null, onclick: sort,
+		const th = heading(unit ? [name, unit] : name, { class: unit ? 'sortable num' : 'sortable', tabindex: 0, 'aria-sort': state.sort === k ? (state.up ? 'ascending' : 'descending') : null, onclick: sort,
 			onkeydown: (e) => { if (e.target === e.currentTarget && ['Enter', ' '].includes(e.key)) { e.preventDefault(); sort(); } },
-		}, name, state.sort === k ? (state.up ? ' ▴' : ' ▾') : '');
+		});
+		if (state.sort === k) th.append(state.up ? ' ▴' : ' ▾');
+		return th;
 	});
 	return h('table', { class: 'list clients', 'data-hide': JSON.stringify(HIDDEN) },
 		h('tr', null, head),
@@ -456,9 +458,9 @@ function clientTable(ctx, shown, folder, draw, out, more, state) {
 			h('td', null, c.ssid || '—', c.vlan && h('div', { class: 'sub', title: vlanBy(c) }, `VLAN ${c.vlan}`)),
 			h('td', { class: 'nowrap' }, bandName(c.band) || '—'),
 			h('td', null, radioOf(c)?.channel ?? '—'),
-			h('td', { class: 'nowrap' }, radioOf(c)?.width ? `${radioOf(c).width} MHz` : '—'),
-			h('td', { class: 'nowrap' }, c.signal != null ? `${c.signal} dBm` : '—'),
-			h('td', { class: 'nowrap', title: 'What the AP sends it at, and under it what it sends the AP at' }, both(c.tx_rate, c.rx_rate, (r) => `${Math.round(r)} Mbit/s`)),
+			h('td', { class: 'num' }, radioOf(c)?.width || '—'),
+			h('td', { class: 'num' }, c.signal ?? '—'),
+			h('td', { class: 'num nowrap', title: 'What the AP sends it at, and under it what it sends the AP at' }, both(c.tx_rate, c.rx_rate, (r) => String(Math.round(r)))),
 			steerCell(ctx, c),
 			h('td', { title: 'The MCS index of each' }, both(c.tx_mcs, c.rx_mcs, String)),
 			h('td', { title: 'The spatial streams of each' }, both(c.tx_nss, c.rx_nss, String)),

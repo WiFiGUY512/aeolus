@@ -8,7 +8,7 @@
 // what went wrong marked, and its clients before and after. Each radio's
 // chart is drawn with Plotly (0294).
 
-import { h, link } from '../dom.js';
+import { h, heading, link } from '../dom.js';
 import { get, post } from '../api.js';
 import { bandName, ago } from '../format.js';
 import { flash } from '../refresh.js';
@@ -103,11 +103,11 @@ function clientsTable(rec, points, band) {
 	}).sort((a, b) => (b.gone - a.gone) || ((a.atNow?.signal ?? 0) - (b.atNow?.signal ?? 0)));
 	if (!rows.length) return h('p', { class: 'sub pad' }, 'No client on this band in it.');
 	return h('table', { class: 'list' },
-		h('tr', null, ['Client', 'Signal before · at · end', 'Hears the AP', 'Tried again before · after', ''].map((x) => h('th', null, x))),
+		h('tr', null, ['Client', ['Signal before · at · end', 'dBm'], ['Hears the AP', 'dBm'], 'Tried again before · after', ''].map((x) => heading(x))),
 		rows.map(({ c, before, after, atNow, heard, gone }) => h('tr', null,
 			h('td', null, called(c.mac, c.host) || h('span', { class: 'mono' }, c.mac), c.ssid && h('div', { class: 'sub' }, c.ssid)),
-			h('td', { class: 'mono' }, `${sig(before[0])} · ${sig(atNow)} · ${sig(c.list[c.list.length - 1])} dBm`),
-			h('td', { class: 'mono', title: 'as the client says itself (802.11k)' }, heard != null ? `${heard} dBm` : h('span', { class: 'sub' }, '—')),
+			h('td', { class: 'mono' }, `${sig(before[0])} · ${sig(atNow)} · ${sig(c.list[c.list.length - 1])}`),
+			h('td', { class: 'mono', title: 'as the client says itself (802.11k)' }, heard ?? h('span', { class: 'sub' }, '—')),
 			h('td', { class: 'mono' }, `${sum(before)} · ${sum(after)}`),
 			h('td', null, gone && h('span', { class: 'chip bad' }, 'gone')))));
 }

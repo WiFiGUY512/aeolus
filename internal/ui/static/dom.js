@@ -32,6 +32,16 @@ export function link(route, ...children) {
 	return h('a', { href: '#' + route }, ...children);
 }
 
+// heading is a table's heading cell, attrs its attributes. A column of one
+// unit says it once, there: [name, unit] is "Signal (dBm)", over numbers
+// alone (0469). What a viewer chose of the table's columns is kept by the
+// name without its unit (tables.js).
+export function heading(t, attrs) {
+	if (!Array.isArray(t)) return h('th', attrs, t);
+	const [name, unit] = t;
+	return h('th', { ...attrs, 'data-col': name }, name, ' ', h('span', { class: 'unit' }, `(${unit})`));
+}
+
 const SVG = 'http://www.w3.org/2000/svg';
 
 // svg makes an SVG element, as h makes an HTML one: its attributes, those

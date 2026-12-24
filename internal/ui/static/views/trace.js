@@ -11,7 +11,7 @@
 // again every couple of seconds instead. It keeps the page from redrawing
 // under it (data-editing), as a form does.
 
-import { h } from '../dom.js';
+import { h, heading } from '../dom.js';
 import { get, post, del, lines } from '../api.js';
 import { bandName, clockTime } from '../format.js';
 import { floatWindow, floating } from '../float.js';
@@ -128,7 +128,7 @@ function tracePanel(box, mac, name, at) {
 				class: `chip ${e.stage === 'signal' ? 'ok' : 'idle'}`, title: `${e.what}, at ${clock(e.at)}`,
 			}, `${e.ap_name || e.ap} · ${e.stage === 'signal' ? 'on' : 'hears it'}${e.band ? ` · ${bandName(e.band)}` : ''} · ${e.signal} dBm`))),
 			events.length > 0 && h('div', { class: 'tracelog' }, h('table', { class: 'list' },
-				h('tr', null, ['Time', 'Since auth', 'Gap', 'AP', 'Network', 'Band', 'Stage', 'What', 'Signal'].map((t) => h('th', null, t))),
+				h('tr', null, ['Time', 'Since auth', 'Gap', 'AP', 'Network', 'Band', 'Stage', 'What', ['Signal', 'dBm']].map((t) => heading(t))),
 				shown.map((e) => {
 					// A line where the AP changes is marked: the client has moved.
 					const step = !HEARD.has(e.stage);
@@ -148,7 +148,7 @@ function tracePanel(box, mac, name, at) {
 						h('td', { class: 'nowrap' }, bandName(e.band) || '—'),
 						h('td', { class: 'nowrap' }, STAGE[e.stage] || e.stage),
 						h('td', null, e.what, e.ok === true && h('span', { class: 'sub' }, ' ✓')),
-						h('td', { class: 'nowrap' }, e.signal != null ? `${e.signal} dBm` : ''));
+						h('td', { class: 'nowrap' }, e.signal ?? ''));
 				}))),
 			(events.length > 0 || on) && h('div', { class: 'tracefoot' },
 				events.length > 0 && h('label', null, h('input', { type: 'checkbox', class: 'switch', role: 'switch', checked: signals, 'aria-label': 'Show how strongly it is heard',
