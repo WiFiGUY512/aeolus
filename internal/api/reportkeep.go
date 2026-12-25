@@ -91,6 +91,8 @@ var reportLists = []reportList{
 var reportParts = []reportList{
 	{[]string{"iot_radio"}, element(iotRadioState.check)},
 	{[]string{"iot_thread"}, element(iotThreadNet.check)},
+	{[]string{"gateway"}, element(gatewayState.check)},
+	{[]string{"could_gateway"}, element(couldGateway.check)},
 }
 
 // reportTrim is what was left out of one list of a report: the list, by

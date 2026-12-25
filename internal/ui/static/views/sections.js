@@ -6,7 +6,7 @@ import { placeMap } from './placemap.js';
 import { h, link } from '../dom.js';
 import { get, schema } from '../api.js';
 import { bandName, ago, value, uplinkBrief, templateSays, scanWord } from '../format.js';
-import { pageBand } from '../layout.js';
+import { gate, pageBand } from '../layout.js';
 import { fieldPanels } from './fields.js';
 import { systemEditor, systemLines, systemNote } from './system.js';
 import { renameButton } from './rename.js';
@@ -201,7 +201,7 @@ export function channelsSection(ctx, rows, status, canEdit, noise, fleet, here, 
 		const version = a && h('td', { class: 'nowrap' }, h('span', { class: 'mono' }, a.seen?.running != null ? `${a.seen.running} / ${a.version}` : `— / ${a.version}`),
 			a.template && h('div', { class: 'sub' }, a.template.follows ? a.template.name : templateSays(a.template)));
 		return h('tr', null,
-			h('td', null, link(`/aps/${encodeURIComponent(ap.id)}`, ap.name), sub && h('div', { class: 'sub' }, sub)),
+			h('td', null, link(`/aps/${encodeURIComponent(ap.id)}`, ap.name), gate(a), sub && h('div', { class: 'sub' }, sub)),
 			h('td', null, state, agent && ' ', agent, fw && ' ', fw),
 			h('td', { class: 'nowrap' }, health || h('span', { class: 'sub' }, '—')),
 			h('td', { class: 'nowrap' }, uplink || h('span', { class: 'sub' }, '—')),

@@ -1,0 +1,80 @@
+{
+	"about": "A connection on the cable to the network, and one on a port the AP lacks, are refused (0470).",
+	"current": "shed-current.json",
+	"facts": {
+		"prober": true,
+		"veth": true,
+		"ap": "ap-a0046082275e",
+		"uplink": "wan",
+		"management": "lan",
+		"vxlan": true,
+		"nft_bridge": true,
+		"radios": {
+			"radio0": {
+				"htmodes": [
+					"HT20",
+					"HT40",
+					"VHT20",
+					"VHT40",
+					"VHT80",
+					"VHT80+80",
+					"VHT160"
+				]
+			},
+			"radio1": {
+				"htmodes": [
+					"HT20",
+					"HT40"
+				]
+			}
+		},
+		"firewall": true,
+		"router": "192.168.1.1",
+		"ethernet": [
+			"lan1",
+			"lan2",
+			"lan3",
+			"lan4",
+			"wan"
+		]
+	},
+	"intent": {
+		"system": {
+			"country": "US",
+			"poll": 60
+		},
+		"network": {
+			"lab": {
+				"ssid": "Aeolus Lab",
+				"security": "wpa2-psk",
+				"passphrase": "fixture-passphrase-1",
+				"transport": {
+					"primary": {
+						"type": "vlan",
+						"vlan": 20
+					}
+				}
+			}
+		},
+		"gateway": {
+			"enabled": true,
+			"connections": {
+				"a": {
+					"name": "A",
+					"order": 1,
+					"port": "wan"
+				},
+				"b": {
+					"name": "B",
+					"order": 2,
+					"port": "lan9"
+				}
+			}
+		}
+	},
+	"errors": [
+		"gateway.connections.a: wan is the cable to the network",
+		"gateway.connections.b: this AP has no free Ethernet port lan9"
+	],
+	"refused": true
+}

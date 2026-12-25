@@ -31,6 +31,12 @@ Each change is one entry in the change log, with who made it and when, and a not
 
 If the manager is away, the AP keeps running what it has. New APs wait in **New APs** until someone adopts them into a site.
 
+## An AP as the internet gateway
+
+An AP can also be the network's way to the internet. It stays an AP: its radios and networks do not change. It gains an **Internet** tab with its connections in the order they are used, such as fiber first and Starlink as the backup. When the one in use stops reaching the internet it moves to the next by itself, whether or not the manager is up, and goes back once the better one has worked for a while.
+
+Your own router keeps giving out addresses and running your networks. The gateway only carries what goes to the internet, so your router is pointed at it.
+
 ## Releases
 
 The manager runs one channel, **stable** or **testing**. The APs take their agent from the manager. See [install.md](install.md#updates).

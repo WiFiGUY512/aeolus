@@ -144,4 +144,10 @@ start_service() {
 	if [ -x /usr/sbin/aeolus-wired ] && starts /usr/sbin/aeolus-wired; then
 		instance wired /usr/sbin/aeolus-wired
 	fi
+
+	# Which of an internet gateway's connections carries the traffic
+	# (0470). It stays idle until Aeolus makes the AP one.
+	if [ -x /usr/sbin/aeolus-gateway ] && starts /usr/sbin/aeolus-gateway; then
+		instance gateway /usr/sbin/aeolus-gateway
+	fi
 }

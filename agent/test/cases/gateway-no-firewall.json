@@ -1,0 +1,90 @@
+{
+	"about": "A gateway whose firewall is off is refused (0470): nothing would keep the internet out.",
+	"current": "shed-current.json",
+	"facts": {
+		"prober": true,
+		"veth": true,
+		"ap": "ap-a0046082275e",
+		"uplink": "wan",
+		"management": "lan",
+		"vxlan": true,
+		"nft_bridge": true,
+		"radios": {
+			"radio0": {
+				"htmodes": [
+					"HT20",
+					"HT40",
+					"VHT20",
+					"VHT40",
+					"VHT80",
+					"VHT80+80",
+					"VHT160"
+				]
+			},
+			"radio1": {
+				"htmodes": [
+					"HT20",
+					"HT40"
+				]
+			}
+		},
+		"firewall": false,
+		"router": "192.168.1.1",
+		"ethernet": [
+			"lan1",
+			"lan2",
+			"lan3",
+			"lan4",
+			"wan"
+		]
+	},
+	"intent": {
+		"system": {
+			"country": "US",
+			"poll": 60
+		},
+		"network": {
+			"lab": {
+				"ssid": "Aeolus Lab",
+				"security": "wpa2-psk",
+				"passphrase": "fixture-passphrase-1",
+				"transport": {
+					"primary": {
+						"type": "vlan",
+						"vlan": 20
+					}
+				}
+			}
+		},
+		"gateway": {
+			"enabled": true,
+			"connections": {
+				"fiber": {
+					"name": "Fiber",
+					"order": 2,
+					"port": "lan3",
+					"how": "pppoe",
+					"user": "someone@isp.example",
+					"password": "made-up-password"
+				},
+				"starlink": {
+					"name": "Starlink",
+					"order": 1,
+					"port": "lan4"
+				},
+				"office-line": {
+					"name": "Office line",
+					"order": 3,
+					"port": "lan2",
+					"how": "fixed",
+					"address": "203.0.113.10/29",
+					"router": "203.0.113.9"
+				}
+			}
+		}
+	},
+	"errors": [
+		"gateway: this AP's firewall is off, and without it nothing would keep the internet out"
+	],
+	"refused": true
+}

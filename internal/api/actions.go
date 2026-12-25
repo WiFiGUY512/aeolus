@@ -21,7 +21,7 @@ const ActionsHeader = "Aeolus-Actions"
 
 // actionKinds are what a person may ask an AP to do once (0104), and
 // whether each is of a client, by MAC, its target (0107).
-var actionKinds = map[string]bool{"locate": false, "restart-wifi": false, "reboot": false, "disconnect": true, "client-test": false, "remove-network": false, "import-network": false}
+var actionKinds = map[string]bool{"locate": false, "best-connection": false, "restart-wifi": false, "reboot": false, "disconnect": true, "client-test": false, "remove-network": false, "import-network": false}
 
 // removeNetworkAsk is what an AP is asked to take out of its config (0137):
 // one of its own Wi-Fi networks, not Aeolus's, by its SSID and its
@@ -115,7 +115,7 @@ func (s *Server) addAction(w http.ResponseWriter, r *http.Request, c call) error
 	}
 	ofClient, ok := actionKinds[body.Kind]
 	if !ok {
-		return badRequest("an action is locate, restart-wifi, reboot, disconnect, client-test, remove-network or import-network")
+		return badRequest("an action is locate, best-connection, restart-wifi, reboot, disconnect, client-test, remove-network or import-network")
 	}
 	if x := actionRight(body.Kind); !may(c, change.Locations, t, id, x) {
 		return &apiError{http.StatusForbidden, "asking an AP for a " + body.Kind + " needs the " + string(x) + " right on it (0177)"}

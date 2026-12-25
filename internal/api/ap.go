@@ -530,6 +530,9 @@ func (s *Server) aps(w http.ResponseWriter, _ *http.Request, c call) error {
 		if wirelessMissing(report) {
 			ap["wireless_missing"] = true
 		}
+		if g := gatewayBrief(res.Doc, report); g != "" {
+			ap["gateway"] = g
+		}
 		if at, down := s.live.down(id, time.Now()); down {
 			ap["down"] = at
 		}

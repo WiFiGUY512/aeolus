@@ -258,7 +258,8 @@ func withReported(res compose.Result, raw json.RawMessage) compose.Result {
 		Steering *struct {
 			BSSTransition *bool `json:"bss_transition"`
 		} `json:"steering"`
-		PortAuth *bool `json:"port_auth"`
+		PortAuth     *bool         `json:"port_auth"`
+		CouldGateway *couldGateway `json:"could_gateway"`
 	}
 	if json.Unmarshal(raw, &report) != nil {
 		return res
@@ -271,6 +272,12 @@ func withReported(res compose.Result, raw json.RawMessage) compose.Result {
 		r.BSSTransition = g.BSSTransition
 	}
 	r.PortAuth = report.PortAuth
+	if g := report.CouldGateway; g != nil {
+		r.Gateway = &compose.GatewayMeans{Firewall: g.Firewall, PPPoE: g.PPPoE}
+		for _, p := range g.Ports {
+			r.Gateway.Ports = append(r.Gateway.Ports, p.Name)
+		}
+	}
 	res.Problems = append(res.Problems, compose.ReportedProblems(res.Doc, r)...)
 	return res
 }

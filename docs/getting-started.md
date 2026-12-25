@@ -130,6 +130,17 @@ Choose **Review**. Check which APs the change reaches. If the scope and network 
 - **Health:** anything wrong, rogues, and the client tests.
 - **Join the network** from a phone.
 
+## An AP as the internet gateway
+
+Only if you want one. The AP needs its firewall on and a free Ethernet port for each provider.
+
+1. Plug the provider's box into a free port of the AP. Keep the AP's cable to your network where it is.
+2. On the AP's page open **⋯**, then **Make it the internet gateway…**
+3. Name the connection, pick its port, and say how the provider gives the address: Automatic for most. Add a backup if you have one. Save.
+4. When the Internet tab says **Working**, set your router's route to the internet to the address that tab gives. Until you do, your network keeps the internet it has.
+
+If the change cuts the AP off from the manager, it puts its old settings back after 90 seconds. To undo it by hand, point your router back first, then choose **Stop being the internet gateway…** in **⋯**.
+
 ## Updates
 
 - **The APs** take their agent from the manager by themselves.

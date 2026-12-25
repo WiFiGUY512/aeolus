@@ -1,0 +1,285 @@
+{
+	"about": "The gateway of the case before with its connections in another order, one gone, checked against other addresses and going back by hand (0470): what the AP had of its own is still known, though its router does not say itself now.",
+	"current": "shed-current.json",
+	"facts": {
+		"prober": true,
+		"veth": true,
+		"ap": "ap-a0046082275e",
+		"uplink": "wan",
+		"management": "lan",
+		"vxlan": true,
+		"nft_bridge": true,
+		"radios": {
+			"radio0": {
+				"htmodes": [
+					"HT20",
+					"HT40",
+					"VHT20",
+					"VHT40",
+					"VHT80",
+					"VHT80+80",
+					"VHT160"
+				]
+			},
+			"radio1": {
+				"htmodes": [
+					"HT20",
+					"HT40"
+				]
+			}
+		},
+		"firewall": true,
+		"router": null,
+		"ethernet": [
+			"lan1",
+			"lan2",
+			"lan3",
+			"lan4",
+			"wan"
+		]
+	},
+	"intent": {
+		"system": {
+			"country": "US",
+			"poll": 60
+		},
+		"network": {
+			"lab": {
+				"ssid": "Aeolus Lab",
+				"security": "wpa2-psk",
+				"passphrase": "fixture-passphrase-1",
+				"transport": {
+					"primary": {
+						"type": "vlan",
+						"vlan": 20
+					}
+				}
+			}
+		},
+		"gateway": {
+			"enabled": true,
+			"go_back": "manual",
+			"check": [
+				"198.51.100.7",
+				"203.0.113.77"
+			],
+			"connections": {
+				"fiber": {
+					"name": "Fiber",
+					"order": 1,
+					"port": "lan3",
+					"how": "pppoe",
+					"user": "someone@isp.example",
+					"password": "made-up-password"
+				},
+				"starlink": {
+					"name": "Starlink",
+					"order": 2,
+					"port": "lan4"
+				}
+			}
+		}
+	},
+	"extra": {
+		"network": {
+			"cfg030f15": {
+				".anonymous": true,
+				".type": "device",
+				".name": "cfg030f15",
+				".index": 2,
+				"name": "br-lan",
+				"type": "bridge",
+				"ports": [
+					"lan1",
+					"wan"
+				],
+				"ipv6": "0"
+			},
+			"lan": {
+				".anonymous": false,
+				".type": "interface",
+				".name": "lan",
+				".index": 3,
+				"device": "br-lan.1",
+				"proto": "dhcp",
+				"multipath": "off",
+				"defaultroute": "0"
+			},
+			"vlan1": {
+				".anonymous": false,
+				".type": "bridge-vlan",
+				".name": "vlan1",
+				".index": 4,
+				"device": "br-lan",
+				"vlan": "1",
+				"ports": [
+					"wan:u*",
+					"lan1:u*"
+				]
+			},
+			"wwan": {
+				".anonymous": false,
+				".type": "interface",
+				".name": "wwan",
+				".index": 90,
+				"proto": "dhcp",
+				"device": "lan4",
+				"disabled": "1"
+			},
+			"wwan6": {
+				".anonymous": false,
+				".type": "interface",
+				".name": "wwan6",
+				".index": 91,
+				"proto": "dhcpv6",
+				"device": "lan4",
+				"disabled": "1"
+			},
+			"aeolus_wan_starlink": {
+				".anonymous": false,
+				".type": "interface",
+				".name": "aeolus_wan_starlink",
+				".index": 92,
+				"proto": "dhcp",
+				"device": "lan4",
+				"metric": "10",
+				"peerdns": "0",
+				"hostname": "*"
+			},
+			"aeolus_wan_fiber": {
+				".anonymous": false,
+				".type": "interface",
+				".name": "aeolus_wan_fiber",
+				".index": 93,
+				"proto": "pppoe",
+				"device": "lan3",
+				"metric": "20",
+				"peerdns": "0",
+				"pppname": "awan1021e0c1",
+				"username": "someone@isp.example",
+				"password": "made-up-password",
+				"ipv6": "0"
+			},
+			"aeolus_wan_office_line": {
+				".anonymous": false,
+				".type": "interface",
+				".name": "aeolus_wan_office_line",
+				".index": 94,
+				"proto": "static",
+				"device": "lan2",
+				"metric": "30",
+				"peerdns": "0",
+				"ipaddr": "203.0.113.10/29",
+				"gateway": "203.0.113.9"
+			},
+			"aeolus_inside_10": {
+				".anonymous": false,
+				".type": "route",
+				".name": "aeolus_inside_10",
+				".index": 95,
+				"interface": "lan",
+				"target": "10.0.0.0/8",
+				"gateway": "192.168.1.1"
+			},
+			"aeolus_inside_172": {
+				".anonymous": false,
+				".type": "route",
+				".name": "aeolus_inside_172",
+				".index": 96,
+				"interface": "lan",
+				"target": "172.16.0.0/12",
+				"gateway": "192.168.1.1"
+			},
+			"aeolus_inside_192": {
+				".anonymous": false,
+				".type": "route",
+				".name": "aeolus_inside_192",
+				".index": 97,
+				"interface": "lan",
+				"target": "192.168.0.0/16",
+				"gateway": "192.168.1.1"
+			}
+		},
+		"firewall": {
+			"aeolus_zone_wan": {
+				".anonymous": false,
+				".type": "zone",
+				".name": "aeolus_zone_wan",
+				".index": 5,
+				"name": "aeolus_wan",
+				"input": "REJECT",
+				"output": "ACCEPT",
+				"forward": "REJECT",
+				"masq": "1",
+				"mtu_fix": "1",
+				"network": [
+					"aeolus_wan_starlink",
+					"aeolus_wan_fiber",
+					"aeolus_wan_office_line"
+				],
+				"device": [
+					"lan4",
+					"awan1021e0c1",
+					"lan2"
+				]
+			},
+			"aeolus_fwd_wan": {
+				".anonymous": false,
+				".type": "forwarding",
+				".name": "aeolus_fwd_wan",
+				".index": 6,
+				"src": "lan",
+				"dest": "aeolus_wan"
+			},
+			"aeolus_rule_wan_dhcp": {
+				".anonymous": false,
+				".type": "rule",
+				".name": "aeolus_rule_wan_dhcp",
+				".index": 7,
+				"name": "Aeolus: the provider answers DHCP",
+				"src": "aeolus_wan",
+				"proto": "udp",
+				"dest_port": "68",
+				"family": "ipv4",
+				"target": "ACCEPT"
+			}
+		},
+		"aeolus": {
+			"agent": {
+				".anonymous": false,
+				".type": "agent",
+				".name": "agent",
+				".index": 0,
+				"url": "https://aeolus.example.com:8443",
+				"uplink": "wan",
+				"poll": "60",
+				"rebind": [
+					"aeolus.example.com"
+				]
+			},
+			"aeolus_gateway": {
+				".anonymous": false,
+				".type": "gateway",
+				".name": "aeolus_gateway",
+				".index": 1,
+				"inside": "lan",
+				"connection": [
+					"starlink aeolus_wan_starlink lan4 lan4",
+					"fiber aeolus_wan_fiber lan3 awan1021e0c1",
+					"office-line aeolus_wan_office_line lan2 lan2"
+				],
+				"go_back": "5",
+				"off": [
+					"wwan",
+					"wwan6"
+				],
+				"route": [
+					"lan"
+				]
+			}
+		}
+	},
+	"gone": [
+		"network.aeolus_wan_office_line"
+	]
+}

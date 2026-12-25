@@ -186,7 +186,7 @@ function rows(ctx, t, tree, list, selected, status, keep, draw) {
 		const st = ap && status ? status.get(n.id) : null;
 		const row = h('a', { href: '#' + href, class: cls || null, style: { '--depth': depth(n.id) }, title: n.isolated ? 'Outside the hierarchy: new APs wait here, with no config, until one is adopted into a site' : null },
 			icon(ap ? 'ap' : oneOf(tree)),
-			h('span', { class: 'name' }, n.name),
+			h('span', { class: 'name' }, n.name, st?.gate?.()),
 			n.broken && h('span', { class: 'chip break' }, 'BREAK'),
 			st && h('span', { class: 'dot ' + st.cls, title: st.label, 'data-ap': n.id, 'data-cls': st.cls, 'data-label': st.label }));
 		const aps = !ap && apsOf.get(n.id);
@@ -292,9 +292,26 @@ export function apStatus(a) {
 	return { cls: 'warn', chip: 'warn', label: 'No config yet', detail: 'It has not reported running a version.' };
 }
 
-// fleet reads every AP's state, by ID.
+// fleet reads every AP's state, by ID, with the gate of one that is the
+// internet gateway.
 export function fleetMap(aps) {
-	return new Map(aps.map((a) => [a.id, apStatus(a)]));
+	return new Map(aps.map((a) => [a.id, { ...apStatus(a), gate: () => gate(a) }]));
+}
+
+// gate is the emblem beside the name of an AP that is the internet gateway
+// (0470; Griff, 2026-12-24: "a regular name, but have a moniker, like a gate
+// emblem next to it that is green or red for working or not"): a is the AP as
+// GET /v1/aps has it. Null for any other AP. Of one the manager does not
+// hear from, how its internet does is not known.
+export function gate(a) {
+	if (!a?.gateway) return null;
+	const lost = a.down || (a.seen?.at && quiet(a.seen.at));
+	const [cls, ic, says] = lost ? ['idle', 'gateshut', 'not known, as the AP is not heard from']
+		: a.gateway === 'working' ? ['ok', 'gateopen', 'working']
+			: a.gateway === 'down' ? ['bad', 'gateshut', 'not working']
+				: ['idle', 'gateshut', 'not known yet'];
+	const words = `Internet gateway: ${says}`;
+	return h('span', { class: `gate ${cls}`, role: 'img', title: words, 'aria-label': words }, icon(ic));
 }
 
 // How often the tree's dots are told which APs are down (0165), in ms: a

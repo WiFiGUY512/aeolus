@@ -266,6 +266,7 @@ func (k *checker) probes(doc map[string]any) {
 	expected["aeolus_steer"] = true      // the networks whose clients are steered, which k.steer judges (0138)
 	expected["aeolus_hold"] = true       // a test window, which k.hold judges (0344)
 	expected["aeolus_wired"] = true      // the ports with sign-in, which k.portSignIn judges (0383)
+	expected[GatewaySection] = true      // the internet gateway's connections, which k.gateway judges (0470)
 	expected[Unbond] = true              // a bond taken apart, which k.bond judges (0096)
 	if a != nil {
 		for _, s := range a.Sections {

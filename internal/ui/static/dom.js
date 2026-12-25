@@ -82,6 +82,10 @@ const ICONS = {
 	signal: { d: ['M5 20v-3', 'M10 20v-7', 'M15 20v-11', 'M20 20V5'] },
 	check: { d: ['M5 12.5l4.5 4.5L19 7.5'] },
 	right: { d: ['M9 6l6 6-6 6'] },
+	// The internet gateway's emblem (0470): the gate open where the internet
+	// works, and shut where it does not, so it does not rest on its colour.
+	gateopen: { d: ['M3 21V4', 'M21 21V4', 'M3 7l5 2.5v9L3 21', 'M21 7l-5 2.5v9l5 2.5'] },
+	gateshut: { d: ['M3 21V4', 'M21 21V4', 'M3 8h18', 'M3 17.5h18', 'M7.5 8v9.5', 'M12 8v9.5', 'M16.5 8v9.5'] },
 };
 
 // icon draws one of ICONS.

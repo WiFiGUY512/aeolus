@@ -14,6 +14,16 @@ type Reported struct {
 	VXLANLoaded   *bool // whether netifd has loaded vxlan (0057)
 	BSSTransition *bool // whether hostapd has 802.11v (0057)
 	PortAuth      *bool // whether it can hold a port for sign-in (0383)
+	// Gateway is what it has for an internet gateway (0470).
+	Gateway *GatewayMeans
+}
+
+// GatewayMeans is what an AP said it has for being an internet gateway:
+// whether its firewall is on, whether it can use PPPoE, and the ports a
+// connection could be on.
+type GatewayMeans struct {
+	Firewall, PPPoE bool
+	Ports           []string
 }
 
 // ReportedProblems holds what an AP's config asks for that the AP said it
@@ -25,7 +35,9 @@ type Reported struct {
 //   - a tunnel while netifd has not loaded vxlan, which it does only when
 //     it starts (0057);
 //   - band steering or BSS transition while hostapd lacks 802.11v, as the
-//     line they need would make hostapd refuse its whole config (0057).
+//     line they need would make hostapd refuse its whole config (0057);
+//   - an internet gateway's connections on an AP whose firewall is off, or
+//     that lacks PPPoE or the port (0470).
 func ReportedProblems(doc map[string]any, r Reported) []string {
 	nets, _ := doc["network"].(map[string]any)
 	concs, _ := doc["concentrators"].(map[string]any)
@@ -54,6 +66,7 @@ func ReportedProblems(doc map[string]any, r Reported) []string {
 			}
 		}
 	}
+	out = append(out, gatewayMeans(doc, r.Gateway)...)
 	for _, u := range tunnelUses(doc) {
 		if r.VXLANLoaded != nil && !*r.VXLANLoaded {
 			out = append(out, fmt.Sprintf("%s: this AP's netifd has not loaded vxlan; restart its network (/etc/init.d/network restart), and install vxlan first if it is missing (0057)", u.where))

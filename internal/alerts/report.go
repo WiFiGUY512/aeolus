@@ -177,6 +177,10 @@ func fromReport(in Input, st *conditions.State) []Alert {
 			add(Warning, "off-air", net, net+" off the air here", fmt.Sprintf("network %s is off the air on this AP: %s, so its clients join another AP or network until it answers", net, why))
 		}
 	}
+	gatewayAlerts(in, &r, func(since *int, sev, kind, subject, short, msg string) {
+		ago = since
+		add(sev, kind, subject, short, msg)
+	})
 	// A radio whose firmware crashed (0310), the latest crash of each
 	// device: one that did not come back stays down until its driver is
 	// bound again, which a restart of the AP does, unless it serves again;

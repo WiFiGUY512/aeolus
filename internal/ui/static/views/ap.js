@@ -14,7 +14,7 @@ import { captureTab, captureAgain } from './captures.js';
 import { redrawNow } from '../refresh.js';
 import { get } from '../api.js';
 import { bandName, when, ago, secondsAgo, uplinkJudgment, vlanUsers, switchPort, dhcpWarnings, templateSays, uplinkBrief, scanWord } from '../format.js';
-import { treeAside, crumbs, apStatus, fleetMap, tabBar, pick, keepPath, moved, bandRow, presentBands, pageBand, moreMenu } from '../layout.js';
+import { treeAside, crumbs, apStatus, gate, fleetMap, tabBar, pick, keepPath, moved, bandRow, presentBands, pageBand, moreMenu } from '../layout.js';
 import { editing } from './fields.js';
 import { mayHere } from '../rights.js';
 import { followButton } from './follow.js';
@@ -43,6 +43,7 @@ import { radiosOf, upFor } from './sections.js';
 import { called } from '../names.js';
 import { roamingPanel } from './roaming.js';
 import { activityTab, GROUPS } from './apactivity.js';
+import { isGateway, headChip, pathStrip, internetTab, interfacesPanel, gatewayButton } from './gateway.js';
 
 // Its tabs, as a folder's where it has the same (0284). A capture is taken
 // from its header's Capture, and has no tab.
@@ -97,8 +98,9 @@ export async function apPage(ctx, id, tab, sub, view) {
 	const lifecycle = editing(ctx, 'locations', page, 'aps');
 	const acts = mayHere(page, 'actions');
 	// Everything the AP sets for itself can go back to its folder in one
-	// change (0046).
-	const own = Object.keys(page.fields || {}).filter((p) => page.fields[p].origin === 'self').sort();
+	// change (0046). An internet gateway's connections are no other's to
+	// give (0470), so they stay.
+	const own = Object.keys(page.fields || {}).filter((p) => page.fields[p].origin === 'self' && !p.startsWith('gateway.')).sort();
 	const revertBox = h('div', { class: 'edit flush' });
 	// Renamed, its hostname with it, or moved to another folder, by someone
 	// who may change it (0076).
@@ -107,6 +109,11 @@ export async function apPage(ctx, id, tab, sub, view) {
 	[tab, sub, view] = moved(base, tab, sub, view);
 	const tests = hasScanRadio(page) || canWire(cfg);
 	let tabs = tests ? [...TABS.slice(0, 5), ASSURANCE, ...TABS.slice(5)] : TABS;
+	// The internet gateway (0470) has a tab for it, and its ports are
+	// interfaces. An AP being made one has the tab while it is open, at an
+	// address of its own: the tree's links go to the same tab of another AP.
+	const gateway = isGateway(cfg);
+	if (gateway || (tab === 'internet' && sub === 'new' && edit)) tabs = [tabs[0], ['internet', 'Internet'], ...tabs.slice(1).map((x) => (gateway && x[0] === 'wired' ? ['wired', 'Interfaces'] : x))];
 	// One that says what its Bluetooth radio hears has a tab for it (0157),
 	// before Health.
 	if (cond.state?.report?.ble_devices) {
@@ -136,7 +143,7 @@ export async function apPage(ctx, id, tab, sub, view) {
 		crumbs(ctx, 'locations', page.ancestry),
 		h('div', { class: 'head' },
 			h('div', { class: 'title' },
-				h('h1', null, page.node.name, h('span', { class: `chip ${st.chip} headchip`, title: st.detail || null }, st.label)),
+				h('h1', null, page.node.name, gate(me), h('span', { class: `chip ${st.chip} headchip`, title: st.detail || null }, st.label), gateway && h('span', { class: 'gwchips' }, headChip(cfg))),
 				h('div', { class: 'sub' }, whatItIs(cfg, cond, facts),
 					follows && [' · ', h('a', { href: `#/library/${encodeURIComponent(cfg.template.id)}`,
 						title: cfg.template.at ? `Picked ${cfg.template.at === id ? 'on this AP' : `at ${ctx.name('locations', cfg.template.at)}`}` : null }, `template ${cfg.template.name}`)]),
@@ -157,6 +164,7 @@ export async function apPage(ctx, id, tab, sub, view) {
 					acts && rebootButton(id, page.node.name, nameBox, 'menuitem'),
 					...(acts ? actionButtons(id, page.node.name, nameBox, 'menuitem') : []),
 					edit && testWindowButton(ctx, id, page.node.name, cfg, page, nameBox, 'menuitem'),
+					edit && !waiting && gatewayButton(ctx, id, page.node.name, cfg, nameBox, base, 'menuitem'),
 					askButton(`About the AP ${page.node.name} (${id}): `, 'button small menuitem'),
 					lifecycle && replaceAPButton(ctx, { id, name: page.node.name }, nameBox, 'menuitem'),
 					lifecycle && removeAPButton(ctx, { id, name: page.node.name }, nameBox, 'menuitem danger'),
@@ -183,7 +191,7 @@ export async function apPage(ctx, id, tab, sub, view) {
 		const [seen, noise] = await Promise.all([
 			get(`/v1/clients?under=${enc}&hours=24&limit=500`).catch(() => null),
 			get(`/v1/noise?under=${enc}`).catch(() => null)]);
-		main.push(testNetworkPanel(ctx, id, page), glance(cond, base, page, cfg),
+		main.push(gateway && pathStrip(cfg, base), testNetworkPanel(ctx, id, page), glance(cond, base, page, cfg),
 			h('div', { class: 'overgrid' },
 				radioPanel(id, cfg, cond, base, seen, noise),
 				h('div', { class: 'side' }, lately(hist, cond, base), aboutBrief(ctx, id, cfg, cond, facts))),
@@ -195,7 +203,11 @@ export async function apPage(ctx, id, tab, sub, view) {
 		// (0121); any whose agent says so can over the wire (0128).
 		main.push(await clientTestPanel(ctx, id, page, cfg, acts));
 	} else if (tab === 'radios') main.push(...await radiosTab(ctx, base, id, page, sub, thisAP, editing(ctx, 'locations', page, 'ports')));
-	else if (tab === 'wired') main.push(...await wiredTab(ctx, base, id, page, sub, thisAP, editing(ctx, 'locations', page, 'ports')));
+	else if (tab === 'internet') main.push(...internetTab(ctx, id, page, cfg, edit, acts, base));
+	else if (tab === 'wired') {
+		const [bar, ...rest] = await wiredTab(ctx, base, id, page, sub, thisAP, editing(ctx, 'locations', page, 'ports'));
+		main.push(bar, gateway && (!sub || sub === 'ethernet') && interfacesPanel(cfg, base), ...rest);
+	}
 	else if (tab === 'networks') main.push(await networksTab(ctx, id, page));
 	// Its clients; how they roam (0136) and why they left (0255), a part
 	// of their own (0337).
@@ -353,7 +365,8 @@ function glance(cond, base, page, cfg) {
 	const used = x.mem_total ? 100 - Math.floor(100 * (x.mem_available || 0) / x.mem_total) : null;
 	const hard = x.cpu >= 90 || used >= 90;
 	const sr = r.scan_radio;
-	const uplink = up && wire && cell('Uplink', wire.text, [wire.errors ? `${wire.errors.text} since it came up` : up.name, sw && [sw.system, sw.port].filter(Boolean).join(' ')].filter(Boolean).join(' · '),
+	// A gateway's cable leads to the network: its own strip says so (0470).
+	const uplink = !isGateway(cfg) && up && wire && cell('Uplink', wire.text, [wire.errors ? `${wire.errors.text} since it came up` : up.name, sw && [sw.system, sw.port].filter(Boolean).join(' ')].filter(Boolean).join(' · '),
 		worst, `#${base}/wired/ethernet`);
 	if (uplink) uplink.title = [wire.says, wire.errors?.says].filter(Boolean).join(' ');
 	// A report from a while ago is said to be: an AP not heard from since

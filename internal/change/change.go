@@ -307,6 +307,7 @@ var (
 	ErrNoFacts     = errors.New("facts needs what the AP said of itself")
 	ErrNoWith      = errors.New("replace-ap needs the AP waiting in New APs to put in its place (with)")
 	ErrUseAssign   = errors.New("the profiles a site uses are set with assign-services")
+	ErrGatewayAP   = errors.New("the internet connections are one AP's own: set gateway on the AP that is the gateway, not on a site")
 	ErrNotAFolder  = errors.New("roles are granted on sites and profiles, not APs")
 	ErrBuiltins    = errors.New("the built-in sites already exist")
 	ErrBadBuiltins = errors.New("no such set of built-in sites")
@@ -724,6 +725,10 @@ func rename(t *hierarchy.Tree, op Op) (Effect, error) {
 	return Effect{Before: old, After: op.Name}, err
 }
 
+// GatewayPath is where the settings of an AP's job as the internet gateway
+// are (0470). A site that set them would make each AP below it one.
+const GatewayPath = "gateway"
+
 // set sets one field, or several together (0045). If any of them cannot be
 // set, those already set are put back, so none of them change.
 func set(t *hierarchy.Tree, op Op) (Effect, error) {
@@ -732,6 +737,11 @@ func set(t *hierarchy.Tree, op Op) (Effect, error) {
 	for i, f := range fields {
 		if op.Tree == Locations && f.Path == hierarchy.ServicesPath {
 			return Effect{}, ErrUseAssign
+		}
+		if op.Tree == Locations && (f.Path == GatewayPath || strings.HasPrefix(string(f.Path), GatewayPath+".")) {
+			if n, ok := t.Node(op.Node); ok && n.Kind != hierarchy.KindAP {
+				return Effect{}, ErrGatewayAP
+			}
 		}
 		v, err := decode(f.Value)
 		if err != nil {

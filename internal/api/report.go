@@ -231,6 +231,11 @@ type stateReport struct {
 	// agent that looks says the list, empty where none is there; one that
 	// cannot look, or is older, says nothing.
 	Wired []wiredHost `json:"wired,omitempty"`
+	// Its internet connections, where it is the gateway (0470): taken whole,
+	// or left out, so that none of the rest is lost for it.
+	Gateway *gatewayState `json:"gateway,omitempty"`
+	// And what it has for being one, whether or not it is.
+	CouldGateway *couldGateway `json:"could_gateway,omitempty"`
 	// Its own Wi-Fi networks, set on the AP and not by Aeolus (0137).
 	Others []otherNetwork `json:"others,omitempty"`
 	// What its steering asked of clients, and what came of it (0138).

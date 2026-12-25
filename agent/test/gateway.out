@@ -1,0 +1,205 @@
+== The agent's section, as the renderer writes it
+{ "inside": "lan", "connections": [ { "id": "fiber", "iface": "aeolus_wan_fiber", "port": "lan2", "dev": "lan2" }, { "id": "starlink", "iface": "aeolus_wan_starlink", "port": "lan3", "dev": "lan3" }, { "id": "cell", "iface": "aeolus_wan_cell", "port": "wwan0", "dev": "awan0badcafe" } ], "check": [ "1.1.1.1", "8.8.8.8", "9.9.9.9" ], "go_back": 300 }
+one alone: [ "fiber" ]
+by hand: null; no word: 300; 30: 1800
+its own addresses: [ "198.51.100.7", "203.0.113.77" ]; one of them bad: [ "1.1.1.1", "8.8.8.8", "9.9.9.9" ]
+no gateway, and what is no entry: null null null null
+
+== Addresses in common
+192.168.1.50/24 and 192.168.1.0/24: true
+192.168.1.50/24 and 192.168.2.1/24: false
+10.0.5.1/8 and 10.200.0.1/24: true
+100.64.3.2/10 and 192.168.1.1/24: false
+203.0.113.1/32 and 203.0.113.1/32: true
+x/24 and 192.168.1.1/24: false
+
+== All work: the first is used, and the spares are asked seldom
+  1000 s: move fiber (start)
+  1000 s: fiber is up
+  1000 s: starlink is up
+  1000 s: cell is up
+  1300 s: on fiber, online
+  asked: { "fiber": 60, "starlink": 10, "cell": 10 }
+The first stops answering, its link still up: three misses, and the next is used
+  1310 s: move starlink (down, from fiber)
+  1310 s: fiber is down
+  1360 s: on starlink, online
+It comes back: used again once it has worked five minutes, not before
+  1370 s: fiber is up
+  1670 s: move fiber (better, from starlink)
+  1760 s: on fiber, online
+
+== One that comes and goes does not take the network with it
+  1000 s: move fiber (start)
+  1000 s: fiber is up
+  1000 s: starlink is up
+  1000 s: cell is up
+  1090 s: on fiber, online
+  1090 s: move starlink (no-link, from fiber)
+  1090 s: fiber is no-link
+  1120 s: on starlink, online
+  1120 s: fiber is up
+  1320 s: on starlink, online
+  1340 s: fiber is down
+  1380 s: on starlink, online
+  1400 s: fiber is up
+  1580 s: on starlink, online
+
+== Two down: the third; all down: it stays where it is; the first back is taken
+  1000 s: move fiber (start)
+  1000 s: fiber is up
+  1000 s: starlink is up
+  1000 s: cell is up
+  1030 s: on fiber, online
+  1030 s: move starlink (no-link, from fiber)
+  1030 s: fiber is no-link
+  1040 s: move cell (down, from starlink)
+  1040 s: starlink is down
+  1090 s: on cell, online
+  1100 s: cell is down
+  1150 s: on cell, not online
+  1150 s: move starlink (down, from cell)
+  1150 s: starlink is up
+  1180 s: on starlink, online
+
+== A single unanswered look moves nothing
+  1000 s: move fiber (start)
+  1000 s: fiber is up
+  1000 s: starlink is up
+  1000 s: cell is up
+  1030 s: on fiber, online
+  1040 s: on fiber, online
+  1070 s: on fiber, online
+
+== A start with the first slow to get an address: it is waited for, not for ever
+  1000 s: fiber is no-address
+  1000 s: starlink is up
+  1000 s: cell is up
+  1010 s: on (null), not online
+  1010 s: move fiber (start)
+  1010 s: fiber is up
+  1030 s: on fiber, online
+
+== A start with the first slow in earnest: the next meanwhile, and back to the first at once within a minute
+  1000 s: fiber is no-link
+  1000 s: starlink is up
+  1000 s: cell is up
+  1020 s: move starlink (start)
+  1040 s: on starlink, online
+  1040 s: move fiber (asked, from starlink)
+  1040 s: fiber is up
+  1050 s: on fiber, online
+
+== A start with the first having a link and no internet
+  1000 s: fiber is checking
+  1000 s: starlink is up
+  1000 s: cell is up
+  1010 s: move starlink (start)
+  1010 s: fiber is down
+  1040 s: on starlink, online
+
+== Its cable goes back into the network: let go of at once, and tried again ten minutes on, or when it is moved
+  1000 s: release fiber
+  1000 s: move starlink (start)
+  1000 s: fiber is overlap
+  1000 s: starlink is up
+  1000 s: cell is up
+  1020 s: on starlink, online
+  1080 s: on starlink, online
+  { "id": "fiber", "port": "lan2", "state": "overlap", "ago": 80, "link": false, "address": "192.168.1.77/24" }
+  1090 s: on starlink, online
+  1090 s: retry fiber
+  1090 s: fiber is no-address
+  1095 s: fiber is up
+  1110 s: on starlink, online
+
+== The same, and nobody moves it
+  1000 s: release fiber
+  1000 s: move starlink (start)
+  1000 s: fiber is overlap
+  1000 s: starlink is up
+  1000 s: cell is up
+  1010 s: on starlink, online
+  1600 s: retry fiber
+  1600 s: fiber is no-address
+  1610 s: on starlink, online
+
+== The same, its port off and on again as it is let go of: that is no cable moved
+  1000 s: release fiber
+  1000 s: move starlink (start)
+  1000 s: fiber is overlap
+  1000 s: starlink is up
+  1000 s: cell is up
+  1005 s: on starlink, online
+  1015 s: on starlink, online
+  1075 s: on starlink, online
+  1085 s: on starlink, online
+  1085 s: retry fiber
+  1085 s: fiber is no-address
+  1090 s: fiber is up
+  1105 s: on starlink, online
+
+== The same, and the daemon started again: it is tried again at once
+  1000 s: release fiber
+  1000 s: move starlink (start)
+  1000 s: fiber is overlap
+  1000 s: starlink is up
+  1000 s: cell is up
+  1010 s: on starlink, online
+  1015 s: on starlink, online
+  1015 s: retry fiber
+  1015 s: fiber is no-address
+  1025 s: on starlink, online
+  1025 s: fiber is up
+  1045 s: on starlink, online
+
+== Going back by hand alone: it is not gone back to until a person says so
+  1000 s: move fiber (start)
+  1000 s: fiber is up
+  1000 s: starlink is up
+  1000 s: cell is up
+  1090 s: on fiber, online
+  1090 s: move starlink (no-link, from fiber)
+  1090 s: fiber is no-link
+  1110 s: on starlink, online
+  1110 s: fiber is up
+  2310 s: on starlink, online
+  2310 s: move fiber (asked, from starlink)
+  2320 s: on fiber, online
+
+== A person puts another first: it is used at once
+  1000 s: move fiber (start)
+  1000 s: fiber is up
+  1000 s: starlink is up
+  1000 s: cell is up
+  1030 s: on fiber, online
+  1030 s: move starlink (asked, from fiber)
+  1050 s: on starlink, online
+And the one in use is taken away
+  1050 s: move fiber (removed, from starlink)
+  1060 s: on fiber, online
+
+== The daemon started again: nothing moves, and the time a connection has worked still counts
+  1000 s: move fiber (start)
+  1000 s: fiber is up
+  1000 s: starlink is up
+  1000 s: cell is up
+  1090 s: on fiber, online
+  1090 s: move starlink (no-link, from fiber)
+  1090 s: fiber is no-link
+  1110 s: on starlink, online
+  1110 s: fiber is up
+  1310 s: on starlink, online
+  { "key": "fiber=lan2,starlink=lan3,cell=awan0badcafe", "online": true, "active": "starlink", "since": 220, "connections": [ { "id": "fiber", "port": "lan2", "state": "up", "ago": 200, "link": true, "address": "100.64.0.2/10", "router": "100.64.0.1", "good": 200 }, { "id": "starlink", "port": "lan3", "state": "up", "ago": 310, "link": true, "address": "100.64.0.2/10", "router": "100.64.0.1", "good": 310 }, { "id": "cell", "port": "wwan0", "state": "up", "ago": 310, "link": true, "address": "100.64.0.2/10", "router": "100.64.0.1", "good": 310 } ], "moves": [ { "ago": 220, "from": "fiber", "to": "starlink", "why": "no-link" } ] }
+  1410 s: move fiber (better, from starlink)
+  1470 s: on fiber, online
+  of another order, or nothing kept, a fresh start: null null
+
+== Made a gateway and unmade, by the renderer
+made: [ "network", "aeolus", "firewall" ]; rendered again, its router not said: [ ]; unmade: [ "network", "aeolus", "firewall" ]
+  not as before in network: list ports 'lan2'
+  not as before in network: list ports 'lan3'
+  not as before in network: list ports 'lan4'
+  not as before in network: list ports 'lan2:u*'
+  not as before in network: list ports 'lan3:u*'
+  not as before in network: list ports 'lan4:u*'

@@ -5,6 +5,7 @@ import (
 	"crypto/md5"
 	"encoding/hex"
 	"encoding/json"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -170,6 +171,29 @@ func TestAgentLeavesReservedRadiosAlone(t *testing.T) {
 	}
 }
 
+// gatewayUndone is each of the AP's own interfaces that a gateway's config
+// changed (0470), as the agent's section says it was before.
+func gatewayUndone(current map[string]map[string]map[string]any) map[string]map[string]any {
+	out := map[string]map[string]any{}
+	had := current["aeolus"][GatewaySection]
+	at := func(name string) map[string]any {
+		if out[name] == nil {
+			out[name] = maps.Clone(current["network"][name])
+		}
+		return out[name]
+	}
+	for _, name := range anyList(had["off"]) {
+		delete(at(name), "disabled")
+	}
+	for _, e := range anyList(had["route"]) {
+		name, was, is := strings.Cut(e, " ")
+		if delete(at(name), "defaultroute"); is {
+			at(name)["defaultroute"] = was
+		}
+	}
+	return out
+}
+
 // untouched checks that every named wifi-iface, interface and bridge-vlan
 // Aeolus does not own comes out exactly as it went in (0040), but for the
 // bridge-vlan entries of the ports the intent sets the VLANs of (0053), and
@@ -250,6 +274,28 @@ func untouched(t *testing.T, c agentCase, cfg *uci.Config) {
 			}
 		}
 	}
+	// An internet gateway (0470): the AP's own interfaces on a connection's
+	// port are off, its own default routes unused, and such a port in no
+	// VLAN. What was so before is first as it was, as the agent keeps it.
+	for name, s := range gatewayUndone(current) {
+		current["network"][name] = s
+	}
+	wan := map[string]bool{}
+	if cfg.Package("aeolus").Named(GatewaySection) != nil {
+		for _, conn := range compose.Connections(c.Intent) {
+			wan[conn.Set["port"].(string)] = true
+		}
+		for name, s := range current["network"] {
+			if s[".type"] != "interface" || strings.HasPrefix(name, "aeolus_") {
+				continue
+			}
+			if d, _ := s["device"].(string); wan[d] {
+				s["disabled"] = "1"
+			} else if s["proto"] == "dhcp" || s["gateway"] != nil {
+				s["defaultroute"] = "0"
+			}
+		}
+	}
 	others := func(entries any) any {
 		list, ok := entries.([]any)
 		if !ok {
@@ -264,6 +310,9 @@ func untouched(t *testing.T, c agentCase, cfg *uci.Config) {
 			}
 			if BridgedPort.MatchString(port) {
 				continue // a VNI a tunnel carries into the AP's bridge (0335)
+			}
+			if wan[port] {
+				continue // an internet connection's, which the network has no part of (0470)
 			}
 			if b, ok := bondOf[port]; ok {
 				port, e = b, b
@@ -828,6 +877,14 @@ func TestAgentPorts(t *testing.T) {
 // must print.
 func TestAgentPortAuth(t *testing.T) {
 	agentPrints(t, "portauth", "a port is held until a device signs in")
+}
+
+// TestAgentGateway runs the agent's test of an internet gateway's choice of
+// connection (0470): one that stops, one that comes back, one that comes and
+// goes, an address of the network's own, the order changed, and the daemon
+// started again; gateway.out is what it must print.
+func TestAgentGateway(t *testing.T) {
+	agentPrints(t, "gateway", "the best connection that works is used")
 }
 
 // TestAgentWired runs the agent's test of the hosts on an AP's own Ethernet

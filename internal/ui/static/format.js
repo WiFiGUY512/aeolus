@@ -330,6 +330,10 @@ const ASSURANCE = { 'tests.every': 'A client test', 'tests.over': 'Which tests',
 	'tests.paused': 'Paused', 'tests.per_hour': 'At most, tests through the air an hour', 'tests.alert_after': 'Alert after failures running', 'tests.window': 'Only between, its local time', 'tests.windows': 'Only in these blocks, its local time, one a line: 08:00-17:00, mon-fri 08:00-17:00, sat,sun 10:00-12:00', 'tests.until': 'A run that ends', 'tests.bands': 'Only these bands', 'tests.networks': 'Only these networks', 'tests.leave_out': 'Never these networks', 'tests.on': 'Joined on', 'tests.listed': 'The APs listed',
 	'tests.floor': 'Weakest AP heard, dBm', 'tests.max_clients': 'Wait while a radio has more clients than', 'tests.max_busy': 'Wait while the channel is busier than, %' };
 
+// GATEWAY and CONNECTION name an internet gateway's settings (0470).
+const GATEWAY = { enabled: 'Internet gateway', go_back: 'Goes back to a better connection', check: 'Checked against' };
+const CONNECTION = { name: 'name', order: 'place in the order', port: 'port', how: 'address from the provider', user: 'user name', password: 'password', address: 'address', router: 'provider’s router' };
+
 // group says which panel a field belongs in, and its label there.
 export function group(path) {
 	const p = path.split('.');
@@ -351,6 +355,8 @@ export function group(path) {
 	if (p[0] === 'health') return { key: 'health', title: 'Client health', order: 2.85, label: HEALTH[p[1]] || p[1] };
 	if (p[0] === 'homes') return { key: 'homes.' + p[1], title: 'Client steering for ' + p[1], order: 6.8, label: HOMES[p[2]] || p[2] };
 	if (p[0] === 'assurance') return { key: 'assurance', title: 'Assurance', order: 2.8, label: ASSURANCE[p.slice(1).join('.')] || p.slice(1).join('.') };
+	if (p[0] === 'gateway' && p[1] === 'connections') return { key: 'gateway', title: 'Internet gateway', order: 3.8, label: `${p[2]}: ${CONNECTION[p[3]] || p[3]}` };
+	if (p[0] === 'gateway') return { key: 'gateway', title: 'Internet gateway', order: 3.8, label: GATEWAY[p[1]] || p[1] };
 	if (p[0] === 'uplink') return { key: 'uplink', title: 'Uplink', order: 3.9, label: UPLINK[p[1]] || p[1] };
 	if (p[0] === 'wired') return { key: 'wired', title: 'Sign-in on ports', order: 3.95, label: WIRED[p.slice(1).join('.')] || p.slice(1).join('.') };
 	if (p[0] === 'concentrators' && p[2] === 'bridged')
@@ -437,6 +443,8 @@ export function value(path, v, names) {
 	// What power control does for clients only one AP reaches (0206).
 	if (path === 'apc.clients') return v === 'guard' ? 'guard: keep them in reach' : v === 'ignore' ? 'ignore: neighbours alone' : 'ask: warn me';
 	if (path === 'apc.hold') return `${v} h`;
+	if (path === 'gateway.go_back') return v === 'manual' ? 'only when a person says so' : `once it has worked for ${v} minute${v === 1 ? '' : 's'}`;
+	if (/^gateway\..*\.how$/.test(path)) return v === 'pppoe' ? 'PPPoE' : v === 'fixed' ? 'a fixed address' : 'automatic';
 	if (last === 'poll' || last === 'holddown' || last === 'probe_interval') return v + ' s';
 	if (last.endsWith('_kbps')) return v === 0 ? 'no limit' : v + ' kbps';
 	if (last === 'type' && path.includes('.transport.')) return v === 'vxlan' ? 'VXLAN' : 'VLAN';

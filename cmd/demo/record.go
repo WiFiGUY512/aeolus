@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -461,6 +462,14 @@ func getRoutes(patterns []string) []string {
 	return out
 }
 
+// later is where a route comes in the recording: 0 for the first ones.
+func later(route string) int {
+	if route == "/v1/summary" {
+		return 0
+	}
+	return 1
+}
+
 // coverage is what became of each route: kept, skipped and why, or asked
 // with no answer to keep.
 type coverage struct {
@@ -471,8 +480,15 @@ type coverage struct {
 }
 
 // recordAll records every route; a route the recorder cannot fill fails it.
+// The Org pages' summaries come first: they leave out an AP not heard from
+// for some minutes, each AP reports but once here, and recording the rest
+// takes longer than that on a slow machine, as under the race detector.
 func (r *recorder) recordAll(routes []string) (coverage, error) {
 	c := coverage{Routes: len(routes), Skipped: map[string]string{}}
+	routes = slices.Clone(routes)
+	slices.SortStableFunc(routes, func(a, b string) int {
+		return cmp.Compare(later(a), later(b))
+	})
 	for _, rt := range routes {
 		if why := skipOf(rt); why != "" {
 			c.Skipped[rt] = why

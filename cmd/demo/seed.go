@@ -112,7 +112,20 @@ var aps = []*demoAP{
 		radios: []radio{{"radio1", "2g", 6, 20, 15, he2g, false}, {"radio0", "5g", 116, 80, 23, heModes, false},
 			{"radio3", "6g", 37, 160, 23, heModes, false}, {"radio2", "5g", 0, 20, 0, []string{"HE20"}, true}},
 		firmware: map[string]any{"dist": "OpenWrt", "version": "SNAPSHOT", "revision": "r38195-7edc67adad", "target": "qualcommax/ipq807x", "board": "arista,c-360", "kernel": "6.18.60"}},
+	// The internet gateway (0470).
+	{host: "Back office", mac: "00:11:22:33:44:06", model: "GL.iNet GL-MT6000", board: "glinet,gl-mt6000", folder: "main", address: "192.0.2.10", x: 10, y: -4,
+		radios:   []radio{{"radio0", "2g", 6, 20, 11, he2g, false}, {"radio1", "5g", 44, 80, 17, heModes, false}},
+		firmware: stock("mediatek/filogic", "glinet,gl-mt6000")},
 }
+
+// The internet connections of the Back office, in their order (0470).
+var connections = []struct{ id, name, port, address, router string }{
+	{"fiber", "Fiber", "wan", "203.0.113.20/24", "203.0.113.1"},
+	{"starlink", "Starlink", "lan2", "100.64.18.7/10", "100.64.0.1"},
+}
+
+// gateway says whether the AP is the internet gateway.
+func (a *demoAP) gateway() bool { return a.host == "Back office" }
 
 // Which networks each location folder's APs offer, by the network's key.
 var offered = map[string][]string{"main": {"staff", "iot", "guest"}, "pavilion": {"staff", "iot", "guest", "event"}}
@@ -364,6 +377,18 @@ func seed(m *manager) error {
 		m.clock.at(x.ago - time.Duration(224+i*469)*time.Second)
 		s.change(x.why, map[string]any{"kind": "set", "tree": x.tree, "node": x.node, "values": x.values})
 	}
+	m.clock.at(6*24*time.Hour + 731*time.Second)
+	for _, a := range aps {
+		if !a.gateway() {
+			continue
+		}
+		v := map[string]any{"gateway.enabled": true}
+		for i, c := range connections {
+			at := "gateway.connections." + c.id + "."
+			v[at+"name"], v[at+"order"], v[at+"port"] = c.name, i+1, c.port
+		}
+		s.change("The internet, with a backup", map[string]any{"kind": "set", "tree": "locations", "node": a.id, "values": v})
+	}
 	m.clock.at(0)
 	if s.err != nil {
 		return s.err
@@ -493,6 +518,31 @@ func report(s *seeder, i int) {
 		uplink = "wan"
 		extra = []string{"lan1", "lan2", "lan3", "lan4"}
 	}
+	// What each has for an internet gateway, and the gateway's connections:
+	// their ports are on no bridge, so they are not among its ports.
+	free := []any{}
+	for n, name := range extra {
+		p := map[string]any{"name": name, "on": true, "link": n == 0}
+		if n == 0 {
+			p["speed"] = 1000
+		}
+		free = append(free, p)
+	}
+	var internet map[string]any
+	if a.gateway() {
+		uplink = "lan1"
+		var conns []any
+		for _, c := range connections {
+			free = append(free, map[string]any{"name": c.port, "on": true, "link": true, "speed": 1000})
+			conns = append(conns, map[string]any{"id": c.id, "port": c.port, "state": "up", "ago": 2*86400 + 5400, "good": 2*86400 + 5400, "link": true, "address": c.address, "router": c.router})
+		}
+		for _, name := range []string{"lan3", "lan4", "lan5"} {
+			free = append(free, map[string]any{"name": name, "on": false, "link": false})
+		}
+		first, second := connections[0].id, connections[1].id
+		internet = map[string]any{"running": true, "online": true, "active": first, "since": 2*86400 + 5100, "address": a.address + "/24", "router": "192.0.2.1", "connections": conns,
+			"moves": []any{map[string]any{"ago": 2*86400 + 5100, "from": second, "to": first, "why": "better"}, map[string]any{"ago": 2*86400 + 9000, "from": first, "to": second, "why": "down"}}}
+	}
 	ports := []any{map[string]any{"name": uplink, "up": true, "carrier": true, "speed": "1000F", "max": 1000, "partner_max": 1000, "uplink": true, "stp": "forwarding",
 		"neighbor": map[string]any{"system": "switch.example.com", "port": fmt.Sprintf("Port%d", i+1)}}}
 	for n, name := range extra {
@@ -508,6 +558,10 @@ func report(s *seeder, i int) {
 			"storage_total": 79360, "storage_free": 61000, "temp": 48.0 + float64(i*2), "procs": 112, "conntrack": 180 + 40*i, "conntrack_max": 59392},
 		"rrm":   map[string]any{"address": a.address, "advertised": []string{"2g", "5g"}, "others": others, "neighbours": neighbours, "ratings": ratings, "moves": []any{}},
 		"steer": map[string]any{"running": true, "radios": steerRadios, "heard": heard}}
+	st["could_gateway"] = map[string]any{"firewall": true, "pppoe": true, "ports": free}
+	if internet != nil {
+		st["gateway"] = internet
+	}
 	if a.scanRadio() {
 		st["scan_radio"] = map[string]any{"state": "clients", "looked_ago": 37, "networks": len(others), "heals": 0, "heal_failed": 0}
 	}

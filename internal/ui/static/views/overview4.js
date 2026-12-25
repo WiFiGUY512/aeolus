@@ -14,7 +14,7 @@
 
 import { h, link, icon } from '../dom.js';
 import { get, shared } from '../api.js';
-import { apStatus, pageBand, noAPsYet } from '../layout.js';
+import { apStatus, gate, pageBand, noAPsYet } from '../layout.js';
 import { bandName, size, ago, plural, clockTime, dateTime } from '../format.js';
 import { called } from '../names.js';
 import { configs, radiosOf, upFor } from './sections.js';
@@ -397,7 +397,7 @@ function topTables(use) {
 // (null where not known: those go last, either way), and its cell. A row
 // is an AP's: its radios on the page's band, as it last reported them.
 const COLS = [
-	{ key: 'name', head: 'AP', val: (r) => r.ap.name.toLowerCase(), cell: (r) => h('td', { class: 'r4name' }, link(`/aps/${encodeURIComponent(r.ap.id)}`, h('strong', { title: r.ap.name }, r.ap.name)), r.kind && h('div', { class: 'sub', title: r.kind }, r.kind)) },
+	{ key: 'name', head: 'AP', val: (r) => r.ap.name.toLowerCase(), cell: (r) => h('td', { class: 'r4name' }, link(`/aps/${encodeURIComponent(r.ap.id)}`, h('strong', { title: r.ap.name }, r.ap.name)), gate(r.a), r.kind && h('div', { class: 'sub', title: r.kind }, r.kind)) },
 	{ key: 'status', head: 'Status', val: (r) => `${r.rank}${r.word}`, cell: (r) => h('td', { class: 'nowrap', title: r.s?.detail }, r.usual ? h('span', { class: 'sub' }, r.word) : h('span', { class: `chip ${r.tone}` }, r.word)) },
 	{ key: 'clients', head: 'Clients', num: true, val: (r) => r.clients, cell: (r) => h('td', { class: 'num' }, r.clients ?? '—') },
 	{ key: 'channel', head: 'Channel', num: true, val: (r) => r.rs?.[0]?.channel ?? null, cell: (r) => each(r, (x) => (x.channel ? String(x.channel) : 'starting'), 'num mono') },
@@ -440,6 +440,7 @@ const RANK = { down: 0, bad: 1, warn: 2, maintenance: 3, idle: 4, ok: 5 };
 // one shows its first rows and a way to all.
 function apTable(id, rows, st, resting, noise, air, band, base, org) {
 	const state = new Map(st.map((x) => [x.a.id, x.s]));
+	const fleet = new Map(st.map((x) => [x.a.id, x.a]));
 	const lines = org ? org.rows.map((ap) => ({
 		ap, s: state.get(ap.id), kind: [ap.model, ap.openwrt].filter(Boolean).join(' · '),
 		word: ap.status, tone: ap.tone, usual: ap.tone === 'ok', clients: ap.clients, uptime: ap.uptime,
@@ -488,7 +489,7 @@ function apTable(id, rows, st, resting, noise, air, band, base, org) {
 	return h('section', { class: 'panel r4aps' },
 		h('h2', null, h('span', { class: 'title' }, 'Access points', h('span', { class: 'r4count' }, org?.warning ? '—' : String(org?.coverage.total ?? lines.length)), band && h('span', { class: 'note' }, `radios on ${bandName(band)}`)),
 			h('a', { class: 'note', href: `${base}/aps` }, 'APs tab', icon('right'))),
-		h('div', { class: 'r4scroll' }, h('table', { class: 'list r4table' }, heads, shown.map((r) => h('tr', { 'data-ap': r.ap.id }, COLS.map((c) => c.cell(r)))))),
+		h('div', { class: 'r4scroll' }, h('table', { class: 'list r4table' }, heads, shown.map((r) => h('tr', { 'data-ap': r.ap.id }, COLS.map((c) => c.cell({ ...r, a: fleet.get(r.ap.id) })))))),
 		org?.pager,
 		!org && !all && h('div', { class: 'r4foot' }, h('button', { type: 'button', class: 'linkish', onclick: () => { everyRow.add(id); redrawNow(); } }, `Show all ${lines.length}`),
 			h('span', { class: 'sub' }, `the first ${ROWS}, in this order`)),

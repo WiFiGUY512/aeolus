@@ -352,6 +352,12 @@ func (s *Server) alertsOf(state *change.State, id hierarchy.NodeID, now time.Tim
 		DHCPServers: dhcpServers(state, id), Again: againFrom(state, id), Reports: s.reports.of(id, now), Firmware: w.firmware[id],
 		Testers: func(mac string) bool { _, is := w.testers[mac]; return is },
 	}
+	for _, c := range compose.Connections(res.Doc) {
+		if in.Connections == nil {
+			in.Connections = map[string]string{}
+		}
+		in.Connections[c.ID], _ = c.Set["name"].(string)
+	}
 	in.Zone, in.OnClock, in.ByZone = s.localTimes(state, id)
 	// When its radios' newest minutes began (0311).
 	if radios, last, err := s.conds.LastMinutes(id, now.Add(-alerts.MinutesLooked)); err != nil {

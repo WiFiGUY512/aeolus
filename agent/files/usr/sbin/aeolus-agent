@@ -21,6 +21,7 @@ import { connect } from 'ubus';
 import { render, clamp, reach, traffic, portal, portal_in, portals_of, PACKAGES, CLAMP, REACH, REACH_TABLE, TRAFFIC, TRAFFIC_TABLE, PORTAL, PORTAL_IN, PORTAL_TABLE, PORTAL_END, VLAN_END, FT_DIR, iface_name, without_keys } from 'aeolus.render';
 import { text, file } from 'aeolus.uciexport';
 import * as uplinks from 'aeolus.uplink';   // not uplink: a local of that name would hide it
+import * as gateways from 'aeolus.gateway';
 import * as pcap from 'aeolus.pcap';
 import * as corestat from 'aeolus.cores';   // not cores: health_state counts them under that name
 import * as own_nets from 'aeolus.others';   // the AP's own Wi-Fi networks, not Aeolus's (0137)
@@ -310,9 +311,17 @@ function describe(r) {
 // own end has (0371): taken for the AP's, it was what tunnels were to start
 // from, and the AP could render its config no longer (the W-318 and the
 // C-200, 2026-11-14).
+//
+// On an internet gateway (0470) the default route is a provider's, and the
+// AP is managed where the renderer found it before: that is kept.
 function mgmt() {
+	let inside = cursor().get('aeolus', 'aeolus_gateway', 'inside');
 	for (let i in bus.call('network.interface', 'dump')?.interface ?? [])
-		if (!i.ip4table)
+		if (inside) {
+			if (i.interface == inside)
+				return i;
+		}
+		else if (!i.ip4table)
 			for (let r in i.route ?? [])
 				if (r.target == '0.0.0.0' && r.mask == 0 && r.table == null)
 					return i;
@@ -329,6 +338,77 @@ function mgmt_device() {
 // names it ("lan"): the tunnels' underlay (0054).
 function mgmt_interface() {
 	return mgmt()?.interface;
+}
+
+// inside_router is the router of the network the AP is managed on, as its
+// interface has it, whether or not the route to it is used: on an internet
+// gateway (0470) it is not.
+function inside_router() {
+	let i = mgmt();
+	for (let r in [ ...(i?.route ?? []), ...(i?.inactive?.route ?? []) ])
+		if (r.target == '0.0.0.0' && r.mask == 0 && r.nexthop && r.nexthop != '0.0.0.0')
+			return r.nexthop;
+	return null;
+}
+
+// placed is where an AP is on the network, in a word: its management
+// interface and, on an internet gateway, the router there, whose address
+// its config has (0470).
+function placed(name, gateway, router) {
+	return name && gateway && router ? `${name} ${router}` : name;
+}
+
+// on_network is where this AP is on it now. Where that is another than its
+// config was rendered for, the config is rendered again.
+function on_network() {
+	let gateway = !!cursor().get('aeolus', 'aeolus_gateway');
+	return placed(mgmt_interface(), gateway, gateway ? inside_router() : null);
+}
+
+// has_pppoe says whether the AP can use a provider's PPPoE (0470).
+function has_pppoe() {
+	return !!fs.access('/lib/netifd/proto/ppp.sh');
+}
+
+// has_firewall says whether the AP's firewall is on: installed, and started
+// at boot. An AP often has it off, as nothing it does needs one, but an
+// internet gateway's does (0470).
+function has_firewall() {
+	return !!fs.access('/sbin/fw4') && length(filter(fs.lsdir('/etc/rc.d') ?? [], f => match(f, /^S[0-9]+firewall$/))) > 0;
+}
+
+// ethernet_ports is the AP's own Ethernet ports, by name: neither its
+// radios', nor what is made on a port, nor a bond's members, nor the
+// processor's side of a switch chip.
+function ethernet_ports() {
+	let out = [];
+	for (let d in sort(fs.lsdir('/sys/class/net') ?? [])) {
+		let at = '/sys/class/net/' + d;
+		if (!match(d, /^[a-z][a-z0-9._-]{0,14}$/) || !fs.stat(at + '/device') || read(at + '/type') != '1' ||
+		    fs.stat(at + '/phy80211') || fs.stat(at + '/dsa') || fs.stat(at + '/bonding_slave'))
+			continue;
+		push(out, d);
+	}
+	return out;
+}
+
+// could_gateway is what the AP has for an internet gateway (0470), said by
+// every AP, so that a person giving one the job sees what it lacks first:
+// whether its firewall is on, whether it can use PPPoE, and the ports a
+// connection could be on: its own, but for the cable to the network. A port
+// with nothing on it is off, and says nothing of a cable.
+function could_gateway() {
+	let ups = uplinks.ports(cursor());
+	return {
+		firewall: has_firewall(), pppoe: has_pppoe(),
+		ports: slice(map(filter(ethernet_ports(), p => index(ups, p) < 0), p => {
+			let link = read(`/sys/class/net/${p}/carrier`), speed = +(read(`/sys/class/net/${p}/speed`) ?? 0);
+			let o = { name: p, on: link != null && link != '', link: link == '1' };
+			if (o.link && speed > 0)
+				o.speed = int(speed);
+			return o;
+		}), 0, 32),
+	};
 }
 
 // has_vxlan and has_nft_bridge say whether the packages VXLAN tunnels need
@@ -835,6 +915,52 @@ function has_port_auth() {
 	return h.config_add != null && n.set_state?.auth_status != null;
 }
 
+// GATEWAY_STATE is what aeolus-gateway says of the internet connections
+// (0470), a look at a time; GATEWAY_BEST is there where it is to go back to
+// the best of them now.
+const GATEWAY_STATE = '/var/run/aeolus/gateway.json';
+const GATEWAY_BEST = '/var/run/aeolus/gateway.best';
+const GATEWAY_FRESH = 60;   // seconds a look is good for: one takes five
+
+// gateway_look is aeolus-gateway's last look, or null where the AP is no
+// gateway, the daemon has not looked lately, or what it looked at is not
+// what the config has now.
+function gateway_look() {
+	let want = gateways.settings_of(cursor().get_all('aeolus', 'aeolus_gateway'));
+	let at = want ? fs.stat(GATEWAY_STATE)?.mtime : null;
+	if (at == null || time() - at > GATEWAY_FRESH)
+		return null;
+	let s = read_json(GATEWAY_STATE);
+	return s?.key == gateways.key(want) ? s : null;
+}
+
+// gateway_state is what is reported of an internet gateway: where it is on
+// the network, the router there, and its connections as last looked at.
+// running is false where nothing looks at them.
+function gateway_state() {
+	if (!cursor().get('aeolus', 'aeolus_gateway'))
+		return null;
+	let look = gateway_look(), i = mgmt(), a = i?.['ipv4-address']?.[0];
+	let out = { running: look != null, online: look?.online === true, connections: look?.connections ?? [], moves: look?.moves ?? [] };
+	if (a)
+		out.address = `${a.address}/${a.mask}`;
+	let r = inside_router();
+	if (r)
+		out.router = r;
+	if (look?.active) {
+		out.active = look.active;
+		out.since = look.since;
+	}
+	return out;
+}
+
+// gateway_news is what of it is worth a report at once: which connection is
+// used, and which work.
+function gateway_news() {
+	let s = gateway_look();
+	return s ? join(' ', [ s.active, ...map(s.connections, c => c.id + '=' + c.state) ]) : '';
+}
+
 // PORTAUTH is what aeolus-wired says of each port with sign-in (0383).
 const PORTAUTH = '/var/run/aeolus/portauth.json';
 
@@ -854,6 +980,8 @@ function render_facts(intent, ap) {
 		spare: spare_ports(),
 		// Whether it can hold a port for sign-in (0383).
 		port_auth: has_port_auth(),
+		// What an internet gateway's connections need (0470).
+		router: inside_router(), firewall: has_firewall(), pppoe: has_pppoe(), ethernet: ethernet_ports(),
 		// Whether a radio can start narrower than 160 MHz and be widened
 		// (0329).
 		csa160: csa160(),
@@ -1013,6 +1141,20 @@ function confirm() {
 		if (http('GET', '/healthz').status == 200)
 			return true;
 		sleep(10000);
+	}
+	return false;
+}
+
+// back_online waits, until deadline, for a gateway's new config to have a
+// connection that works (0470). A look from before the network took the
+// config up says nothing of it: those of the first NET_SETTLE seconds from
+// applied on are not gone by.
+const NET_SETTLE = 15;
+function back_online(applied, deadline) {
+	while (mono() < deadline) {
+		sleep(3000);
+		if (mono() - applied >= NET_SETTLE && gateway_look()?.online)
+			return true;
 	}
 	return false;
 }
@@ -1315,6 +1457,11 @@ function apply(out, version, hash) {
 	// How many were already missing, for where netifd can't name them, now
 	// or after the apply.
 	let missing = wifi ? wifi_missing() : 0;
+	// Whether the internet worked by this AP's connections before, where it
+	// is a gateway: a change of them that leaves none working is undone
+	// (0470). Where none did, that is not asked of the change.
+	let was_online = index(out.changed, 'network') >= 0 && out.config.aeolus?.aeolus_gateway && gateway_look()?.online === true;
+	let applied = mono();
 	let pending = { version: version, hash: hash, packages: out.changed };
 	store(PENDING, sprintf('%J', pending));
 	for (let p in out.changed)
@@ -1334,6 +1481,10 @@ function apply(out, version, hash) {
 	// A new 802.11r network's BSSes find their key holders' file there.
 	if (wifi)
 		ft_ready();
+	// A gateway's firewall takes its connections' ports before the network
+	// does (0470): none of them is up with nothing in the internet's way.
+	if (out.config.aeolus?.aeolus_gateway && index(out.changed, 'firewall') >= 0)
+		system('/etc/init.d/firewall reload >/dev/null 2>&1');
 	system('reload_config');
 	// fw4 loads the clamp's file and the portals' line; it reloads by
 	// itself when its own config changed, so only a changed file alone
@@ -1347,6 +1498,10 @@ function apply(out, version, hash) {
 	if (!confirm()) {
 		revert(pending);
 		return { ok: false, error: sprintf('lost the manager within %d seconds of applying; reverted', CONFIRM) };
+	}
+	if (was_online && !back_online(applied, applied + CONFIRM)) {
+		revert(pending);
+		return { ok: false, error: sprintf('no internet connection worked within %d seconds of applying; reverted', CONFIRM) };
 	}
 	let down = wifi ? wifi_back(before, missing) : [];
 	if (wifi && wireless_status() == null)
@@ -1434,7 +1589,7 @@ function converge(poll, token) {
 	let intent = poll.config;
 	let facts = render_facts(intent, poll.ap);
 	let out = render(intent, current(), facts);
-	rendered_mgmt = facts.management;
+	rendered_mgmt = placed(facts.management, out.config.aeolus?.aeolus_gateway, facts.router);
 	for (let e in out.errors)
 		fail('render: %s', e);
 	needed = out.needs ?? [];
@@ -3107,6 +3262,12 @@ function state_report(running) {
 	let mine = certs.held(fs.readfile(CERT) ?? '').sums;
 	if (length(mine))
 		report.manager_certs = slice(mine, 0, 4);
+	// What it has for an internet gateway, and its connections, where it is
+	// one (0470).
+	report.could_gateway = could_gateway();
+	let gw = gateway_state();
+	if (gw)
+		report.gateway = gw;
 	// The hosts on its ports that are not its uplink (0378), as last looked
 	// at: none is said too, so that those that left are known to have.
 	if (rtnl)
@@ -3932,6 +4093,21 @@ function disconnect(a) {
 		: { ok: false, result: 'it is not connected to this AP' };
 }
 
+// best_connection has an internet gateway go back to the best of its
+// connections that works, without waiting (0470).
+function best_connection() {
+	let s = gateway_look();
+	if (!s)
+		return { ok: false, result: 'this AP is no internet gateway, or nothing looks after its connections now' };
+	let first = filter(s.connections, c => c.state == 'up')[0]?.id;
+	if (first == null)
+		return { ok: false, result: 'none of its connections reaches the internet' };
+	if (first == s.active)
+		return { ok: true, result: `the internet is by ${first} already, the best that works` };
+	fs.writefile(GATEWAY_BEST, '');
+	return { ok: true, result: `the internet goes back to ${first} in a few seconds; what is under way starts again` };
+}
+
 // remove_network takes one of the AP's own Wi-Fi networks out of its config
 // (0137): one that is not Aeolus's, which Aeolus otherwise leaves as it is
 // (0040), and takes out only where a person asks it of this AP. It is asked
@@ -4381,7 +4557,7 @@ function do_actions(token) {
 		return false;
 	}
 	let report = false;
-	let kinds = { locate: locate, 'restart-wifi': restart_wifi, reboot: reboot_ap, disconnect: disconnect, 'client-test': client_test, 'remove-network': remove_network, 'import-network': tell_network, capture: capture_start, firmware: firmware_start };
+	let kinds = { locate: locate, 'restart-wifi': restart_wifi, reboot: reboot_ap, 'best-connection': best_connection, disconnect: disconnect, 'client-test': client_test, 'remove-network': remove_network, 'import-network': tell_network, capture: capture_start, firmware: firmware_start };
 	for (let a in r.json?.actions ?? []) {
 		let out = kinds[a.kind] ? kinds[a.kind](a) : { ok: false, result: 'this agent cannot ' + a.kind };
 		log('action %s%s: %s', a.kind, a.target ? ' ' + a.target : '', out.result);
@@ -4432,7 +4608,7 @@ function main() {
 	let assigned = false;
 	let held = null;
 	let last_state = 0;
-	let news = probe_news() + ' wired:' + wired_look();
+	let news = probe_news() + ' wired:' + wired_look() + ' gateway:' + gateway_news();
 	// The first poll after a start asks for the config whole, not only
 	// whether it changed, so an updated agent renders what it already runs
 	// with its own renderer, and applies what that adds.
@@ -4462,9 +4638,9 @@ function main() {
 		// the AP is managed on another VLAN by hand: what renders from it,
 		// a tunnel's start, is rendered again, from the config asked for
 		// whole. It renders only for a config that comes.
-		let m = mgmt_interface();
+		let m = on_network();
 		if (uplinks.moved(rendered_mgmt, mgmt_seen, m)) {
-			log('the management interface is now %s, not %s: rendering the config again', m, rendered_mgmt);
+			log('the AP is on the network by %s now, not %s: rendering the config again', m, rendered_mgmt);
 			rendered_mgmt = m;
 			whole = true;
 		}
@@ -4580,7 +4756,7 @@ function main() {
 		// A tunnel that went down or came back, or a loop, is reported at
 		// once rather than with the next state report (0059).
 		// A host plugged into one of its ports, or gone from one (0378), too.
-		let now_news = probe_news() + ' wired:' + wired_look();
+		let now_news = probe_news() + ' wired:' + wired_look() + ' gateway:' + gateway_news();
 		if (now_news != news) {
 			news = now_news;
 			last_state = 0;

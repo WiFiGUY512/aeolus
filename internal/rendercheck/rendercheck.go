@@ -83,10 +83,23 @@ var Coverage = map[string]string{
 	"system.management.gateway":      layout,
 	"system.management.dns":          layout,
 
-	"ports.*.enabled":  "",
-	"ports.*.speed":    "",
-	"uplink.stp":       "",
-	"uplink.bond":      "",
+	"ports.*.enabled": "",
+	"ports.*.speed":   "",
+	"uplink.stp":      "",
+	"uplink.bond":     "",
+	"gateway.enabled": "",
+	"gateway.go_back": "",
+	"gateway.check":   "",
+
+	"gateway.connections.*.name":     "not in UCI: on the AP a connection goes by its ID (0470)",
+	"gateway.connections.*.order":    "",
+	"gateway.connections.*.port":     "",
+	"gateway.connections.*.how":      "",
+	"gateway.connections.*.user":     "",
+	"gateway.connections.*.password": "",
+	"gateway.connections.*.address":  "",
+	"gateway.connections.*.router":   "",
+
 	"ports.*.uplink":   "the agent's own setting (0040), not the intent's",
 	"ports.*.mode":     "",
 	"ports.*.untagged": "",
@@ -499,6 +512,7 @@ func CheckAP(doc map[string]any, c *uci.Config, ap string) []string {
 	k.hold(obj(doc, "hold"))
 	k.stp(obj(doc, "uplink"))
 	k.bond(obj(doc, "uplink"))
+	k.gateway(obj(doc, "gateway"))
 	k.guardInterval(obj(doc, "radio"), radios)
 	k.radioPower(obj(doc, "radio"), radios)
 	k.radiosOff(obj(doc, "radio"), radios)

@@ -1,0 +1,180 @@
+#!/usr/bin/ucode -S
+// aeolus-gateway: which of an internet gateway's connections carries the
+// traffic (0470).
+//
+// Each connection the renderer made has an interface, with a default route
+// that costs more the further down the list it is. This daemon asks, over
+// each, addresses on the internet to answer; and keeps one more default
+// route, cheaper than them all, by the one that is to be used. It asks the
+// manager nothing: the network stays on the internet with the manager off.
+// What it decides is aeolus.gateway's: this sees and does.
+//
+// It stays idle on an AP that is no gateway. Stopped, the traffic stays
+// where it was put; and should that link go, its route goes with it, and
+// the next connection with a link is used.
+
+'use strict';
+
+import * as fs from 'fs';
+import * as uloop from 'uloop';
+import { cursor } from 'uci';
+import { connect } from 'ubus';
+import { openlog, LOG_PID, LOG_DAEMON } from 'log';
+import { log, note, read, store, now } from 'aeolus.base';   // what every daemon needs, written once
+import * as gateway from 'aeolus.gateway';
+
+const LOOK_EVERY = 5;                            // seconds between looks
+const STATE = '/var/run/aeolus/gateway.json';    // what the agent reports, and what this takes up again
+const BEST = '/var/run/aeolus/gateway.best';     // there where a person said to go back to the best now
+const METRIC = 1;                                // the route of the connection in use
+
+openlog('aeolus-gateway', LOG_PID, LOG_DAEMON);
+let bus = connect();
+let st = null, turn = 0, told = {};
+
+// run runs a command, and gives what it prints.
+function run(cmd) {
+	let p = fs.popen(cmd);
+	let out = p ? p.read('all') ?? '' : '';
+	if (p)
+		p.close();
+	return out;
+}
+
+// look_at is each connection as it is now, and the AP's other networks,
+// which none of them may overlap.
+function look_at(want) {
+	let by = {}, seen = {}, inside = [];
+	for (let i in bus.call('network.interface', 'dump')?.interface ?? [])
+		by[i.interface] = i;
+	for (let c in want.connections) {
+		let i = by[c.iface], a = i?.['ipv4-address']?.[0], router = null;
+		for (let r in i?.route ?? [])
+			if (r.target == '0.0.0.0' && r.mask == 0 && match(r.nexthop ?? '', /^[0-9.]+$/) && r.nexthop != '0.0.0.0')
+				router = r.nexthop;
+		seen[c.id] = {
+			link: read(`/sys/class/net/${c.port}/carrier`) == '1',
+			address: i?.up ? a?.address : null, bits: a?.mask, router,
+		};
+	}
+	for (let name, i in by)
+		if (name != 'loopback' && index(name, 'aeolus_wan_') != 0)
+			for (let a in i['ipv4-address'] ?? [])
+				push(inside, { address: a.address, bits: a.mask });
+	return { seen, inside };
+}
+
+// ask has the connections given ask two of the addresses each, all at once,
+// and says over which of them anything answered. The addresses take turns,
+// so that no one of them has a say of its own.
+function ask(conns, check) {
+	let out = {}, cmd = '';
+	if (!length(conns))
+		return out;
+	turn++;
+	for (let c in conns) {
+		out[c.id] = false;
+		for (let i = 0; i < 2; i++)
+			cmd += `{ ping -c 1 -W 2 -I ${c.dev} ${check[(turn + i) % length(check)]} >/dev/null 2>&1 && echo ${c.id}; } & `;
+	}
+	for (let id in split(run(cmd + 'wait'), "\n"))
+		if (id in out)
+			out[id] = true;
+	return out;
+}
+
+// routed keeps the route of the connection in use: made where it is not, or
+// is another. With the connection's link gone the kernel takes it away.
+function routed(want, seen) {
+	let c = filter(want.connections, c => c.id == st.active)[0], s = c ? seen[c.id] : null;
+	if (!s?.address)
+		return;
+	let by = (s.router && c.dev == c.port ? `via ${s.router} ` : '') + `dev ${c.dev}`;
+	for (let line in split(run('ip -4 route show default'), "\n"))
+		if (match(line, /metric 1 *$/) && index(line, `default ${by} `) == 0)
+			return;
+	if (system(`ip -4 route replace default ${by} proto static metric ${METRIC}`) != 0)
+		note('the route by %s could not be made', c.id);
+}
+
+// say says a connection's state in the log, once each.
+function say(want) {
+	for (let c in want.connections) {
+		let k = st.conns[c.id];
+		if (!k || told[c.id] == k.state)
+			continue;
+		told[c.id] = k.state;
+		if (k.state != 'checking')
+			log('%s (%s): %s%s', c.id, c.port, k.state, k.state == 'overlap' ? `: ${k.address} is an address of the network's own` : '');
+	}
+}
+
+// look is one look at the connections, and what comes of it.
+function look() {
+	let want = gateway.settings_of(cursor().get_all('aeolus', 'aeolus_gateway'));
+	if (!want) {
+		if (st || fs.access(STATE)) {
+			run(`ip -4 route del default metric ${METRIC} 2>/dev/null`);
+			fs.unlink(STATE);
+			log('this AP is no internet gateway: idle');
+		}
+		st = null;
+		return;
+	}
+	let t = now();
+	if (!st) {
+		let was = null, at = fs.stat(STATE)?.mtime;
+		try {
+			was = json(fs.readfile(STATE) ?? 'null');
+		} catch (e) {
+		}
+		st = was ? gateway.again(was, want, max(0, time() - (at ?? time())), t) : gateway.fresh(t);
+		told = {};
+		log('%d internet connection%s: %s', length(want.connections), length(want.connections) == 1 ? '' : 's', join(', ', map(want.connections, c => c.id)));
+	}
+	let best = !!fs.access(BEST);
+	if (best)
+		fs.unlink(BEST);
+	let l = look_at(want);
+	let answers = ask(gateway.due(st, want, l.seen, l.inside, t), want.check);
+	for (let a in gateway.take(st, want, l.seen, l.inside, answers, t, best)) {
+		let c = filter(want.connections, c => c.id == a.id)[0];
+		switch (a.do) {
+		case 'release':
+			note('%s: its address is one of the network\'s own: let go of', a.id);
+			system(`ifdown ${c.iface}`);
+			break;
+		case 'retry':
+			system(`ifup ${c.iface}`);
+			break;
+		case 'move':
+			if (a.from)
+				note('the internet is now by %s, not %s (%s)', a.id, a.from, a.why);
+			else
+				log('the internet is by %s', a.id);
+			break;
+		}
+	}
+	// One let go of has its port turned off by netifd: on, so that its
+	// cable is seen to be moved.
+	for (let c in want.connections)
+		if (st.conns[c.id]?.held != null && !(hex(read(`/sys/class/net/${c.port}/flags`) ?? '1') & 1))
+			system(`ip link set ${c.port} up`);
+	routed(want, l.seen);
+	say(want);
+	store(STATE, sprintf('%J\n', gateway.state(st, want, l.seen, t)));
+}
+
+fs.mkdir('/var/run/aeolus');
+uloop.init();
+let again = null;
+again = uloop.timer(1000, () => {
+	again.set(LOOK_EVERY * 1000);
+	try {
+		look();
+	} catch (e) {
+		note('%s', e);
+	}
+});
+log('started');
+uloop.run();

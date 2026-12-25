@@ -21,7 +21,10 @@
 // over again, same SSID, security and key, is taken out as Aeolus's goes
 // in, on the radios Aeolus's is on. And once, where the uplink's bridge is
 // made to filter VLANs (0152), the AP's own interfaces on it move to its
-// VLAN, keeping the DHCP client id they sent before (0288).
+// VLAN, keeping the DHCP client id they sent before (0288). And while the AP
+// is the internet gateway (0470), its own interface on a port given to an
+// internet connection is off, and its own default routes are not used; both
+// are as they were once it is one no more.
 
 'use strict';
 
@@ -1972,6 +1975,160 @@ function ports(cfg, intent, facts, errors, keep) {
 	}
 }
 
+// The AP as the internet gateway (0470). What the agent makes for it, and
+// the section of its own package that says the AP is one: aeolus-gateway
+// goes by it, and so does this, to put back what it changed.
+const GATEWAY = 'aeolus_gateway';
+const WAN_ZONE = 'aeolus_wan';
+
+// INSIDE is where the addresses of private networks are: the ways to them
+// lead to the network's own router, never to the internet.
+const INSIDE = { '10': '10.0.0.0/8', '172': '172.16.0.0/12', '192': '192.168.0.0/16' };
+
+// in_order is a gateway's connections, the primary first; two with one
+// place, which the manager refuses, by their IDs.
+function in_order(g) {
+	let out = [];
+	for (let id in sort(keys(g?.connections ?? {})))
+		push(out, { id, ...g.connections[id] });
+	return sort(out, (a, b) => ((a.order ?? 99) - (b.order ?? 99)) || (a.id < b.id ? -1 : 1));
+}
+
+// gateway_undo puts the AP's own interfaces back as they were before it was
+// a gateway: each config is rendered from that.
+function gateway_undo(n, had) {
+	for (let name in list(had?.off))
+		if (n[name])
+			delete n[name].disabled;
+	for (let e in list(had?.route)) {
+		let w = split(e, ' ');
+		if (!n[w[0]])
+			continue;
+		if (length(w) > 1)
+			n[w[0]].defaultroute = w[1];
+		else
+			delete n[w[0]].defaultroute;
+	}
+}
+
+// take_port takes a port out of the network altogether: off every bridge,
+// Aeolus's and the AP's own, and out of every VLAN of them, with no sign-in
+// asked on it.
+function take_port(n, p) {
+	leave_tunnels(n, p);
+	for (let d in of_type(n, 'device')) {
+		if (d.type == 'bridge' && index(list(d.ports), p) >= 0)
+			d.ports = filter(list(d.ports), e => e != p);
+		if (d.name == p)
+			delete d.auth;
+	}
+	for (let v in of_type(n, 'bridge-vlan'))
+		if (length(filter(list(v.ports), e => split(e, ':')[0] == p)))
+			v.ports = filter(list(v.ports), e => split(e, ':')[0] != p);
+}
+
+// gateway renders the AP's internet connections (0470): for each an
+// interface of its own on its port, its route the dearer the further down
+// the list it is, so that with nothing deciding, the best with a link is
+// used; one firewall zone for them all, which lets nothing in and hides the
+// network behind the AP's address; and the network let out through it.
+//
+// The AP's own default routes are not used meanwhile, or what is for the
+// internet would go back to the network's router, which sends it here.
+// Private addresses still go to that router, where there is one: the
+// network's other subnets are behind it, and the manager may be.
+//
+// A port once given to a connection is not put back in the network when it
+// is given up: what is plugged into it may still be a provider's box, with
+// a DHCP server of its own. It is a spare port then (0382).
+function gateway(cfg, intent, facts, errors, keep) {
+	let n = cfg.network, a = cfg.aeolus, fw = cfg.firewall;
+	let had = a[GATEWAY];
+	gateway_undo(n, had);
+	let conns = intent.gateway?.enabled === true ? in_order(intent.gateway) : [];
+	if (!length(conns))
+		return;
+	let inside = facts.management;
+	if (!inside || !n[inside] || owned(inside)) {
+		push(errors, 'gateway: the interface this AP is on the network by is not known, so what is the internet and what is the network cannot be told apart');
+		return;
+	}
+	let zone = filter(of_type(fw, 'zone'), z => index(list(z.network), inside) >= 0)[0];
+	if (facts.firewall === false || !zone) {
+		push(errors, `gateway: ${facts.firewall === false ? "this AP's firewall is off" : `${inside} is in no zone of this AP's firewall`}, and without it nothing would keep the internet out`);
+		return;
+	}
+	let off = [], routes = [], entries = [], nets = [], devices = [];
+	for (let i, c in conns) {
+		let where = `gateway.connections.${c.id}`, p = c.port;
+		if (index(facts.uplinks, p) >= 0) {
+			push(errors, `${where}: ${p} is the cable to the network`);
+			continue;
+		}
+		if (facts.ethernet != null && index(facts.ethernet, p) < 0) {
+			push(errors, `${where}: this AP has no free Ethernet port ${p}`);
+			continue;
+		}
+		if (c.how == 'pppoe' && facts.pppoe === false) {
+			push(errors, `${where}: this AP has no PPPoE: its package ppp-mod-pppoe is not installed`);
+			continue;
+		}
+		take_port(n, p);
+		for (let s in of_type(n, 'interface'))
+			if (!owned(s['.name']) && s['.name'] != inside && s.disabled != '1' &&
+			    (s.device == p || substr(s.device ?? '', 0, length(p) + 1) == p + '.')) {
+				s.disabled = '1';
+				push(off, s['.name']);
+			}
+		let name = 'aeolus_wan_' + replace(c.id, '-', '_');
+		let dev = c.how == 'pppoe' ? 'awan' + net_hash(c.id) : p;
+		// Its DNS servers are not used: the AP asks the network's own, which
+		// know the network's names, the manager's among them.
+		let o = { device: p, metric: 10 * (i + 1), peerdns: 0 };
+		if (c.how == 'pppoe')
+			o = { proto: 'pppoe', ...o, pppname: dev, username: c.user, password: c.password, ipv6: 0 };
+		else if (c.how == 'fixed')
+			o = { proto: 'static', ...o, ipaddr: c.address, gateway: c.router };
+		else
+			o = { proto: 'dhcp', ...o, hostname: '*' };   // the AP's name is not the provider's to know
+		put(n, name, 'interface', o);
+		keep[name] = true;
+		push(entries, `${c.id} ${name} ${p} ${dev}`);
+		push(nets, name);
+		push(devices, dev);
+	}
+	for (let s in of_type(n, 'interface')) {
+		let name = s['.name'];
+		if (owned(name) || s.disabled == '1' || s.ip4table != null || (s.proto != 'dhcp' && s.gateway == null))
+			continue;
+		push(routes, s.defaultroute != null ? `${name} ${s.defaultroute}` : name);
+		s.defaultroute = '0';
+	}
+	if (n[inside].defaultroute != '0') {
+		push(routes, n[inside].defaultroute != null ? `${inside} ${n[inside].defaultroute}` : inside);
+		n[inside].defaultroute = '0';
+	}
+	for (let k, target in INSIDE) {
+		let name = 'aeolus_inside_' + k;
+		let router = facts.router ?? n[name]?.gateway;
+		if (!router)
+			continue;
+		put(n, name, 'route', { interface: inside, target, gateway: router });
+		keep[name] = true;
+	}
+	// By device as well as by network, so the zone holds a port from the
+	// moment the firewall has it, before netifd says the interface is up.
+	put(fw, 'aeolus_zone_wan', 'zone', { name: WAN_ZONE, input: 'REJECT', output: 'ACCEPT', forward: 'REJECT', masq: 1, mtu_fix: 1, network: nets, device: devices });
+	put(fw, 'aeolus_fwd_wan', 'forwarding', { src: zone.name, dest: WAN_ZONE });
+	put(fw, 'aeolus_rule_wan_dhcp', 'rule', { name: 'Aeolus: the provider answers DHCP', src: WAN_ZONE, proto: 'udp', dest_port: 68, family: 'ipv4', target: 'ACCEPT' });
+	keep.aeolus_zone_wan = keep.aeolus_fwd_wan = keep.aeolus_rule_wan_dhcp = true;
+	put(a, GATEWAY, 'gateway', {
+		inside, connection: entries, go_back: intent.gateway.go_back ?? 5, check: intent.gateway.check,
+		off: length(off) ? off : null, route: length(routes) ? routes : null,
+	});
+	keep[GATEWAY] = true;
+}
+
 // probes renders the prober's plan (0059) into the agent's own package: for
 // each tunnel Aeolus made, a probe section named for it, aeolus_<VNI>, with
 // its tunnel's probe interval, the addresses on its segment to ask, from
@@ -3169,7 +3326,10 @@ function bonding(cfg, intent, facts, errors, keep) {
 // whether the prober can run, which a network with a fallback needs, and
 // veth: whether kmod-veth is installed, for its VLAN transports (0061),
 // ustp: whether ustp is installed, for spanning tree (0095), udebug:
-// whether hostapd's rings can be handed out and read, for captures (0146) }. The renderer
+// whether hostapd's rings can be handed out and read, for captures (0146),
+// router: the network's own router, as the management interface has it,
+// firewall: whether the AP's firewall is on, pppoe: whether it can use
+// PPPoE, and ethernet: its Ethernet ports, for an internet gateway (0470) }. The renderer
 // adds uplinks, the uplink's ports (0096).
 function render(intent, current, facts) {
 	let cfg = {};
@@ -3192,6 +3352,9 @@ function render(intent, current, facts) {
 	networks(cfg, intent, facts ?? {}, errors, keep, replaced);
 	ports(cfg, intent, facts ?? {}, errors, keep);
 	bridged(cfg, intent, facts ?? {}, errors, keep);
+	// Its internet connections, after the ports: one of theirs carries
+	// nothing of the network (0470).
+	gateway(cfg, intent, facts ?? {}, errors, keep);
 	// A border router's backbone on a VLAN of its own (0387): made before
 	// what Aeolus made earlier and no longer needs goes.
 	let backbone = iot_backbone(cfg, intent, facts ?? {}, errors, keep);

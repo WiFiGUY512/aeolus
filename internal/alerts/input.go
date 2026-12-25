@@ -40,6 +40,9 @@ type Input struct {
 	// DHCPServers is, by network, the DHCP servers its config says it has,
 	// by address or MAC in lower case (0160): only another is an alert.
 	DHCPServers map[string][]string
+	// Connections is what its internet connections are called, by ID, where
+	// it is the gateway (0470).
+	Connections map[string]string
 	// Testers says whether a MAC, in lower case, is one of Aeolus's own
 	// test clients (0393): an AP's scan radio, joined to a network as a
 	// client for a test (0121). What it asks a DHCP server is no client's

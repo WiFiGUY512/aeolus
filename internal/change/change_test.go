@@ -319,3 +319,25 @@ func TestBatchMakesAServicesFolder(t *testing.T) {
 		t.Fatalf("a move in a batch: %v", err)
 	}
 }
+
+// The job of internet gateway is one AP's (0470): a site that set it would
+// make each AP below it one.
+func TestGatewayIsAnAPsOwn(t *testing.T) {
+	o := org(t)
+	mustApply(t, o, Op{Kind: AddAP, Tree: Locations, Node: "gw", Name: "Gateway", Parent: "house"})
+	on := func(node hierarchy.NodeID, path hierarchy.Path, v string) error {
+		_, _, err := Apply(o, Op{Kind: Set, Tree: Locations, Node: node, Path: path, Value: json.RawMessage(v)})
+		return err
+	}
+	for path, v := range map[hierarchy.Path]string{"gateway.enabled": `true`, "gateway.connections.fiber.port": `"lan2"`, "gateway": `{"enabled":true}`} {
+		if err := on("house", path, v); err == nil {
+			t.Errorf("%s was set on a site", path)
+		}
+	}
+	if err := on("house", "gateway.enabled", `true`); !errors.Is(err, ErrGatewayAP) {
+		t.Errorf("on a site: %v, want ErrGatewayAP", err)
+	}
+	if err := on("gw", "gateway.enabled", `true`); err != nil {
+		t.Errorf("on an AP: %v", err)
+	}
+}

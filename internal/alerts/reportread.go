@@ -111,7 +111,21 @@ type report struct {
 		Verdict string `json:"verdict"`
 	} `json:"uplink_vlans"`
 	UplinkNeighbor *lldpNeighbor `json:"uplink_neighbor"`
-	DHCP           map[string]struct {
+	// Its internet connections, in the order they are used (0470).
+	Gateway *struct {
+		Running     bool   `json:"running"`
+		Online      bool   `json:"online"`
+		Active      string `json:"active"`
+		Since       *int   `json:"since"`
+		Connections []struct {
+			ID      string `json:"id"`
+			Port    string `json:"port"`
+			State   string `json:"state"`
+			Ago     *int   `json:"ago"`
+			Address string `json:"address"`
+		} `json:"connections"`
+	} `json:"gateway"`
+	DHCP map[string]struct {
 		Answered   int `json:"answered"`
 		Unanswered int `json:"unanswered"`
 		// Whose requests went unanswered, by MAC, at most 16.

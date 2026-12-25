@@ -41,7 +41,7 @@ func TestInitStartsWhatCanStart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	daemons := []string{"aeolus-agent", "aeolus-prober", "aeolus-rrm", "aeolus-journey", "aeolus-steer", "aeolus-live", "aeolus-ble", "aeolus-wired"}
+	daemons := []string{"aeolus-agent", "aeolus-prober", "aeolus-rrm", "aeolus-journey", "aeolus-steer", "aeolus-live", "aeolus-ble", "aeolus-wired", "aeolus-gateway"}
 	lastRoot := "" // where the last run had its files, as the script names them
 	run := func(missing ...string) (string, error) {
 		root := t.TempDir()
@@ -121,7 +121,7 @@ func TestInitStartsWhatCanStart(t *testing.T) {
 	// when it stops, its stderr logged. The agent's own has no name; its
 	// key agent is the agent, asked for keys.
 	for name, command := range map[string]string{"agent": "aeolus-agent", "keys": "aeolus-agent keys", "prober": "aeolus-prober",
-		"rrm": "aeolus-rrm", "journey": "aeolus-journey", "steer": "aeolus-steer", "live": "aeolus-live", "wired": "aeolus-wired"} {
+		"rrm": "aeolus-rrm", "journey": "aeolus-journey", "steer": "aeolus-steer", "live": "aeolus-live", "wired": "aeolus-wired", "gateway": "aeolus-gateway"} {
 		want := "open " + name + "\n  command /usr/sbin/" + command + "\n  respawn 3600 5 0\n  stderr 1\nclose\n"
 		if got := strings.ReplaceAll(c, lastRoot, ""); !strings.Contains(got, want) {
 			t.Errorf("%s is not started as\n%sin:\n%s", name, want, got)

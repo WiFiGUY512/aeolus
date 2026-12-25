@@ -193,6 +193,7 @@
     "templates": { "x-aeolus-tree": "locations", "description": "AP templates, by board as OpenWrt names it (arista,c-360): the template the board's APs below take (0085). Not sent to APs: the manager applies the template.", "type": "object", "propertyNames": { "pattern": "^[a-z0-9][a-z0-9,_+-]{0,63}$" }, "additionalProperties": { "$ref": "#/$defs/templateId" } },
     "boards": { "x-aeolus-tree": "locations", "description": "Settings for one kind of AP, by board as OpenWrt names it (arista,c-360) (0092): its APs take them in place of the plain ones set on the same folder or above it, so one kind's ports don't reach another's of the same name. Not sent to APs as they are: the manager folds them into each AP's own. Ports and the uplink, and the firmware a kind runs (0425).", "type": "object", "propertyNames": { "pattern": "^[a-z0-9][a-z0-9,_+-]{0,63}$" }, "additionalProperties": { "$ref": "#/$defs/boardSettings" } },
     "uplink": { "x-aeolus-tree": "locations", "$ref": "#/$defs/uplink" },
+    "gateway": { "x-aeolus-tree": "locations", "$ref": "#/$defs/gateway" },
     "wired": {"x-aeolus-tree": "locations", "type": "object", "additionalProperties": false, "description": "The APs' own Ethernet ports, together (0383).", "properties": {"radius": {"type": "object", "additionalProperties": false, "description": "The RADIUS server devices sign in against on a port with sign-in (ports.<name>.sign_in).", "properties": {"auth_server": {"$ref": "#/$defs/host", "description": "The server, by IP address or name."}, "auth_port": {"type": "integer", "minimum": 1, "maximum": 65535, "default": 1812}, "auth_secret": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[ -~]+$", "writeOnly": true, "description": "The secret the APs share with it."}, "nas_id": {"type": "string", "minLength": 1, "maxLength": 48, "pattern": "^[ -~]+$", "description": "The NAS-Identifier the APs give the server."}}}}},
     "notify": {
       "x-aeolus-tree": "locations",
@@ -508,6 +509,37 @@
       "properties": {
         "stp": { "type": "boolean", "description": "Spanning tree on the uplink's bridge, RSTP by ustp, which the agent installs (0095): the AP takes part as a switch does, and a second link to the same network is blocked rather than looped. ustp gives the AP the default bridge priority, 32768, so set the core switch's lower, as it should be, or an AP may be the root. Check the switch ports for BPDU guard first: one that has it shuts the port when the AP's first BPDU comes. Unset, the AP leaves it as it is." },
         "bond": { "type": "boolean", "description": "The uplink's LACP bond, where the AP's image makes one, as the C-360's bond0 of eth0 and eth1 (0096). false takes it apart: each port joins the uplink's bridge on its own, carrying every VLAN the bond did, and the AP's uplink is whichever port is the path out, the first by default. Two ports in one bridge to the same network loop, so it needs spanning tree on (uplink.stp). The switch's ports must work without LACP: as plain trunks, or with LACP fallback to individual ports, its timeout well under 90 seconds, or the AP cannot reach the manager and puts the bond back. true, or unset, keeps the image's bond, and puts back one Aeolus took apart." }
+      }
+    },
+    "gateway": {
+      "description": "The AP as the network's way to the internet (0470): its internet connections, in the order they are used. Set on an AP, never on a site.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean", "default": false, "description": "The AP is an internet gateway: it carries the network's traffic to the internet over the first of its connections that works, and moves to the next by itself, whether or not the manager can be reached. Its radios and networks are as they were. Unset, it is an AP like any other." },
+        "go_back": { "oneOf": [{ "const": "manual" }, { "type": "integer", "minimum": 1, "maximum": 1440 }], "default": 5, "description": "How many minutes a better connection must have worked before the traffic goes back to it: 5, unless set, so one that comes and goes does not take the network with it. manual: only when a person says so." },
+        "check": { "type": "array", "items": { "$ref": "#/$defs/ipv4Address" }, "uniqueItems": true, "minItems": 2, "maxItems": 4, "description": "The addresses on the internet each connection is checked against, by ping: it works while any of them answers. 1.1.1.1, 8.8.8.8 and 9.9.9.9, unless set. More than one, so no one of them decides it." },
+        "connections": {
+          "type": "object",
+          "maxProperties": 8,
+          "propertyNames": { "pattern": "^[a-z][a-z0-9-]{0,15}$" },
+          "additionalProperties": { "$ref": "#/$defs/connection" }
+        }
+      }
+    },
+    "connection": {
+      "description": "One of a gateway's internet connections (0470).",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 32, "pattern": "^[^\\x00-\\x1f]+$", "description": "What people call it, as Starlink." },
+        "order": { "type": "integer", "minimum": 1, "maximum": 99, "description": "Its place in the order they are used, the lowest first: that one is the primary, the next its backup." },
+        "port": { "type": "string", "pattern": "^[a-z][a-z0-9._-]{0,14}$", "description": "The Ethernet port it comes in on, as the AP names it. The port leaves the network: nothing else is carried on it." },
+        "how": { "enum": ["automatic", "pppoe", "fixed"], "default": "automatic", "description": "How the provider gives an address: automatic (DHCP), as most do; pppoe, with a user name and a password; fixed, an address of its own." },
+        "user": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[ -~]+$", "description": "The PPPoE user name." },
+        "password": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[ -~]+$", "writeOnly": true, "description": "The PPPoE password." },
+        "address": { "type": "string", "pattern": "^[0-9]{1,3}(\\.[0-9]{1,3}){3}/([1-9]|[12][0-9]|3[0-2])$", "description": "A fixed address and its prefix length, as 203.0.113.10/29." },
+        "router": { "$ref": "#/$defs/ipv4Address", "description": "The provider's router, with a fixed address." }
       }
     },
     "radio2g": {

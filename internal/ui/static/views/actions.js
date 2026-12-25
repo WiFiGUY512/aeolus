@@ -83,6 +83,7 @@ export async function actionsPanel(id) {
 					: a.kind === 'remove-network' ? `Take out its own network ${a.params?.ssid ? `“${a.params.ssid}”` : 'with no name'}`
 						// A flash with an image the manager keeps (0361).
 						: a.kind === 'firmware' ? `Flash ${releaseName(a.params?.release || '')}`
+						: a.kind === 'best-connection' ? 'Go back to its first internet connection'
 						: KINDS.find(([k]) => k === a.kind)?.[1] ?? a.kind),
 				h('td', { class: 'sub' }, `${ago(a.at)} · ${a.actor}`),
 				h('td', null, h('span', { class: `chip ${STATE[a.state]?.[0] ?? ''}` }, STATE[a.state]?.[1] ?? a.state),

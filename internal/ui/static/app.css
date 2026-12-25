@@ -1576,3 +1576,23 @@ li.idle .r4ico { background: var(--line-2); color: var(--ink-2); }
 	.kgraphic { display: none; }
 	.r4row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* The internet gateway (0470). */
+.gate { display: inline-flex; vertical-align: -2px; margin-left: 6px; color: var(--muted); }
+.gate.ok { color: var(--ok); }
+.gate.bad { color: var(--bad); }
+h1 .gate { margin-left: 10px; vertical-align: -3px; }
+h1 .gate svg { width: 24px; height: 24px; }
+.gwpart:empty, .gwerror:empty { display: none; }
+.gwerror { margin: 0 20px 14px; }
+.gwchips { display: inline-flex; gap: 8px; flex-wrap: wrap; }
+.gwchips .chip { font-weight: 500; letter-spacing: 0; }
+.gwbuttons { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.gwform select, .gwpart .row select { max-width: 100%; }
+.gwwhat { flex: 1 1 240px; min-width: 0; font-size: 14px; }
+.gwwhat .chip { margin-left: 8px; }
+.row .label.described { cursor: help; }
+.gwsays { margin: 0; padding: 0 20px 14px; max-width: 760px; font-size: 14px; }
+.nowstrip.gwpath { grid-template-columns: repeat(auto-fit, minmax(136px, 1fr)); }
+.nowstrip.gwpath .scell { padding: 12px 14px; }
+.nowstrip.gwpath .sbig { font-size: 18px; }
