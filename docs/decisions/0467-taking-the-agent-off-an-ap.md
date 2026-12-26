@@ -75,6 +75,11 @@ Both ends, and the person chooses. Which one is possible depends on when the AP 
 - **The feeds, apk's `ca.pem`, the manager's certificate, its SSH key and its name on `rebind_domain` are turned back.** Only the manager's own SSH key goes: keys a person set through Aeolus are theirs, and taking them could lock them out.
 - **The port's `dfs-look` is turned on again where the agent's note says the agent turned it off** (found on the bench, below: it stayed off). From the AP's next start, not at once: started now, it could move a channel under the run. One a person turned off has no note and stays off.
 - **airscan keeps trusting the fleet's SSIDs and BSSIDs.** They are still the AP's neighbours, and its own networks' names. The agent's note of which entries were its own goes with `/etc/aeolus`; a person who wants them gone edits `/etc/config/airscan`.
+- **A transmit power set in Aeolus is written into the AP's `wireless` config, without `-r`** (Griff, 2026-12-24: "Build it"). The agent holds a set power on the running radio and keeps it in its own package, so that changing it restarts no radio (0349); the AP's own config has none. With the agent gone, a radio that restarted sent at its driver's power: 25 and 27 dBm on the bench AP where 17 and 15 were set.
+  - Each radio's set power becomes its `txpower`, committed and **not loaded**. The radio already sends at it. From its next start it takes it from the config, and LuCI shows it.
+  - The cost: netifd sees a radio's settings changed the next time the AP's settings are reloaded, for any reason, and may set that radio up again then, once. The run says so. Loading it during the run would do that at once, to radios that are serving. On the bench AP's build that reload restarted nothing (the bench test of 12-24, below); other builds are not tried.
+  - With `-r` nothing is written: the settings from before the join say what a radio sends at.
+  - A power RRM chose for a radio where none was set is not written. It was tuned against neighbours that go on being tuned; the radio goes back to its own at its next restart, as before the join.
 - **The image's finder (0151) is turned off, not removed.** It is the image's. Left on, it would find a manager named `aeolus` and join the AP again at its next boot.
 - **An AP offline when it is removed at the manager** is not touched, and cannot be. When it is back it is told `401`, enrolls again and waits in New APs (0038), still running its last config. The person then runs the line on it, or adopts it again. With "Remove, and take the agent off", the mark would wait for the AP; an AP that never comes back is removed outright, as today.
 
@@ -98,6 +103,7 @@ Both ends, and the person chooses. Which one is possible depends on when the AP 
 
 - every file the agent and LuCI's page put on an AP is taken off (a file the agent gains later that no place takes fails the test, as the keep list's test does);
 - `-n` lists every one of them and changes nothing; wrong options, nobody to ask, `-r` with no copy each change nothing;
+- without `-r`: a set power written into `wireless` for the radios the AP has, committed, with no reload; none written with `-r`, with `-n`, or where none is set;
 - without `-r`: no reload of anything, the feeds, `ca.pem`, `rebind_domain` and `authorized_keys` turned back and nothing else in them, the files the config names and the person's own left and on a keep list, what stops said;
 - with `-r`: the configs back byte for byte, the agent stopped before they load, the way back when the wire or a radio does not answer (the AP is then file for file as it was), the refusal where the Wi-Fi was off before, the join's services turned off;
 - `aeolus-setup` keeps the copy once, before the join changes anything, and a join followed by `remove -r` gives the configs back;
@@ -123,27 +129,43 @@ What ran, in order, and what was seen:
 Found by it:
 
 - **`dfs-look` stayed off after the agent was gone.** Fixed here: decision 3, and `TestRemoveTurnsThePortsDfsLookBackOn`.
-- **The power after a restart** (3). Said by the run, but 8 to 12 dB is a large step. See the open questions.
+- **The power after a restart** (3). Said by the run, but 8 to 12 dB is a large step. Since built: a set power is written into the AP's config (decision 3), and run on the same AP on 12-24, below.
 - **An AP that joined before this, removed without `-r` and joined again, gets a copy then**: of the config Aeolus last gave it. `-r` after that puts back that config, not the AP's settings from before it ever joined.
 - **Coming back is short.** An AP taken off and not deleted in the manager, joined again, is let back in from its page and is as it was. The guides now say so.
 - The manager's install line also puts LuCI's Aeolus page on an AP that has LuCI. C360-AP had none before and has it now.
 - `procd: /etc/rc.d/S50usteer: Failed to parse message data` at both agentless boots; usteer ran. Whether it is there with the agent on was not looked at.
+
+## The bench test of the power written, 2026-12-24
+
+On Griff's word ("Bench-test first"), on **C360-AP** again, on the released agent v0.443.0, with powers of 17 dBm (5 GHz) and 15 dBm (2.4 GHz) set. In a test window (changes 1552 to 1555). **Two household clients were on its 2.4 GHz network**, both ESP devices, which Griff was told of and said to go on. The script was this change's, run from a copy of its own.
+
+1. **The dry run** named both radios and their powers, read by the AP's own uci and BusyBox, and changed nothing.
+2. **`remove -y`.** Under a second. `wireless` gained two lines, `radio0.txpower='17'` and `radio1.txpower='15'`, and nothing else in it changed. hostapd and netifd kept their process IDs, the radios went on sending at 17 and 15 dBm, and **both clients stayed on the air**: the first removal seen with clients on the AP.
+3. **`reload_config`, before any restart.** netifd ran its Wi-Fi scripts for the two radios and hostapd said `Reloaded settings for phy` for each. hostapd was not restarted, all five networks were up at every look over 90 seconds, both clients stayed connected, and the power stayed. On this build the cost named in decision 3 was nothing.
+4. **A reboot.** Up in a minute, **the radios at 17 and 15 dBm**, from the config; 25 and 27 on 12-23. Their channels, which the config leaves to the AP, were chosen anew (149 and 11, where RRM had had 36 and 1).
+5. **Joined again with the released agent and let back in.** The agent took the two lines out of `wireless` again, as the renderer does where a power is set, and held the power itself. That apply reloaded the radios' settings as in 3, with no restart of hostapd. Every config was then line for line what it was before the test.
+
+Found by it:
+
+- `/lib/upgrade/keep.d/aeolus-left`, which a removal writes where it leaves files, stays after the AP joins again. It names only what the agent keeps anyway. Not mended here.
+- At this boot without the agent the kernel said `br-lan: failed to start userspace STP` once, which `aeolus-early` is there to prevent (0433); spanning tree was working seconds later. The two boots of 12-23 did not say it.
+- An AP that joins again after such a removal keeps a copy of settings that hold the power lines. `-r` after that puts them back with the rest.
 
 ## What still needs an AP
 
 Not covered, because the bench AP is not that kind or the step needs a word of its own:
 
 - **A stock OpenWrt 25.12 AP with the image's wpad-basic**, fresh: the join's wpad swap, then `-r`. The lab's stock 25.12 AP, Shed, is in service.
-- **A client on the air through a removal.** None was on the bench AP. What stands in for it: hostapd's process and its networks were untouched.
+- **A client that matters on the air through a removal.** Two IoT clients stayed through one on 12-24; no phone or laptop in use has been on the AP for one.
 - **`-r` onto a DFS channel**, where a radio is "up" for netifd while hostapd still checks for radar.
 - **A sysupgrade after a removal without `-r`**: what comes up with the join's packages gone. A flash write, and on a C-360 one that undoes porting's radio firmware step.
 - **The image's finder turned off** (an image that has it), and **opkg** (24.10).
+- **The set power on another build**: what a reload of the AP's settings does to a serving radio whose `txpower` has changed, on stock 25.12 and on older port builds. On the bench AP's build it restarted nothing; a `txpower` reload once crashed hostapd on the Office AP's older build (0349).
 - **A switch port really moved.** The stand-in was a copy with the wrong management VLAN.
 
 ## Open, for Griff
 
 - Whether the default should be the config kept (as built) or, where a copy exists, the settings from before. Built as it is because the default then cannot cut anything off.
 - Whether a release may carry this now. It has passed on a port build; a stock 25.12 AP with wpad-basic is not tried. The script is inert until a person runs it, but the copy at a first join runs on every new join.
-- Whether a removal without `-r` should write the power Aeolus set into the AP's own `wireless` config (committed, not loaded), so that it lasts over a restart. Today it lasts until the next restart, and the radios then send at the driver's power. My recommendation: write it. The config then says what the radio does, and the radio restarts no sooner than it would have.
 - Whether the copy should be of the first join for good, or taken anew at a join that follows a remove.
 - An AP whose manager is gone and whose agent is older than this has no `aeolus-setup remove`. The script is one file and could be served from the public repository; where is a publishing question.

@@ -44,6 +44,7 @@
   - a blank to paste the expected fingerprint, or a box to tick that it is right;
   - **Join this manager**, which starts the join and follows its log.
 - **Its ACL lets LuCI run `aeolus-enroll` and nothing else:** `status` and `ports` to read, `cert` and `start` to write.
+- **An AP's clock is set where it would stop the install** (2026-12-26). An AP that has not reached a time server starts at about its firmware's build date, when a newer manager's certificate is not valid yet: OpenWrt then says only "SSL verify error: unknown error". The script carries the manager's time, and once the fingerprint is checked, sets a clock more than an hour behind it, and says so. A refused certificate is told apart from a manager that did not answer.
 - **The page comes with the web installer where LuCI is installed, or as `luci-app-aeolus`,** which depends on `aeolus-agent` and `luci-base`. A fleet update never carries it, because a bundle holds only agent files (0079). Its own `keep.d` list keeps it over a sysupgrade, as the agent's keeps the agent.
 - **The manager says its fingerprint, for the person to compare:** `aeolus fingerprint` on the manager's host, and its log when it starts. A browser shows the same SHA-256 for the manager's page.
 

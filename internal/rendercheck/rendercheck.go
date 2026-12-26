@@ -99,6 +99,8 @@ var Coverage = map[string]string{
 	"gateway.connections.*.password": "",
 	"gateway.connections.*.address":  "",
 	"gateway.connections.*.router":   "",
+	"gateway.connections.*.apn":      "",
+	"gateway.connections.*.pin":      "",
 
 	"ports.*.uplink":   "the agent's own setting (0040), not the intent's",
 	"ports.*.mode":     "",

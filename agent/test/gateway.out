@@ -4,6 +4,25 @@ one alone: [ "fiber" ]
 by hand: null; no word: 300; 30: 1800
 its own addresses: [ "198.51.100.7", "203.0.113.77" ]; one of them bad: [ "1.1.1.1", "8.8.8.8", "9.9.9.9" ]
 no gateway, and what is no entry: null null null null
+a modem: [ { "id": "cell", "iface": "aeolus_wan_cell", "port": "wwan0", "dev": "wwan0", "modem": true } ]
+
+== The AP's modems
+[ { "name": "wwan0", "device": "/dev/cdc-wdm0", "proto": "qmi", "roaming": false }, { "name": "wwan1", "device": "/dev/cdc-wdm1", "proto": "qmi", "roaming": false } ]
+without its protocol: [ ]; nothing: [ ]
+not one of its own interfaces: null null
+one in the chip: [ { "name": "rmnet_data0", "device": "rmnet_data0", "proto": "qrtr", "roaming": false } ]; without its protocol: [ ]
+there by: "rmnet_ipa0" "wwan0"; doing: "/var/run/fx-cell/now" null
+
+== A modem OpenWrt has given up on
+  0: { "why": null, "says": "waiting for a carrier to let the SIM on (up to 120 s)", "again": null }
+  120: { "why": "NETWORK_REGISTRATION_FAILED", "says": "no carrier let the SIM on in 120 s", "again": 600 }
+  300: { "why": "NETWORK_REGISTRATION_FAILED", "says": "no carrier let the SIM on in 120 s", "again": 419 }
+  5: { "why": "NETWORK_REGISTRATION_FAILED", "says": "no carrier let the SIM on in 120 s", "again": 600 }
+  10: { "why": "PIN_FAILED", "says": "the SIM did not take the PIN", "again": null }
+  15: { "why": null, "says": null, "again": null }
+started again: [ "retry 600" ]; no SIM, another APN at 1300, another PIN at 1400: [ "retry 600", "retry 1200", "retry 1320", "retry 1420" ]
+started again: [ ]; a wrong PIN, another APN at 1300, another PIN at 1400: [ "retry 1420" ]
+a wrong PIN set while it worked: [ "move 0" ]
 
 == Addresses in common
 192.168.1.50/24 and 192.168.1.0/24: true

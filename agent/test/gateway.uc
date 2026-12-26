@@ -9,6 +9,7 @@
 
 import * as fs from 'fs';
 import * as g from 'aeolus.gateway';
+import * as modem from 'aeolus.modem';
 import { render, PACKAGES } from 'aeolus.render';
 import { text } from 'aeolus.uciexport';
 
@@ -23,6 +24,69 @@ printf('its own addresses: %J; one of them bad: %J\n', g.settings_of({ ...sectio
 // Each goes into a command: what is no entry is none.
 printf('no gateway, and what is no entry: %J %J %J %J\n', g.settings_of(null), g.settings_of({ '.type': 'gateway' }),
 	g.settings_of({ ...section, connection: ['a aeolus_wan_a lan2;reboot lan2'] }), g.settings_of({ ...section, connection: ["a aeolus_wan_a lan2 lan2\nx"] }));
+
+printf('a modem: %J\n', g.settings_of({ ...section, connection: ['cell aeolus_wan_cell wwan0 wwan0 modem', 'x aeolus_wan_x lan2 lan2 other'] }).connections);
+
+print('\n== The AP\'s modems\n');
+let usb = [{ net: 'wwan1', device: '/dev/cdc-wdm1', driver: 'qmi_wwan' }, { net: 'wwan0', device: '/dev/cdc-wdm0', driver: 'qmi_wwan' },
+	{ net: 'usb0', device: '/dev/cdc-wdm2', driver: 'cdc_mbim' }, { net: 'a;reboot', device: '/dev/cdc-wdm3', driver: 'qmi_wwan' }, { net: 'wwan4', device: '/dev/../etc', driver: 'qmi_wwan' }];
+printf('%J\nwithout its protocol: %J; nothing: %J\n', modem.modems({ usb, protos: ['dhcp', 'qmi'] }), modem.modems({ usb, protos: ['dhcp'] }), modem.modems(null));
+printf('not one of its own interfaces: %J %J\n', modem.was('lan2', { proto: 'dhcp', device: 'lan2' }), modem.was('wwan0', null));
+
+printf('one in the chip: %J; without its protocol: %J\n', modem.modems({ nets: ['lo', 'rmnet_ipa0'], protos: ['qrtr'] }), modem.modems({ nets: ['rmnet_ipa0'], protos: ['qmi'] }));
+printf('there by: %J %J; doing: %J %J\n', modem.there('qrtr', 'rmnet_data0'), modem.there('qmi', 'wwan0'), modem.doing('qrtr'), modem.doing(null));
+
+print('\n== A modem OpenWrt has given up on\n');
+{
+	// What is said of it: while it starts, once it failed, with its settings
+	// changed since, and after the daemon was started again.
+	let cell = g.settings_of({ ...section, connection: 'cell aeolus_wan_cell rmnet_data0 rmnet_data0 modem' }), s = g.fresh(0);
+	let at = (now, look) => {
+		look = { cell: { link: true, asked: { pin: '1', rest: 'a' }, ...look } };
+		g.take(s, cell, look, [], {}, now);
+		let c = g.state(s, cell, look, now).connections[0];
+		printf('  %d: %J\n', int(now), { why: c.why, says: c.says, again: c.again });
+	};
+	at(0, { says: 'waiting for a carrier to let the SIM on (up to 120 s)' });
+	at(120, { why: 'NETWORK_REGISTRATION_FAILED', says: 'no carrier let the SIM on in 120 s', blocked: true });
+	at(300.25, { blocked: true });
+	s = g.again(g.state(s, cell, { cell: { link: true, blocked: true } }, 300), cell, 0, 0);
+	at(5, { blocked: true });
+	at(10, { why: 'PIN_FAILED', says: 'the SIM did not take the PIN', blocked: true });
+	at(15, { address: '100.64.0.2', bits: 32 });
+}
+{
+	let cell = g.settings_of({ ...section, connection: 'cell aeolus_wan_cell wwan0 wwan0 modem' });
+	for (let try_ in [['no SIM', 'SIM_NOT_INITIALIZED'], ['a wrong PIN', 'PIN_FAILED']]) {
+		let s = g.fresh(0), asked = { pin: '1', rest: 'a' }, at = [];
+		for (let now = 0; now <= 1500; now += 5) {
+			if (now == 1300)
+				asked = { pin: '1', rest: 'b' };
+			if (now == 1400)
+				asked = { pin: '2', rest: 'b' };
+			// Why is said until the settings change.
+			for (let a in g.take(s, cell, { cell: { link: true, why: now < 1300 ? try_[1] : null, blocked: true, asked } }, [], {}, now))
+				push(at, a.do + ' ' + now);
+		}
+		// Started again, the daemon still knows it was the PIN.
+		let on = g.again(g.state(s, cell, {}, 1500), cell, 0, 0), more = [];
+		for (let now = 0; now <= 700; now += 5)
+			for (let a in g.take(on, cell, { cell: { link: true, blocked: true, asked } }, [], {}, now))
+				push(more, a.do + ' ' + now);
+		printf('started again: %J; ', more);
+		printf('%s, another APN at 1300, another PIN at 1400: %J\n', try_[0], at);
+	}
+}
+
+{
+	// A wrong PIN set while it worked is tried once, by OpenWrt itself.
+	let cell = g.settings_of({ ...section, connection: 'cell aeolus_wan_cell wwan0 wwan0 modem' }), s = g.fresh(0), at = [];
+	for (let now = 0; now <= 1000; now += 5)
+		for (let a in g.take(s, cell, { cell: now < 100 ? { link: true, address: '100.64.0.2', bits: 10, asked: { pin: '1', rest: 'a' } }
+				: { link: true, why: 'PIN_FAILED', blocked: true, asked: { pin: '2', rest: 'a' } } }, [], { cell: now < 100 }, now))
+			push(at, a.do + ' ' + now);
+	printf('a wrong PIN set while it worked: %J\n', at);
+}
 
 print('\n== Addresses in common\n');
 for (let t in [['192.168.1.50', 24, '192.168.1.0', 24], ['192.168.1.50', 24, '192.168.2.1', 24], ['10.0.5.1', 8, '10.200.0.1', 24], ['100.64.3.2', 10, '192.168.1.1', 24], ['203.0.113.1', 32, '203.0.113.1', 32], ['x', 24, '192.168.1.1', 24]])

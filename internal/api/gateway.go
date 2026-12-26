@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/netip"
 	"regexp"
+	"slices"
 
 	"github.com/WiFiGUY512/aeolus/internal/compose"
 )
@@ -43,6 +44,14 @@ type gatewayConnection struct {
 	Link    bool   `json:"link"`
 	Address string `json:"address,omitempty"`
 	Router  string `json:"router,omitempty"`
+	// Why OpenWrt has no connection over it, in its own word, as
+	// PIN_FAILED: said by a modem.
+	Why string `json:"why,omitempty"`
+	// Says is the same in words, where the modem's protocol has them, or
+	// what it does just now; Again, in how many seconds one that failed is
+	// tried again.
+	Says  string `json:"says,omitempty"`
+	Again *int64 `json:"again,omitempty"`
 	// Good is for how many seconds it has worked without a miss.
 	Good *int64 `json:"good,omitempty"`
 }
@@ -78,12 +87,21 @@ func gatewayBrief(doc map[string]any, report json.RawMessage) string {
 
 // couldGateway is what an AP has for an internet gateway, said by every AP
 // whose agent can make it one: whether its firewall is on, without which it
-// cannot be; whether it can use PPPoE; and the ports a connection could be
-// on, its cable to the network not among them.
+// cannot be; whether it can use PPPoE; the modems OpenWrt can use as they
+// are; and the ports a connection could be on, its cable to the network not
+// among them.
 type couldGateway struct {
 	Firewall bool       `json:"firewall"`
 	PPPoE    bool       `json:"pppoe"`
+	Modems   []modem    `json:"modems,omitempty"`
 	Ports    []freePort `json:"ports"`
+}
+
+// modem is one of an AP's modems, by its network device: whether OpenWrt
+// can keep it off other carriers' networks.
+type modem struct {
+	Name    string `json:"name"`
+	Roaming bool   `json:"roaming"`
 }
 
 // freePort is one of them: whether it is on, whether it has a link, and the
@@ -100,6 +118,9 @@ func (g couldGateway) check() error {
 	if len(g.Ports) > 32 {
 		return badRequest("could_gateway: at most 32 ports")
 	}
+	if len(g.Modems) > 8 || slices.ContainsFunc(g.Modems, func(m modem) bool { return !portNameRE.MatchString(m.Name) }) {
+		return badRequest("could_gateway: at most 8 modems, each with its name")
+	}
 	for _, p := range g.Ports {
 		if !portNameRE.MatchString(p.Name) || p.Speed < 0 || p.Speed > 1000000 {
 			return badRequest("could_gateway: each port has its name, whether it is on and has a link, and the link's speed in Mbit/s")
@@ -109,6 +130,8 @@ func (g couldGateway) check() error {
 }
 
 var connectionIDRE = regexp.MustCompile(`^[a-z][a-z0-9-]{0,15}$`)
+
+var connectionWhyRE = regexp.MustCompile(`^[A-Z0-9_]{0,40}$`)
 
 var connectionStates = map[string]bool{"up": true, "down": true, "checking": true, "no-link": true, "no-address": true, "overlap": true}
 
@@ -130,7 +153,8 @@ func (g gatewayState) check() error {
 		return bad
 	}
 	for _, c := range g.Connections {
-		if !connectionIDRE.MatchString(c.ID) || !portNameRE.MatchString(c.Port) || !connectionStates[c.State] ||
+		if !connectionIDRE.MatchString(c.ID) || !portNameRE.MatchString(c.Port) || !connectionStates[c.State] || !connectionWhyRE.MatchString(c.Why) ||
+			len(c.Says) > 240 || !printable(c.Says) || c.Again != nil && *c.Again < 0 ||
 			c.Ago < 0 || c.Good != nil && *c.Good < 0 || !prefix(c.Address) || !addr(c.Router) {
 			return bad
 		}

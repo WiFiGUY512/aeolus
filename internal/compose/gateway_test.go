@@ -97,6 +97,14 @@ func TestGatewayMeans(t *testing.T) {
 			}
 		}
 	}
+	cell := map[string]any{"gateway": map[string]any{"enabled": true, "connections": map[string]any{
+		"cell": map[string]any{"name": "Cellular", "order": float64(1), "port": "wwan0", "how": "cellular"}}}}
+	if got := ReportedProblems(cell, Reported{Gateway: &GatewayMeans{Firewall: true, Ports: []string{"wwan0"}}}); len(got) != 1 || !strings.Contains(got[0], "no modem wwan0 it can use: it has none") {
+		t.Errorf("a modem the AP lacks: %v", got)
+	}
+	if got := ReportedProblems(cell, Reported{Gateway: &GatewayMeans{Firewall: true, Modems: []string{"wwan0"}}}); len(got) != 0 {
+		t.Errorf("a modem the AP has: %v", got)
+	}
 	if got := ReportedProblems(map[string]any{}, Reported{Gateway: &GatewayMeans{}}); len(got) != 0 {
 		t.Errorf("an AP that is no gateway: %v", got)
 	}

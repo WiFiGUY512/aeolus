@@ -20,6 +20,8 @@
 set -eu
 
 MANAGER='@MANAGER@'
+# The manager's time as it served this script, in Unix seconds.
+NOW='@NOW@'
 
 # Run from a pipe, sh reads the script as it goes, so all of it is read
 # into main before any of it runs: nothing it starts can eat the rest.
@@ -72,9 +74,30 @@ main() {
 		echo "It matches the fingerprint given."
 	fi
 
+	# An AP that has not reached an NTP server yet starts at about the day
+	# its firmware was built, when a newer manager's certificate is not valid
+	# yet: every fetch below would fail. A clock over an hour behind the
+	# manager's is set to it; NTP corrects it once it can.
+	case $NOW in
+	'' | *[!0-9]*) ;;
+	*)
+		if [ $((NOW - $(date +%s))) -gt 3600 ]; then
+			was=$(date)
+			date -s "@$NOW" >/dev/null 2>&1 || die "this AP's clock says $was, behind the manager's, and could not be set: set it, then run this again"
+			echo "This AP's clock said $was; set it to the manager's time, $(date)."
+			echo "It has not been set by NTP: check that the AP can reach a time server."
+		fi
+		;;
+	esac
+
 	fetch() {
-		uclient-fetch -q -T 30 --ca-certificate="$tmp/manager.crt" -O "$2" "$MANAGER$1" ||
-			die "could not fetch $1 from $MANAGER over TLS pinned to its certificate (does the certificate name the host you gave?)"
+		rc=0
+		uclient-fetch -q -T 30 --ca-certificate="$tmp/manager.crt" -O "$2" "$MANAGER$1" || rc=$?
+		case $rc in
+		0) ;;
+		5) die "$MANAGER's certificate was refused, fetching $1. Two things do that: this AP's clock being wrong (it says $(date)), or the certificate not naming the address in that URL (on the manager, aeolus fingerprint -covers <address> says whether it does)" ;;
+		*) die "could not fetch $1 from $MANAGER (uclient-fetch says $rc)" ;;
+		esac
 	}
 
 	fetch /install/manifest "$tmp/manifest.json"

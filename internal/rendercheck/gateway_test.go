@@ -80,3 +80,46 @@ func TestGatewayCheck(t *testing.T) {
 		}
 	}
 }
+
+// A modem's connection is held to what is set for it, and has it alone.
+func TestGatewayModemCheck(t *testing.T) {
+	c := agentCaseNamed(t, "gateway-modem")
+	check := func(text string) string {
+		t.Helper()
+		cfg, err := uci.Parse(text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(CheckAP(c.Intent, cfg, ""), "\n")
+	}
+	for _, w := range []struct{ name, old, new, want string }{
+		{"another APN", "'internet.example'", "'other.example'", `apn is "other.example", want "internet.example"`},
+		{"another PIN", "'0000'", "'1111'", "the PIN is not the one set"},
+		{"no modem's protocol", "option proto 'qmi'\n\toption device '/dev/cdc-wdm0'\n\toption apn", "option proto 'dhcp'\n\toption device '/dev/cdc-wdm0'\n\toption apn", `proto is "dhcp", want a modem's`},
+		{"the AP's own on it", "\toption disabled '1'\n", "", "wwan uses its modem, /dev/cdc-wdm0, too"},
+		{"no word that it is one", "wwan0 wwan0 modem", "wwan0 wwan0", "connection is"},
+	} {
+		if !strings.Contains(c.golden, w.old) {
+			t.Errorf("%s: %q is not in the agent's output", w.name, w.old)
+			continue
+		}
+		got := check(strings.Replace(c.golden, w.old, w.new, 1))
+		if !strings.Contains(got, w.want) {
+			t.Errorf("%s: %q, want %q", w.name, got, w.want)
+		}
+		if strings.Contains(got, "0000") || strings.Contains(got, "1111") {
+			t.Errorf("%s: a PIN is said: %s", w.name, got)
+		}
+	}
+}
+
+func agentCaseNamed(t *testing.T, name string) agentCase {
+	t.Helper()
+	for _, c := range agentCases(t) {
+		if c.name == name {
+			return c
+		}
+	}
+	t.Fatalf("no agent test case %s", name)
+	return agentCase{}
+}

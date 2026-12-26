@@ -79,7 +79,7 @@ func gatewayProblems(doc map[string]any) []string {
 			add("it has no name")
 		}
 		if port, _ := c.Set["port"].(string); port == "" {
-			add("it has no port")
+			add("it has no port or modem")
 		} else if other, taken := ports[port]; taken {
 			add("port %s is already the connection %s's", port, other)
 		} else {
@@ -150,6 +150,12 @@ func gatewayMeans(doc map[string]any, has *GatewayMeans) []string {
 		out = append(out, "gateway: this AP's firewall is off, and without it nothing would keep the internet out: turn it on there first, with /etc/init.d/firewall enable and then /etc/init.d/firewall start")
 	}
 	for _, c := range conns {
+		if c.Set["how"] == "cellular" {
+			if port, _ := c.Set["port"].(string); port != "" && !slices.Contains(has.Modems, port) {
+				out = append(out, fmt.Sprintf("gateway.connections.%s: this AP has no modem %s it can use: it has %s", c.ID, port, cmp.Or(strings.Join(has.Modems, ", "), "none")))
+			}
+			continue
+		}
 		if port, _ := c.Set["port"].(string); port != "" && !slices.Contains(has.Ports, port) {
 			out = append(out, fmt.Sprintf("gateway.connections.%s: this AP has no port %s free for it: it has %s", c.ID, port, cmp.Or(strings.Join(has.Ports, ", "), "none")))
 		}

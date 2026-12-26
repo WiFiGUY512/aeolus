@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/WiFiGUY512/aeolus/internal/conditions"
@@ -48,6 +49,9 @@ type coreUse struct {
 	Busy    int `json:"busy"`
 	Softirq int `json:"softirq"`
 }
+
+// maxProcName is how much of a process's name is kept.
+const maxProcName = 32
 
 // procUse is one process an AP names: what it holds, or what it used.
 type procUse struct {
@@ -155,12 +159,20 @@ func (h *apHealth) check() error {
 	if len(h.TopMem) > 5 || len(h.TopCPU) > 5 {
 		return badRequest("health: at most five processes each")
 	}
-	for _, p := range append(append([]procUse{}, h.TopMem...), h.TopCPU...) {
-		if err := plainText("a process's name", p.Name, 32); err != nil {
-			return err
-		}
-		if p.RSS < 0 || p.CPU < 0 || p.CPU > 100 {
-			return badRequest("health: a process holds no less than nothing, and uses 0 to 100 percent")
+	for _, ps := range [][]procUse{h.TopMem, h.TopCPU} {
+		for i := range ps {
+			p := &ps[i]
+			// A kernel worker's name runs to 64 characters with its
+			// workqueue's in it: cut, not a report refused for it.
+			if len(p.Name) > maxProcName {
+				p.Name = strings.ToValidUTF8(p.Name[:maxProcName], "")
+			}
+			if err := plainText("a process's name", p.Name, maxProcName); err != nil {
+				return err
+			}
+			if p.RSS < 0 || p.CPU < 0 || p.CPU > 100 {
+				return badRequest("health: a process holds no less than nothing, and uses 0 to 100 percent")
+			}
 		}
 	}
 	return nil

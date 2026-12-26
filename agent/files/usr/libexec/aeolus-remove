@@ -13,7 +13,10 @@
 # of its network or its Wi-Fi is reloaded, and no client is dropped. What the
 # agent did for that config stops with it, and the run says what. The files
 # that config still names stay, a network's limits among them, so nothing
-# Aeolus had closed is opened.
+# Aeolus had closed is opened. A transmit power set in Aeolus, which the
+# agent held on the running radio and no config of the AP's had (0349), is
+# written into the AP's wireless config, so that a radio keeps it when it
+# restarts.
 #
 # With -r the settings the AP had before it first joined go back, from the
 # copy aeolus-setup kept then: one that joined before a copy was kept has
@@ -47,6 +50,8 @@ main() {
 	SNAPSHOTS=https://downloads.openwrt.org/snapshots/
 	WIRE_WAIT=90    # seconds for the gateway to answer again after the settings from before go back
 	WIFI_WAIT=150   # seconds for the radios, a radar check included, as the agent waits after an apply
+	POWER_LEAST=1   # dBm: the least and the most a power may be set to, as aeolus.power has them
+	POWER_MOST=30
 
 	# Every place of Aeolus's on an AP, as the shell matches them: the
 	# agent's files, LuCI's page, what they keep and what they leave behind
@@ -95,7 +100,6 @@ main() {
 aeolus|=steer$|Steering of clients between APs and bands stops.
 aeolus|=rrm$|Channels and power are no longer tuned: each radio stays as it is now.
 aeolus|=wired$|Sign-in on the Ethernet ports is no longer answered.
-aeolus|=power$|The transmit power Aeolus set lasts until a radio next restarts, which then picks its own.
 aeolus|=gi$|The 802.11ax guard interval Aeolus set lasts until a radio next restarts.
 wireless|\.aeolus_portal=|A guest portal no longer answers: new clients of its network are not let on.
 wireless|=wifi-station$|Per-user keys stay as they are now: none can be added or taken away.
@@ -284,6 +288,21 @@ USAGE
 	# now. One a person turned off has no note, and stays off.
 	dfs_look=
 	[ -f "$R/etc/aeolus/dfs-look-off" ] && [ -x "$R/etc/init.d/dfs-look" ] && dfs_look=1
+	# The transmit power set in Aeolus for a radio (0349), radio=dBm: the
+	# agent holds it on the running radio, and it is in the agent's own
+	# package, which goes, so it is read now. Each radio the wireless config
+	# has, whose txpower there is not that already. With -r the settings
+	# from before say what a radio sends at.
+	powers=
+	if [ -z "$restore" ]; then
+		for kv in $(U -q show aeolus 2>/dev/null | sed -n "s/^aeolus\.aeolus_power\.\([A-Za-z0-9_]*\)='*\([0-9][0-9]*\)'*\$/\1=\2/p"); do
+			r=${kv%%=*} dbm=${kv#*=}
+			[ "$dbm" -ge "$POWER_LEAST" ] 2>/dev/null && [ "$dbm" -le "$POWER_MOST" ] 2>/dev/null || continue
+			U -q show wireless 2>/dev/null | grep -q "^wireless\.$r=wifi-device\$" || continue
+			[ "$(U -q get "wireless.$r.txpower" 2>/dev/null)" = "$dbm" ] && continue
+			powers="$powers $kv"
+		done
+	fi
 	gw=$(ip route show default 2>/dev/null | sed -n 's/.* via \([^ ]*\).*/\1/p' | head -n 1)
 
 	tmp=
@@ -335,6 +354,14 @@ USAGE
 		done
 		ca_is_ours && say "Changed: /etc/apk/ca.pem, which held the manager's certificate, is as the image has it."
 		[ -n "$rebind" ] && [ -z "$restore" ] && say "Changed: dnsmasq's rebind_domain loses $rebind."
+		if [ -n "$powers" ]; then
+			said=
+			for kv in $powers; do
+				said="$said${said:+, }${kv%%=*} ${kv#*=} dBm"
+			done
+			say "Changed: /etc/config/wireless gains the transmit power set in Aeolus ($said), so that a radio keeps it when it restarts."
+			say "  It is not loaded now. A radio takes it, and may restart once, when the AP's settings are next reloaded."
+		fi
 		has_manager_key && say "Changed: /etc/dropbear/authorized_keys loses the manager's key. Keys you set through Aeolus stay."
 		if [ -n "$restore" ] && [ -f "$BEFORE_PACKAGES" ]; then
 			for s in $SERVICES; do
@@ -493,6 +520,17 @@ USAGE
 	# What the agent turned off of the image's own is turned on again: at
 	# the AP's next start, so that no channel moves under this run.
 	[ -n "$dfs_look" ] && "$R/etc/init.d/dfs-look" enable >/dev/null 2>&1
+
+	# The power set in Aeolus, into the AP's own config: committed and not
+	# loaded, as loading it sets a radio up again. The radio sends at it
+	# now, held, and takes it from the config from its next start on.
+	if [ -n "$powers" ]; then
+		for kv in $powers; do
+			U -q set "wireless.${kv%%=*}.txpower=${kv#*=}" 2>/dev/null
+		done
+		U commit wireless 2>/dev/null ||
+			say "The transmit power set in Aeolus could not be written to /etc/config/wireless: a radio picks its own when it next restarts."
+	fi
 
 	# The feeds, as feeds of aeolus-packages turned them, turned back.
 	e=$(printf '%s' "$url" | sed 's/[][\.*^$]/\\&/g')

@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"sort"
 	"strings"
@@ -38,6 +39,17 @@ del_list)
 	k=${1%%=*} v=${1#*=}
 	p=${k%%.*}
 	grep -v "list ${k##*.} '$v'" "$dir/$p" >"$dir/$p.new"
+	mv "$dir/$p.new" "$dir/$p" ;;
+set)
+	k=${1%%=*} v=${1#*=}
+	p=${k%%.*} rest=${k#*.}
+	awk -v s="${rest%%.*}" -v o="${rest#*.}" -v v="$v" '
+		function flush() { if (in_s && !done) { print "\toption " o " \047" v "\047"; done = 1 } }
+		$1 == "config" { flush(); name = $3; gsub(/\047/, "", name); in_s = (name == s) }
+		in_s && $1 == "option" && $2 == o { print "\toption " o " \047" v "\047"; done = 1; next }
+		{ print }
+		END { flush() }
+	' "$dir/$p" >"$dir/$p.new"
 	mv "$dir/$p.new" "$dir/$p" ;;
 commit) echo "uci commit $*" >>$ROOT/calls ;;
 esac
@@ -571,7 +583,6 @@ func TestRemoveLeavesWhatTheConfigNames(t *testing.T) {
 			"Stops with the agent: Per-user keys",
 			"Stops with the agent: Fast roaming",
 			"Stops with the agent: Tunnels stay up",
-			"Stops with the agent: The transmit power Aeolus set lasts until a radio next restarts",
 			"Stops with the agent: The 802.11ax guard interval",
 			"a sysupgrade does not bring them back",
 		} {
@@ -656,6 +667,106 @@ func TestRemoveTurnsThePortsDfsLookBackOn(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A transmit power set in Aeolus is held on the running radio by the agent
+// and is in no config of the AP's own (0349): with the agent gone, a radio
+// that restarts would send at its driver's power, 8 to 12 dB louder on the
+// bench AP. So a removal that keeps the config writes it into wireless,
+// committed and not loaded, as loading it sets a radio up again.
+func TestRemoveWritesTheSetPowerIntoTheConfig(t *testing.T) {
+	wireless := "config wifi-device 'radio0'\n\toption channel '36'\n\nconfig wifi-iface 'aeolus_home_radio0'\n\toption device 'radio0'\n\toption mode 'ap'\n\toption ssid 'home'\n" +
+		"\nconfig wifi-device 'radio1'\n\toption channel '1'\n\toption txpower '20'\n" +
+		"\nconfig wifi-device 'radio2'\n\toption channel '37'\n\toption txpower '19'\n" +
+		"\nconfig wifi-device 'radio3'\n\toption channel '149'\n"
+	// radio0 has none and gains it, radio1 has another and is given
+	// Aeolus's, radio2 has it already, radio3's is no power the schema
+	// takes, and the AP has no radio9.
+	power := "\nconfig power 'aeolus_power'\n\toption radio0 '17'\n\toption radio1 '15'\n\toption radio2 '19'\n\toption radio3 '99'\n\toption radio9 '12'\n"
+	rig := func(aeolus string) (string, func(args ...string) (string, error)) {
+		root, run := removeRig(t)
+		for p, body := range map[string]string{"/etc/config/wireless": wireless, "/etc/config/aeolus": aeolus} {
+			if err := os.WriteFile(root+p, []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return root, run
+	}
+	const says = "Changed: /etc/config/wireless gains the transmit power set in Aeolus (radio0 17 dBm, radio1 15 dBm), so that a radio keeps it when it restarts."
+
+	t.Run("said and not done by -n", func(t *testing.T) {
+		root, run := rig(aeolusConfig + power)
+		out, err := run("-n")
+		if err != nil || !strings.Contains(out, says) || !strings.Contains(out, "It is not loaded now.") {
+			t.Fatalf("%v: it does not say the power it would write:\n%s", err, out)
+		}
+		if got := read(t, root+"/etc/config/wireless"); got != wireless {
+			t.Errorf("-n changed the wireless config:\n%s", got)
+		}
+	})
+	t.Run("written, committed and not loaded", func(t *testing.T) {
+		root, run := rig(aeolusConfig + power)
+		out, err := run("-y")
+		if err != nil || !strings.Contains(out, says) {
+			t.Fatalf("%v: it does not say the power it wrote:\n%s", err, out)
+		}
+		// Each option by its section, as the stand-in for uci puts a new
+		// one at its section's end, past the empty line.
+		options := func(text string) map[string]string {
+			out, sec := map[string]string{}, ""
+			for _, line := range strings.Split(text, "\n") {
+				f := strings.Fields(line)
+				switch {
+				case len(f) == 3 && f[0] == "config":
+					sec = strings.Trim(f[2], "'")
+				case len(f) >= 3 && f[0] == "option":
+					out[sec+"."+f[1]] = strings.Trim(strings.Join(f[2:], " "), "'")
+				}
+			}
+			return out
+		}
+		want := options(wireless)
+		want["radio0.txpower"], want["radio1.txpower"] = "17", "15"
+		if got := options(read(t, root+"/etc/config/wireless")); !reflect.DeepEqual(got, want) {
+			t.Errorf("the wireless config has\n%v\nwant\n%v", got, want)
+		}
+		c := calls(root)
+		if !strings.Contains(c, "uci commit wireless\n") {
+			t.Errorf("the power is not committed:\n%s", c)
+		}
+		for _, no := range []string{"reload_config", "network reload", "network restart"} {
+			if strings.Contains(c, no) {
+				t.Errorf("writing the power loaded the Wi-Fi (%s):\n%s", no, c)
+			}
+		}
+		if strings.Contains(read(t, root+"/tmp/aeolus-removed.log"), "could not be written") {
+			t.Error("it says the power could not be written")
+		}
+	})
+	t.Run("none set, none written", func(t *testing.T) {
+		root, run := rig(aeolusConfig)
+		out, err := run("-y")
+		if err != nil || strings.Contains(out, "transmit power") {
+			t.Fatalf("%v: it speaks of a power where none is set:\n%s", err, out)
+		}
+		if got := read(t, root+"/etc/config/wireless"); got != wireless {
+			t.Errorf("the wireless config changed:\n%s", got)
+		}
+		if strings.Contains(calls(root), "uci commit wireless") {
+			t.Error("wireless is committed with nothing written")
+		}
+	})
+	t.Run("not with -r, where the settings from before say", func(t *testing.T) {
+		root, run := rig(aeolusConfig + power)
+		keepBefore(t, root, map[string]string{"wireless": wirelessBefore}, "wpad-basic-mbedtls\n")
+		out, err := run("-r", "-y")
+		if err != nil || strings.Contains(out, "transmit power") {
+			t.Fatalf("%v: it speaks of a power with -r:\n%s", err, out)
+		}
+		if got := read(t, root+"/etc/config/wireless"); got != wirelessBefore {
+			t.Errorf("the wireless config is not the one from before the join:\n%s", got)
+		}
+	})
 }
 
 // With -r the settings from before the join go back, each config the copy

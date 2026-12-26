@@ -9,6 +9,8 @@ import (
 	"io/fs"
 	"net/http"
 	"regexp"
+	"strconv"
+	"time"
 
 	"github.com/WiFiGUY512/aeolus/internal/bundle"
 	"github.com/WiFiGUY512/aeolus/internal/managercert"
@@ -37,6 +39,11 @@ type Install struct {
 // AP reached the manager at, or the one it advertises (0455).
 const ManagerPlaceholder = "@MANAGER@"
 
+// NowPlaceholder is replaced by the manager's time in Unix seconds: an AP
+// whose clock no NTP server has set takes the manager's certificate for one
+// not valid yet, so the installer sets such a clock first.
+const NowPlaceholder = "@NOW@"
+
 // WithInstall gives the server what it hands out at /install.
 func (s *Server) WithInstall(in Install) *Server {
 	s.install = &in
@@ -59,6 +66,7 @@ func (s *Server) installScript(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	script := bytes.ReplaceAll(s.install.Script, []byte(ManagerPlaceholder), []byte(s.managerURL(r)))
+	script = bytes.ReplaceAll(script, []byte(NowPlaceholder), strconv.AppendInt(nil, time.Now().Unix(), 10))
 	w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write(script)

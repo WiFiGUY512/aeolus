@@ -19,11 +19,11 @@ type Reported struct {
 }
 
 // GatewayMeans is what an AP said it has for being an internet gateway:
-// whether its firewall is on, whether it can use PPPoE, and the ports a
-// connection could be on.
+// whether its firewall is on, whether it can use PPPoE, and the ports and
+// modems a connection could be on.
 type GatewayMeans struct {
 	Firewall, PPPoE bool
-	Ports           []string
+	Ports, Modems   []string
 }
 
 // ReportedProblems holds what an AP's config asks for that the AP said it
@@ -37,7 +37,7 @@ type GatewayMeans struct {
 //   - band steering or BSS transition while hostapd lacks 802.11v, as the
 //     line they need would make hostapd refuse its whole config (0057);
 //   - an internet gateway's connections on an AP whose firewall is off, or
-//     that lacks PPPoE or the port (0470).
+//     that lacks PPPoE, the port or the modem (0470).
 func ReportedProblems(doc map[string]any, r Reported) []string {
 	nets, _ := doc["network"].(map[string]any)
 	concs, _ := doc["concentrators"].(map[string]any)

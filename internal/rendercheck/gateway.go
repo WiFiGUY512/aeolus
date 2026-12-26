@@ -44,6 +44,10 @@ func WANDevice(id, how, port string) string {
 	return port
 }
 
+// modemProtos are OpenWrt's protocols the agent uses a modem by, each with
+// the option that is the APN and the one that is the SIM's PIN.
+var modemProtos = map[string]struct{ apn, pin string }{"qmi": {"apn", "pincode"}, "qrtr": {"apn", "pincode"}}
+
 // WANMetric is what a connection's routes cost, by its place: the better,
 // the cheaper, so that with the agent stopped the best with a link is used.
 func WANMetric(place int) string { return strconv.Itoa(10 * (place + 1)) }
@@ -111,7 +115,11 @@ func (k *checker) gateway(want map[string]any) {
 		how, port := text(c.Set["how"]), text(c.Set["port"])
 		name := WANInterface(c.ID)
 		dev := WANDevice(c.ID, how, port)
-		entries = append(entries, strings.Join([]string{c.ID, name, port, dev}, " "))
+		entry := []string{c.ID, name, port, dev}
+		if how == "cellular" {
+			entry = append(entry, "modem")
+		}
+		entries = append(entries, strings.Join(entry, " "))
 		devices = append(devices, dev)
 		where := "network." + name
 		s := net.Named(name)
@@ -119,10 +127,14 @@ func (k *checker) gateway(want map[string]any) {
 			k.add("%s: no interface for the connection %s", where, c.ID)
 			continue
 		}
-		k.option(where, s, "device", port)
 		k.option(where, s, "metric", WANMetric(i))
 		k.option(where, s, "peerdns", "0")
 		k.absent(where, s, "defaultroute")
+		if how == "cellular" {
+			k.modem(where, s, c.Set, net)
+			continue
+		}
+		k.option(where, s, "device", port)
 		switch how {
 		case "pppoe":
 			k.option(where, s, "proto", "pppoe")
@@ -145,6 +157,30 @@ func (k *checker) gateway(want map[string]any) {
 	}
 	k.insideRoutes(net, inside.Name)
 	k.wanFirewall(fw, inside.Name, slices.Sorted(maps.Keys(names)), devices)
+}
+
+// modem holds a connection over a modem: by a protocol of OpenWrt's for one,
+// with the APN and PIN set and no others, and the modem no other interface's.
+func (k *checker) modem(where string, s *uci.Section, set map[string]any, net *uci.Package) {
+	p, known := modemProtos[value(s, "proto")]
+	if !known {
+		k.add("%s: proto is %q, want a modem's", where, value(s, "proto"))
+		return
+	}
+	if value(s, "device") == "" {
+		k.add("%s: it names no modem", where)
+	}
+	if got, want := value(s, p.apn), text(set["apn"]); got != want {
+		k.add("%s: %s is %q, want %q", where, p.apn, got, want)
+	}
+	if value(s, p.pin) != text(set["pin"]) {
+		k.add("%s: the PIN is not the one set", where)
+	}
+	for _, i := range net.OfType("interface") {
+		if i.Name != s.Name && value(i, "device") == value(s, "device") && !i.Flag("disabled") {
+			k.add("%s: %s uses its modem, %s, too", where, i.Name, value(s, "device"))
+		}
+	}
 }
 
 // insideRoutes holds that the ways to private addresses lead into the

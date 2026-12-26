@@ -534,8 +534,10 @@
       "properties": {
         "name": { "type": "string", "minLength": 1, "maxLength": 32, "pattern": "^[^\\x00-\\x1f]+$", "description": "What people call it, as Starlink." },
         "order": { "type": "integer", "minimum": 1, "maximum": 99, "description": "Its place in the order they are used, the lowest first: that one is the primary, the next its backup." },
-        "port": { "type": "string", "pattern": "^[a-z][a-z0-9._-]{0,14}$", "description": "The Ethernet port it comes in on, as the AP names it. The port leaves the network: nothing else is carried on it." },
-        "how": { "enum": ["automatic", "pppoe", "fixed"], "default": "automatic", "description": "How the provider gives an address: automatic (DHCP), as most do; pppoe, with a user name and a password; fixed, an address of its own." },
+        "port": { "type": "string", "pattern": "^[a-z][a-z0-9._-]{0,14}$", "description": "The Ethernet port it comes in on, as the AP names it, or the modem. A port leaves the network: nothing else is carried on it." },
+        "how": { "enum": ["automatic", "pppoe", "fixed", "cellular"], "default": "automatic", "description": "How the provider gives an address: automatic (DHCP), as most do; pppoe, with a user name and a password; fixed, an address of its own; cellular, over the AP's modem, which port then names." },
+        "apn": { "type": "string", "minLength": 1, "maxLength": 100, "pattern": "^[A-Za-z0-9._-]+$", "description": "The carrier's name for its internet service (APN), over a modem. Unset, the SIM's own, which is right for most." },
+        "pin": { "type": "string", "pattern": "^[0-9]{4,8}$", "writeOnly": true, "description": "The SIM's PIN, where it asks for one." },
         "user": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[ -~]+$", "description": "The PPPoE user name." },
         "password": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[ -~]+$", "writeOnly": true, "description": "The PPPoE password." },
         "address": { "type": "string", "pattern": "^[0-9]{1,3}(\\.[0-9]{1,3}){3}/([1-9]|[12][0-9]|3[0-2])$", "description": "A fixed address and its prefix length, as 203.0.113.10/29." },

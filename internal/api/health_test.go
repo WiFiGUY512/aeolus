@@ -146,3 +146,25 @@ func TestChangesBetweenReports(t *testing.T) {
 		t.Errorf("a first report: %q", got)
 	}
 }
+
+// A process's name longer than is kept is cut, and the report it came in
+// taken: a kernel worker's holds its workqueue's, and Shed's reports
+// were refused whole for one (2026-12-25).
+func TestALongProcessNameIsCut(t *testing.T) {
+	long := "kworker/u5:2+ath10k_aux_wq_and_some_more_of_it"
+	h := &apHealth{TopMem: []procUse{{Name: long, RSS: 1}}, TopCPU: []procUse{{Name: long, CPU: 2}, {Name: "hostapd", CPU: 1}}}
+	if err := h.check(); err != nil {
+		t.Fatal(err)
+	}
+	if h.TopMem[0].Name != long[:maxProcName] || h.TopCPU[0].Name != long[:maxProcName] || h.TopCPU[1].Name != "hostapd" {
+		t.Fatalf("kept: %+v %+v", h.TopMem, h.TopCPU)
+	}
+	// Cut inside a character, none of it is left; one not printable is refused.
+	h = &apHealth{TopMem: []procUse{{Name: strings.Repeat("a", maxProcName-1) + "é"}}}
+	if err := h.check(); err != nil || h.TopMem[0].Name != strings.Repeat("a", maxProcName-1) {
+		t.Fatalf("cut inside a character: %v %q", err, h.TopMem[0].Name)
+	}
+	if err := (&apHealth{TopMem: []procUse{{Name: "a\nb"}}}).check(); err == nil {
+		t.Fatal("a name of two lines was taken")
+	}
+}

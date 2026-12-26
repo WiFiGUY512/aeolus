@@ -161,7 +161,7 @@ says everything it would remove, change and leave, and changes nothing. Then one
 
 - **`aeolus-setup remove`** takes the agent off and leaves the AP running the config Aeolus last gave it, as an OpenWrt AP of its own. Nothing of its network or its Wi-Fi is reloaded, so no client is dropped.
   - What the agent did stops with it, such as steering, channel tuning and a guest portal. The run names what your AP was using.
-  - A transmit power set in the manager lasts until the AP next restarts. After that each radio sends at its driver's own power, which is usually louder. Set it in LuCI if it matters.
+  - A transmit power set in the manager is written into the AP's own Wi-Fi settings, so a radio keeps it when it restarts, and LuCI shows it. It is not loaded at once: a radio may restart once, the next time settings are saved and applied on the AP.
   - The packages the join installed stay installed, and a later sysupgrade does not bring them back. So set the Wi-Fi up again in LuCI before one.
 - **`aeolus-setup remove -r`** puts the AP's settings back as they were before it joined, then takes the agent off.
   - The AP keeps a copy of its settings the first time it joins. An AP that joined with an older agent has none, and `-r` says so: use the line above, or restore a backup of your own with `sysupgrade -r <backup>` and a reboot.

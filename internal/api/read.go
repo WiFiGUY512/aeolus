@@ -277,6 +277,9 @@ func withReported(res compose.Result, raw json.RawMessage) compose.Result {
 		for _, p := range g.Ports {
 			r.Gateway.Ports = append(r.Gateway.Ports, p.Name)
 		}
+		for _, m := range g.Modems {
+			r.Gateway.Modems = append(r.Gateway.Modems, m.Name)
+		}
 	}
 	res.Problems = append(res.Problems, compose.ReportedProblems(res.Doc, r)...)
 	return res

@@ -13,6 +13,7 @@ func TestGatewayReported(t *testing.T) {
 	ap, token, version := f.adopted()
 	const state = `{"running":true,"online":true,"active":"starlink","since":220,"address":"192.168.1.5/24","router":"192.168.1.1",
 		"connections":[{"id":"fiber","port":"lan2","state":"overlap","ago":80,"link":false,"address":"192.168.1.77/24"},
+			{"id":"cell","port":"rmnet_data0","state":"no-address","ago":9,"link":true,"why":"CALL_FAILED","says":"the carrier does not know the APN","again":590},
 			{"id":"starlink","port":"lan3","state":"up","ago":250,"link":true,"address":"100.64.0.2/10","router":"100.64.0.1","good":250}],
 		"moves":[{"ago":220,"from":"fiber","to":"starlink","why":"no-link"}]}`
 	send := func(gw string) (kept map[string]any, leftOut any) {
@@ -29,12 +30,13 @@ func TestGatewayReported(t *testing.T) {
 		kept, _ = rep["gateway"].(map[string]any)
 		return kept, body["left_out"]
 	}
-	if g, left := send(state); g["active"] != "starlink" || len(g["connections"].([]any)) != 2 || len(g["moves"].([]any)) != 1 || left != nil {
+	if g, left := send(state); g["active"] != "starlink" || len(g["connections"].([]any)) != 3 || len(g["moves"].([]any)) != 1 || left != nil {
 		t.Fatalf("kept %v, left out %v", g, left)
 	}
 	for _, c := range [][2]string{
 		{`"state":"up"`, `"state":"fine"`}, {`"id":"fiber"`, `"id":"Fiber <b>"`}, {`"port":"lan2"`, `"port":"../x"`}, {`"ago":80`, `"ago":-1`},
 		{`"address":"100.64.0.2/10"`, `"address":"x"`}, {`"router":"100.64.0.1"`, `"router":"x"`}, {`"why":"no-link"`, `"why":"because"`},
+		{`"why":"CALL_FAILED"`, `"why":"call failed"`}, {`the carrier does`, `the\ncarrier does`}, {`"again":590`, `"again":-1`}, {`"again":590`, `"again":590.5`},
 	} {
 		if !strings.Contains(state, c[0]) {
 			t.Fatalf("%s is not in the state", c[0])

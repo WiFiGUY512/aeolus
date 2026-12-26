@@ -306,10 +306,10 @@ export function fleetMap(aps) {
 export function gate(a) {
 	if (!a?.gateway) return null;
 	const lost = a.down || (a.seen?.at && quiet(a.seen.at));
-	const [cls, ic, says] = lost ? ['idle', 'gateshut', 'not known, as the AP is not heard from']
-		: a.gateway === 'working' ? ['ok', 'gateopen', 'working']
-			: a.gateway === 'down' ? ['bad', 'gateshut', 'not working']
-				: ['idle', 'gateshut', 'not known yet'];
+	const [cls, ic, says] = lost ? ['idle', 'gate', 'not known, as the AP is not heard from']
+		: a.gateway === 'working' ? ['ok', 'gate', 'working']
+			: a.gateway === 'down' ? ['bad', 'gatedown', 'not working']
+				: ['idle', 'gate', 'not known yet'];
 	const words = `Internet gateway: ${says}`;
 	return h('span', { class: `gate ${cls}`, role: 'img', title: words, 'aria-label': words }, icon(ic));
 }

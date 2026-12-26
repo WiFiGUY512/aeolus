@@ -22,10 +22,14 @@ export const isGateway = (cfg) => cfg.document?.gateway?.enabled === true;
 // How a provider gives an address, and when a better connection is gone
 // back to: a choice more is a line more.
 const HOW = [['automatic', 'Automatic (most providers)'], ['pppoe', 'With a user name (PPPoE)'], ['fixed', 'A fixed address']];
+// CELLULAR is the way of a modem, which is picked with it, not from HOW.
+const CELLULAR = 'cellular';
 const RETURN = [['5', 'Once it has worked for 5 minutes'], ['30', 'Once it has worked for 30 minutes'], ['120', 'Once it has worked for 2 hours'], ['manual', 'Only when I say so']];
 // What each way needs beyond the port, as its fields.
-const NEEDS = { pppoe: ['user', 'password'], fixed: ['address', 'router'] };
-const FIELDS = ['name', 'port', 'how', 'user', 'password', 'address', 'router'];
+const NEEDS = { pppoe: ['user', 'password'], fixed: ['address', 'router'], [CELLULAR]: ['apn', 'pin'] };
+// SEALED are those that are never read back: not typed, they are as they were.
+const SEALED = ['password', 'pin'];
+const FIELDS = ['name', 'port', 'how', 'user', 'password', 'address', 'router', 'apn', 'pin'];
 
 const list = (names) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
 
@@ -62,9 +66,28 @@ const STATES = {
 	'no-address': ['bad', 'No address', () => 'the provider’s box gives it no address'],
 	overlap: ['bad', 'Clashes', (c) => `its address, ${c.now.address || 'the one it was given'}, is one of your own network’s: its cable goes back into your network, or the provider’s box uses the same addresses as you and must use others`],
 };
+// CELL is what is different of a modem: it has no cable, and OpenWrt says why
+// it has no connection. A word it uses more is a line more.
+const NO_SERVICE = {
+	SIM_NOT_INITIALIZED: 'there is no SIM in it, or it cannot be read', SIM_ILLEGAL_STATE: 'the SIM is not accepted: ask the carrier whether it is active',
+	PIN_NOT_SPECIFIED: 'the SIM asks for its PIN: type it in here', PIN_FAILED: 'the SIM’s PIN is wrong', PIN_TRIES_BELOW_LIMIT: 'the SIM’s PIN was wrong too often: put the SIM in a phone and enter it there',
+	PUK_NEEDED: 'the SIM is locked: put it in a phone and unlock it with its PUK, which the carrier has', NETWORK_REGISTRATION_FAILED: 'no carrier lets it on: check the SIM is active, and the signal',
+	CALL_FAILED: 'the carrier lets it on, but gives no internet: check the APN', NO_DEVICE: 'the modem does not answer',
+	NO_DATA_PATH: 'the modem answers, but the way for its data did not open', SIM_LOCKED_TO_CARRIER: 'the modem is locked to another carrier than the SIM’s: that carrier can unlock it',
+};
+const CELL = {
+	down: ['bad', 'Down', () => 'on the carrier’s network, but nothing on the internet answers'],
+	'no-link': ['bad', 'No modem', () => 'the modem is not there, or is still starting'],
+	'no-address': ['bad', 'No service', (c) => {
+		// Its protocol's own words first: they say it of this SIM and place.
+		const why = c.now.says || NO_SERVICE[c.now.why] || `the modem has no connection yet${c.now.why ? ` (${c.now.why})` : ''}`;
+		return c.now.again == null ? why : `${why} · tried again ${c.now.again < 60 ? 'within a minute' : `in ${Math.round(c.now.again / 60)} min`}`;
+	}],
+	overlap: ['bad', 'Clashes', (c) => `its address, ${c.now.address || 'the one it was given'}, is one of your own network’s`],
+};
 function stands(c, active) {
 	if (!c.now) return ['idle', 'Not on the AP yet', 'the AP takes it up on its next poll'];
-	const [cls, words, says] = STATES[c.now.state] || STATES.checking;
+	const [cls, words, says] = (c.how === CELLULAR && CELL[c.now.state]) || STATES[c.now.state] || STATES.checking;
 	if (c.now.state === 'up' && active?.id === c.id) return ['ok', 'In use', `for ${lasts(c.now.good ?? c.now.ago)} without a miss`];
 	return [cls, words, says(c)];
 }
@@ -105,7 +128,7 @@ const pickFrom = (choices, value, set, off = () => null) => h('select', { onchan
 // draftOf is what the page edits: the connections as they are set, a
 // password only where a new one is typed, and when to go back.
 const draftOf = (gw) => ({
-	conns: setOf(gw).map((c) => ({ id: c.id, ...Object.fromEntries(FIELDS.map((f) => [f, f === 'password' ? '' : c[f] ?? ''])), sealed: !!c.password })),
+	conns: setOf(gw).map((c) => ({ id: c.id, ...Object.fromEntries(FIELDS.map((f) => [f, SEALED.includes(f) ? '' : c[f] ?? ''])), sealed: { password: !!c.password, pin: !!c.pin } })),
 	back: String(gw?.go_back ?? 5),
 	check: (gw?.check || []).join(', '),
 });
@@ -143,8 +166,7 @@ function changesOf(gw, d) {
 		put(`${at}how`, c.how === 'automatic' && old.how == null ? '' : c.how, old.how);
 		for (const [how, needs] of Object.entries(NEEDS))
 			for (const f of needs) {
-				// A password that is not typed is as it was.
-				if (f === 'password' && c.how === how && !c.password) continue;
+				if (SEALED.includes(f) && c.how === how && !c[f]) continue;
 				put(at + f, c.how === how ? c[f] : '', old[f]);
 			}
 	});
@@ -165,8 +187,8 @@ function wrong(d) {
 	const twice = d.conns.find((c, i) => names.indexOf(c.name.toLowerCase()) !== i);
 	if (twice) return `Two connections are named ${twice.name}.`;
 	const c = d.conns.find((x) => !x.port);
-	if (c) return `Say which port ${c.name} comes in on.`;
-	const p = d.conns.find((x) => x.how === 'pppoe' && !(x.user && (x.password || x.sealed)));
+	if (c) return `Say what ${c.name} comes in on.`;
+	const p = d.conns.find((x) => x.how === 'pppoe' && !(x.user && (x.password || x.sealed?.password)));
 	if (p) return `${p.name} needs the user name and password the provider gave you.`;
 	const f = d.conns.find((x) => x.how === 'fixed' && !(x.address && x.router));
 	return f ? `${f.name} needs its address and the provider’s router.` : '';
@@ -180,10 +202,10 @@ function becomes(gw, d) {
 	if (order(was) !== order(d)) out.push(`Connections: ${was.conns.length && gw?.enabled ? `${order(was)} → ` : ''}${order(d)}`);
 	for (const c of d.conns) {
 		const o = was.conns.find((x) => x.id && x.id === c.id);
-		if (!o || o.port !== c.port) out.push(`${c.name} comes in on ${c.port}, which leaves your network`);
+		if (!o || o.port !== c.port) out.push(c.how === CELLULAR ? `${c.name} is the modem, ${c.port}` : `${c.name} comes in on ${c.port}, which leaves your network`);
 		else if (json({ ...o, name: '' }) !== json({ ...c, name: '' })) out.push(`${c.name}: its settings`);
 	}
-	for (const o of was.conns) if (!d.conns.some((c) => c.id === o.id)) out.push(`${o.name} is taken away: ${o.port} is a spare port, on nothing`);
+	for (const o of was.conns) if (!d.conns.some((c) => c.id === o.id)) out.push(`${o.name} is taken away: ${o.how === CELLULAR ? 'the modem is not used' : `${o.port} is a spare port, on nothing`}`);
 	if (was.back !== d.back && d.conns.length > 1) out.push(`Go back to ${d.conns[0].name}: ${(RETURN.find(([k]) => k === d.back)?.[1] || `after ${d.back} minutes`).toLowerCase()}`);
 	if (was.check !== d.check) out.push(`Checked against ${d.check || 'the usual addresses'}`);
 	return out;
@@ -198,8 +220,10 @@ function portsOf(now) {
 		const o = seen.get(p.name) || { name: p.name };
 		seen.set(p.name, { ...o, link: p.link, free: true, says: p.link ? speedOf(p.speed) : p.on ? 'nothing plugged in' : 'off until it is used' });
 	}
+	for (const m of now.could?.modems || []) seen.set(m.name, { name: m.name, modem: true, free: true, link: true, says: 'built in or on USB' });
 	const hosts = now.report.wired || [];
-	return [...seen.values()].map((p) => ({ ...p, hosts: hosts.filter((x) => x.port === p.name).length }));
+	// The modem first: it is not found on the box, as a port is.
+	return [...seen.values()].sort((a, b) => !!b.modem - !!a.modem).map((p) => ({ ...p, hosts: hosts.filter((x) => x.port === p.name).length }));
 }
 const speedOf = (m) => (m >= 1000 ? `${m / 1000} Gbit/s` : m > 0 ? `${m} Mbit/s` : 'connected');
 
@@ -243,7 +267,7 @@ export function internetTab(ctx, id, page, cfg, edit, acts, base) {
 
 	const ports = portsOf(now).filter((p) => p.free);
 	let d = draftOf(gw), start = json(d), open = null;
-	const blank = () => ({ id: '', name: '', port: '', how: 'automatic', user: '', password: '', address: '', router: '' });
+	const blank = () => ({ id: '', name: '', port: '', how: 'automatic', user: '', password: '', address: '', router: '', apn: '', pin: '' });
 	if (!d.conns.length) {
 		d.conns.push(blank());
 		start = json(d);
@@ -277,18 +301,25 @@ export function internetTab(ctx, id, page, cfg, edit, acts, base) {
 		save.changed(part);
 	};
 	const changed = () => { draw(); told(); };
-	const text = (c, k, placeholder, type = 'text') => h('input', { type, value: c[k] || '', placeholder, autocomplete: type === 'password' ? 'new-password' : 'off', oninput: (e) => { c[k] = k === 'password' ? e.target.value : e.target.value.trim(); told(); } });
+	const text = (c, k, placeholder, type = 'text') => h('input', { type, value: c[k] || '', placeholder, autocomplete: type === 'password' ? 'new-password' : 'off', oninput: (e) => { c[k] = SEALED.includes(k) ? e.target.value : e.target.value.trim(); told(); } });
 	const taken = (name, c) => {
 		const other = d.conns.find((x) => x !== c && x.port === name);
 		return other ? `${other.name || 'another connection'} is on it` : null;
 	};
-	const portSays = (p) => `${p.name}, ${p.says}${p.hosts ? ` (${p.hosts} device${p.hosts === 1 ? '' : 's'} of your network on it now)` : ''}`;
+	const portSays = (p) => p.modem ? `The modem (${p.name})` : `${p.name}, ${p.says}${p.hosts ? ` (${p.hosts} device${p.hosts === 1 ? '' : 's'} of your network on it now)` : ''}`;
 	const connForm = (c) => h('div', { class: 'fieldform gwform', 'data-editing': true }, h('div', { class: 'fields' },
 		field('Name', 'What you call it: Starlink, Fiber', text(c, 'name', 'Starlink')),
-		field('Comes in on', 'The port its cable is in. The port leaves your network and carries nothing else', pickFrom([...(c.port ? [] : [['', 'Pick a port']]), ...ports.map((p) => [p.name, portSays(p)]), ...(c.port && !ports.some((p) => p.name === c.port) ? [[c.port, `${c.port}, not there now`]] : [])], c.port, (v) => { c.port = v; changed(); }, (name) => name && taken(name, c))),
-		field('Address from the provider', 'How the provider gives this box its address', pickFrom(HOW, c.how, (v) => { c.how = v; changed(); }, (v) => v === 'pppoe' && !now.could.pppoe && 'ppp-mod-pppoe is not installed on this AP')),
+		field('Comes in on', 'The modem, or the port its cable is in. A port leaves your network and carries nothing else', pickFrom([...(c.port ? [] : [['', ports.some((p) => p.modem) ? 'Pick the modem or a port' : 'Pick a port']]), ...ports.map((p) => [p.name, portSays(p)]), ...(c.port && !ports.some((p) => p.name === c.port) ? [[c.port, `${c.port}, not there now`]] : [])], c.port, (v) => {
+			const cell = ports.some((p) => p.modem && p.name === v);
+			if (cell !== (c.how === CELLULAR)) c.how = cell ? CELLULAR : 'automatic';
+			c.port = v;
+			changed();
+		}, (name) => name && taken(name, c))),
+		c.how !== CELLULAR && field('Address from the provider', 'How the provider gives this box its address', pickFrom(HOW, c.how, (v) => { c.how = v; changed(); }, (v) => v === 'pppoe' && !now.could.pppoe && 'ppp-mod-pppoe is not installed on this AP')),
 		c.how === 'pppoe' && [field('User name', 'The provider gave it to you, with a password', text(c, 'user')),
-			field('Password', null, text(c, 'password', c.sealed ? 'set; type a new one to change it' : '', 'password'))],
+			field('Password', null, text(c, 'password', c.sealed?.password ? 'set; type a new one to change it' : '', 'password'))],
+		c.how === CELLULAR && [field('APN', 'The carrier’s name for its internet service. Leave it empty to use the SIM’s own: change it only if the carrier says so', text(c, 'apn', 'the SIM’s own')),
+			field('SIM PIN', 'Only for a SIM that asks for one. A wrong PIN can lock the SIM', text(c, 'pin', c.sealed?.pin ? 'set; type a new one to change it' : 'none', 'password'))],
 		c.how === 'fixed' && [field('Address', 'With its prefix', text(c, 'address', '203.0.113.10/29')), field('Provider’s router', 'The provider may call it the gateway', text(c, 'router', '203.0.113.9'))]),
 	h('div', { class: 'actions' }, h('button', { type: 'button', class: 'button', onclick: () => { open = null; draw(); } }, 'Done')));
 	const small = (label, title, onclick, off) => h('button', { type: 'button', class: 'button small', title, 'aria-label': title, onclick, disabled: off }, label);
@@ -317,7 +348,7 @@ export function internetTab(ctx, id, page, cfg, edit, acts, base) {
 					open = blank();
 					d.conns.push(open);
 					changed();
-				} }, 'Add a backup connection') : h('span', { class: 'sub' }, 'Every free port is in use.'),
+				} }, 'Add a backup connection') : h('span', { class: 'sub' }, 'Everything the internet could come in on is in use.'),
 				acts && now.g?.online && now.active && now.active !== now.conns[0] && now.conns[0].now?.state === 'up' && h('button', { type: 'button', class: 'button', title: 'What is under way, as a call or a download, starts again', onclick: async (e) => {
 					e.currentTarget.disabled = true;
 					try {
@@ -363,7 +394,7 @@ export function interfacesPanel(cfg, base) {
 				const c = now.conns[i];
 				const s = c && stands(c, now.active);
 				return h('tr', null,
-					h('td', null, h('strong', { class: 'mono' }, p.name)),
+					h('td', null, p.modem ? ['Modem ', h('span', { class: 'mono sub' }, p.name)] : h('strong', { class: 'mono' }, p.name)),
 					h('td', null, p.says),
 					h('td', null, p.network ? ['Your network', h('div', { class: 'sub' }, 'the cable to your switch or router')]
 						: c ? [h('a', { href: `#${base}/internet`, title: hint(now.conns, i) }, `${rank(i)}: ${c.name}`), ' ', h('span', { class: `chip ${s[0]}`, title: s[2] }, s[1])]
@@ -379,10 +410,11 @@ export function gatewayButton(ctx, id, name, cfg, box, base, cls) {
 		const op = { kind: 'set', tree: 'locations', node: id, path: 'gateway.enabled', value: false };
 		const p = await ask(box, op);
 		if (!p) return;
-		const ports = setOf(cfg.document.gateway).map((c) => c.port);
+		const conns = setOf(cfg.document.gateway);
+		const ports = conns.filter((c) => c.how !== CELLULAR).map((c) => c.port);
 		confirm(ctx, box, op, p,
 			[h('strong', null, `${name} stops being the internet gateway`),
-				h('ul', { class: 'becomes' }, h('li', null, `${list(ports)} ${ports.length === 1 ? 'is a spare port' : 'are spare ports'}, on nothing`), h('li', null, 'Its connections are kept here, for if you give it the job again'))],
+				h('ul', { class: 'becomes' }, conns.length > ports.length && h('li', null, 'The modem is not used'), ports.length > 0 && h('li', null, `${list(ports)} ${ports.length === 1 ? 'is a spare port' : 'are spare ports'}, on nothing`), h('li', null, 'Its connections are kept here, for if you give it the job again'))],
 			[h('div', { class: 'sub warn' }, 'Point your router’s internet route somewhere else first: your network has no internet through this AP from the moment you apply.')],
 			() => { location.hash = `#${base}/overview`; });
 	} }, 'Stop being the internet gateway…');

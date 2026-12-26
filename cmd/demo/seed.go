@@ -119,9 +119,10 @@ var aps = []*demoAP{
 }
 
 // The internet connections of the Back office, in their order (0470).
-var connections = []struct{ id, name, port, address, router string }{
-	{"fiber", "Fiber", "wan", "203.0.113.20/24", "203.0.113.1"},
-	{"starlink", "Starlink", "lan2", "100.64.18.7/10", "100.64.0.1"},
+var connections = []struct{ id, name, port, address, router, how string }{
+	{"fiber", "Fiber", "wan", "203.0.113.20/24", "203.0.113.1", ""},
+	{"starlink", "Starlink", "lan2", "100.64.18.7/10", "100.64.0.1", ""},
+	{"cellular", "Cellular", "wwan0", "100.71.20.9/30", "", "cellular"},
 }
 
 // gateway says whether the AP is the internet gateway.
@@ -386,6 +387,9 @@ func seed(m *manager) error {
 		for i, c := range connections {
 			at := "gateway.connections." + c.id + "."
 			v[at+"name"], v[at+"order"], v[at+"port"] = c.name, i+1, c.port
+			if c.how != "" {
+				v[at+"how"] = c.how
+			}
 		}
 		s.change("The internet, with a backup", map[string]any{"kind": "set", "tree": "locations", "node": a.id, "values": v})
 	}
@@ -528,12 +532,17 @@ func report(s *seeder, i int) {
 		}
 		free = append(free, p)
 	}
+	modems := []any{}
 	var internet map[string]any
 	if a.gateway() {
 		uplink = "lan1"
 		var conns []any
 		for _, c := range connections {
-			free = append(free, map[string]any{"name": c.port, "on": true, "link": true, "speed": 1000})
+			if c.how == "" {
+				free = append(free, map[string]any{"name": c.port, "on": true, "link": true, "speed": 1000})
+			} else {
+				modems = append(modems, map[string]any{"name": c.port, "roaming": false})
+			}
 			conns = append(conns, map[string]any{"id": c.id, "port": c.port, "state": "up", "ago": 2*86400 + 5400, "good": 2*86400 + 5400, "link": true, "address": c.address, "router": c.router})
 		}
 		for _, name := range []string{"lan3", "lan4", "lan5"} {
@@ -558,7 +567,7 @@ func report(s *seeder, i int) {
 			"storage_total": 79360, "storage_free": 61000, "temp": 48.0 + float64(i*2), "procs": 112, "conntrack": 180 + 40*i, "conntrack_max": 59392},
 		"rrm":   map[string]any{"address": a.address, "advertised": []string{"2g", "5g"}, "others": others, "neighbours": neighbours, "ratings": ratings, "moves": []any{}},
 		"steer": map[string]any{"running": true, "radios": steerRadios, "heard": heard}}
-	st["could_gateway"] = map[string]any{"firewall": true, "pppoe": true, "ports": free}
+	st["could_gateway"] = map[string]any{"firewall": true, "pppoe": true, "modems": modems, "ports": free}
 	if internet != nil {
 		st["gateway"] = internet
 	}

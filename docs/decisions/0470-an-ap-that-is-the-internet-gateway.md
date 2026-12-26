@@ -86,7 +86,8 @@ The network this was asked for starts with the internet only: its router and its
 
 ## Open
 
-- The FX4200 does not run OpenWrt yet, and its modem under OpenWrt is unproven.
+- The FX4200 runs OpenWrt, its modem started, but no SIM has registered on it: cellular data there is unproven, and OpenWrt has no interface for that modem yet. Its Wi-Fi is not netifd's either, so the agent has not been tried on it.
+- Carriers that give IPv6 alone (464XLAT). A modem may translate by itself; this is not known of the FX4200's.
 - The 15 seconds, the 5 minutes and the 90 seconds are proposals. They work as set (Measured, below); whether they suit a real provider is not known yet.
 
 ## As built (steps 1 and 2)
@@ -96,7 +97,7 @@ The network this was asked for starts with the internet only: its router and its
 - **The network's own router keeps its work.** The gateway keeps its address there, and sends the private ranges (10/8, 172.16/12, 192.168/16) back to that router, so replies reach networks it does not know itself. The router's route to the internet is set by the person: the page says which address.
 - **An address that overlaps the network's is let go of**, and asked for again every ten minutes, or at once when its cable is taken out and put back. This is also what a cable plugged back into the network looks like.
 - **The undo:** the agent waits for the manager as before, and, where a connection worked before the change, for one to work after it.
-- **The AP keeps a name like any other, and has a gate beside it** wherever it is listed: open and green while the internet works, shut and red while it does not, grey while that is not known (Griff, 2026-12-24: "a regular name, but have a moniker, like a gate emblem next to it that is green or red for working or not"). It takes the place of a chip that said Internet gateway.
+- **The AP keeps a name like any other, and has a gate beside it** wherever it is listed: a closed gate, green while the internet works, red and crossed while it does not, grey while that is not known (Griff, 2026-12-24: "a regular name, but have a moniker, like a gate emblem next to it that is green or red for working or not", and of a first one that stood open: "lets use a closed gate"). It takes the place of a chip that said Internet gateway.
 - What the AP's own config had that the job sets aside, as a stock `wan` interface, is kept and put back when the job is taken away. The ports go back as spare ports, on nothing.
 - Every AP says whether its firewall is on, whether it can use PPPoE and which ports are free, so the manager says what is missing before a change is sent.
 - Four alerts: no internet (critical), on a backup, a connection down, and the watcher not running.
@@ -117,4 +118,13 @@ On a virtual router with stock OpenWrt 25.12.5 (x86, 2026-12-24), between a netw
 
 Two faults it found, both mended: a connection let go of for its addresses was never tried again, as letting go turns its port off; and the agent rendered its config again at each look, as it compared its place on the network with another form of it.
 
-Not built: the modem, networks run by the gateway, and the question at adoption. IPv6 is not carried over these connections yet.
+### The modem (step 4, begun 2026-12-24)
+
+- **A connection may be a modem:** `how: cellular`, with `port` naming the modem, and an APN and a SIM PIN only where they are needed. It takes any place in the order.
+- **OpenWrt's own protocol for the modem does the work.** The agent has a table of them, a row a kind. The first is `qmi`, for USB modems. A modem whose protocol is not installed is not offered.
+- **The FX4200's is the second row,** `qrtr`, the protocol its port has for the modem in the router's own chip. That belongs to the port: it brings the session up, and gives netifd the address, the route and the MTU. It has not carried data yet: that waits for a SIM that registers.
+- **The page says why a modem has no service** in plain words, from what OpenWrt says: no SIM, a wrong PIN, no carrier, no internet from the carrier. A protocol that has a sentence of its own, as `qrtr` does (netifd keeps it as the error's data), is quoted instead: it knows this SIM, this place and what the carrier answered. While the modem starts, the page says what it waits for and for how long at most; once it failed, when it is tried again.
+- **A PIN is never tried twice by Aeolus,** as a few wrong ones lock the SIM. OpenWrt gives up on a modem that failed, and does not start it again even with its settings changed, so the watcher does: 20 seconds after they change, or every 10 minutes. After a refused PIN, only another PIN counts as a change.
+- Not there yet: keeping a modem off other carriers' networks (OpenWrt's `qmi` cannot), the monthly data limit, and signal and carrier on the page. Each comes with something that applies it.
+
+Not built: networks run by the gateway, and the question at adoption. IPv6 is not carried over these connections yet.

@@ -22,6 +22,7 @@ import { render, clamp, reach, traffic, portal, portal_in, portals_of, PACKAGES,
 import { text, file } from 'aeolus.uciexport';
 import * as uplinks from 'aeolus.uplink';   // not uplink: a local of that name would hide it
 import * as gateways from 'aeolus.gateway';
+import * as modem from 'aeolus.modem';   // its modems, as internet connections (0470)
 import * as pcap from 'aeolus.pcap';
 import * as corestat from 'aeolus.cores';   // not cores: health_state counts them under that name
 import * as own_nets from 'aeolus.others';   // the AP's own Wi-Fi networks, not Aeolus's (0137)
@@ -378,29 +379,43 @@ function has_firewall() {
 }
 
 // ethernet_ports is the AP's own Ethernet ports, by name: neither its
-// radios', nor what is made on a port, nor a bond's members, nor the
+// radios', nor a modem's, nor what is made on a port, nor a bond's members, nor the
 // processor's side of a switch chip.
 function ethernet_ports() {
 	let out = [];
 	for (let d in sort(fs.lsdir('/sys/class/net') ?? [])) {
 		let at = '/sys/class/net/' + d;
 		if (!match(d, /^[a-z][a-z0-9._-]{0,14}$/) || !fs.stat(at + '/device') || read(at + '/type') != '1' ||
-		    fs.stat(at + '/phy80211') || fs.stat(at + '/dsa') || fs.stat(at + '/bonding_slave'))
+		    match(read(at + '/uevent') ?? '', /DEVTYPE=wwan/) || fs.stat(at + '/phy80211') || fs.stat(at + '/dsa') || fs.stat(at + '/bonding_slave'))
 			continue;
 		push(out, d);
 	}
 	return out;
 }
 
+// modems is the AP's modems that OpenWrt can use as they are (0470): each on
+// USB has a control device beside its network one, and one in the AP's own
+// chip goes by its network device.
+function modems() {
+	let usb = [];
+	for (let d in sort(fs.lsdir('/sys/class/usbmisc') ?? [])) {
+		let at = `/sys/class/usbmisc/${d}/device`, net = fs.lsdir(at + '/net')?.[0];
+		if (net)
+			push(usb, { net, device: '/dev/' + d, driver: fs.basename(fs.readlink(at + '/driver') ?? '') });
+	}
+	return modem.modems({ usb, nets: fs.lsdir('/sys/class/net'), protos: map(fs.lsdir('/lib/netifd/proto') ?? [], f => replace(f, /[.]sh$/, '')) });
+}
+
 // could_gateway is what the AP has for an internet gateway (0470), said by
 // every AP, so that a person giving one the job sees what it lacks first:
-// whether its firewall is on, whether it can use PPPoE, and the ports a
+// whether its firewall is on, whether it can use PPPoE, its modems, and the ports a
 // connection could be on: its own, but for the cable to the network. A port
 // with nothing on it is off, and says nothing of a cable.
 function could_gateway() {
 	let ups = uplinks.ports(cursor());
 	return {
 		firewall: has_firewall(), pppoe: has_pppoe(),
+		modems: slice(map(modems(), m => ({ name: m.name, roaming: m.roaming })), 0, 8),
 		ports: slice(map(filter(ethernet_ports(), p => index(ups, p) < 0), p => {
 			let link = read(`/sys/class/net/${p}/carrier`), speed = +(read(`/sys/class/net/${p}/speed`) ?? 0);
 			let o = { name: p, on: link != null && link != '', link: link == '1' };
@@ -981,7 +996,7 @@ function render_facts(intent, ap) {
 		// Whether it can hold a port for sign-in (0383).
 		port_auth: has_port_auth(),
 		// What an internet gateway's connections need (0470).
-		router: inside_router(), firewall: has_firewall(), pppoe: has_pppoe(), ethernet: ethernet_ports(),
+		router: inside_router(), firewall: has_firewall(), pppoe: has_pppoe(), ethernet: ethernet_ports(), modems: modems(),
 		// Whether a radio can start narrower than 160 MHz and be widened
 		// (0329).
 		csa160: csa160(),
@@ -2841,7 +2856,8 @@ const TOP = 5;
 
 // processes is what each process holds and has used (0119): by pid, its
 // name, its resident memory in kB and its processor time in ticks, from
-// /proc/<pid>/stat, its name the part in brackets.
+// /proc/<pid>/stat, its name the part in brackets, cut to the 32 characters
+// a manager takes: a kernel worker's can run to 64.
 function processes() {
 	let out = {};
 	for (let dir in fs.glob('/proc/[0-9]*') ?? []) {
@@ -2852,7 +2868,7 @@ function processes() {
 		let f = split(substr(st, close + 2), ' ');
 		if (length(f) < 22)
 			continue;
-		let name = replace(substr(st, open + 1, close - open - 1), /[^A-Za-z0-9._:\/@+-]/g, '_');
+		let name = substr(replace(substr(st, open + 1, close - open - 1), /[^A-Za-z0-9._:\/@+-]/g, '_'), 0, 32);
 		out[substr(dir, 6)] = { name: name, rss: int(f[21]) * 4, ticks: int(f[11]) + int(f[12]) };
 	}
 	return out;

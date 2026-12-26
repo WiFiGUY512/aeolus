@@ -1,0 +1,113 @@
+{
+	"about": "A modem as a gateway's backup (0470): its interface is OpenWrt's own for that modem, the AP's own for it is off, and one whose modem is not there now keeps the interface it had. One that was never there is refused.",
+	"current": "shed-current.json",
+	"facts": {
+		"prober": true,
+		"veth": true,
+		"ap": "ap-a0046082275e",
+		"uplink": "wan",
+		"management": "lan",
+		"vxlan": true,
+		"nft_bridge": true,
+		"radios": {
+			"radio0": {
+				"htmodes": [
+					"HT20",
+					"HT40",
+					"VHT20",
+					"VHT40",
+					"VHT80",
+					"VHT80+80",
+					"VHT160"
+				]
+			},
+			"radio1": {
+				"htmodes": [
+					"HT20",
+					"HT40"
+				]
+			}
+		},
+		"firewall": true,
+		"router": "192.168.1.1",
+		"ethernet": [
+			"lan1",
+			"lan2",
+			"lan3",
+			"lan4",
+			"wan"
+		],
+		"modems": [
+			{
+				"name": "wwan0",
+				"proto": "qmi",
+				"device": "/dev/cdc-wdm0",
+				"roaming": false
+			}
+		]
+	},
+	"intent": {
+		"system": {
+			"country": "US",
+			"poll": 60
+		},
+		"network": {
+			"lab": {
+				"ssid": "Aeolus Lab",
+				"security": "wpa2-psk",
+				"passphrase": "fixture-passphrase-1",
+				"transport": {
+					"primary": {
+						"type": "vlan",
+						"vlan": 20
+					}
+				}
+			}
+		},
+		"gateway": {
+			"enabled": true,
+			"connections": {
+				"starlink": {
+					"name": "Starlink",
+					"order": 1,
+					"port": "lan4"
+				},
+				"cell": {
+					"name": "Cellular",
+					"order": 2,
+					"port": "wwan0",
+					"how": "cellular",
+					"apn": "internet.example",
+					"pin": "0000"
+				},
+				"stick": {
+					"name": "USB stick",
+					"order": 3,
+					"port": "wwan1",
+					"how": "cellular"
+				}
+			}
+		}
+	},
+	"extra": {
+		"network": {
+			"wwan": {
+				".anonymous": false,
+				".type": "interface",
+				".name": "wwan",
+				".index": 90,
+				"proto": "qmi",
+				"device": "/dev/cdc-wdm0"
+			},
+			"aeolus_wan_stick": {
+				".anonymous": false,
+				".type": "interface",
+				".name": "aeolus_wan_stick",
+				".index": 91,
+				"proto": "qmi",
+				"device": "/dev/cdc-wdm1",
+				"metric": "30"
+			}
+		}
+	}
+}

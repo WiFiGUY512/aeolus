@@ -285,6 +285,12 @@ func untouched(t *testing.T, c agentCase, cfg *uci.Config) {
 		for _, conn := range compose.Connections(c.Intent) {
 			wan[conn.Set["port"].(string)] = true
 		}
+		// A modem is known by its device, which the agent alone can tell.
+		for _, s := range cfg.Package("network").OfType("interface") {
+			if _, modem := modemProtos[value(s, "proto")]; modem && strings.HasPrefix(s.Name, wanPrefix) {
+				wan[value(s, "device")] = true
+			}
+		}
 		for name, s := range current["network"] {
 			if s[".type"] != "interface" || strings.HasPrefix(name, "aeolus_") {
 				continue

@@ -19,7 +19,7 @@ const RETRY = 600;     // seconds before a connection let go of for its addresse
 const MOVES = 10;      // moves remembered
 const CHECK = ['1.1.1.1', '8.8.8.8', '9.9.9.9'];
 
-const ENTRY = /^([a-z][a-z0-9-]{0,15}) (aeolus_wan_[a-z0-9_]{1,16}) ([a-z][a-z0-9._-]{0,14}) ([a-z][a-z0-9._-]{0,14})$/;
+const ENTRY = /^([a-z][a-z0-9-]{0,15}) (aeolus_wan_[a-z0-9_]{1,16}) ([a-z][a-z0-9._-]{0,14}) ([a-z][a-z0-9._-]{0,14})( modem)?$/;
 const ADDRESS = /^[0-9]{1,3}[.][0-9]{1,3}[.][0-9]{1,3}[.][0-9]{1,3}$/;
 
 // list is a value as a list: none for null, itself where it is one, else it alone.
@@ -39,7 +39,7 @@ function settings_of(s) {
 	for (let e in list(s.connection)) {
 		let m = index(e, "\n") < 0 ? match(e, ENTRY) : null;
 		if (m)
-			push(out.connections, { id: m[1], iface: m[2], port: m[3], dev: m[4] });
+			push(out.connections, m[5] ? { id: m[1], iface: m[2], port: m[3], dev: m[4], modem: true } : { id: m[1], iface: m[2], port: m[3], dev: m[4] });
 	}
 	if (length(out.check) < 2)
 		out.check = CHECK;
@@ -110,8 +110,51 @@ function due(st, want, seen, inside, now) {
 	return filter(want.connections, c => !unfit(seen[c.id], inside) && now >= (st.conns[c.id]?.next ?? 0));
 }
 
+// PIN is what OpenWrt says of a SIM's PIN. It is not tried twice as it is:
+// a few wrong ones lock the SIM.
+const PIN = /^(MM_)?(PIN|PUK|CHECK_UNLOCK)/;
+
+// blocked says whether a modem OpenWrt has given up on is to be tried again
+// now. OpenWrt starts it no more, not even with its settings changed: a PIN
+// put right, or a SIM put in, would do nothing. Changed settings are tried
+// once the network has had time to take them up; the same ones after a
+// while. After its PIN was refused, only another PIN is a change.
+//
+// OpenWrt forgets why once the settings change, and so it is kept here for
+// as long as the modem is not started. What changed while it worked has
+// been tried already.
+function blocked(k, s, now) {
+	let was = k.asked, is = s?.asked;
+	if (!s?.blocked) {
+		k.asked = is ?? was;
+		delete k.again;
+		delete k.changed;
+		delete k.why;
+		delete k.says;
+		return false;
+	}
+	if (s.why) {
+		k.why = s.why;
+		k.says = s.says;
+	}
+	let pin = !!match(k.why ?? '', PIN);
+	let changed = k.again != null && was != null && is != null && (was.pin != is.pin || (!pin && was.rest != is.rest));
+	k.asked = is ?? was;
+	if (changed || k.again == null) {
+		k.changed = changed;
+		k.again = now + (changed ? SETTLE : RETRY);
+	}
+	if (now < k.again || (!k.changed && pin))
+		return false;
+	delete k.changed;
+	k.again = now + RETRY;
+	return true;
+}
+
 // take takes in a look: seen is each connection as it is, by ID, { link,
-// address, bits, router }; answers, for each that was checked, whether
+// address, bits, router }, and of a modem why it has no connection (why, a word, and
+// says, in words), whether
+// OpenWrt has given up on it (blocked) and its settings (asked, { pin, rest }); answers, for each that was checked, whether
 // anything answered; best, that a person said to use the best one now. It
 // changes st, and returns what is to be done: 'release', to give up the
 // address of one that overlaps the network, 'retry', to try such a one
@@ -143,6 +186,8 @@ function take(st, want, seen, inside, answers, now, best) {
 			}
 			continue;
 		}
+		if (c.modem && blocked(k, s, now))
+			push(acts, { do: 'retry', id: c.id });
 		let bad = unfit(s, inside);
 		if (bad) {
 			set(k, bad, now);
@@ -258,6 +303,15 @@ function state(st, want, seen, now) {
 				o.address = address;
 			if (s.router)
 				o.router = s.router;
+			// Why OpenWrt has no connection over it, in its own word.
+			if (!s.address && (s.why ?? k.why))
+				o.why = s.why ?? k.why;
+			// What its protocol says of it, in words: what it does now, or why
+			// it gave up; and in how many seconds it is tried again.
+			if (!s.address && (s.says ?? k.says))
+				o.says = s.says ?? k.says;
+			if (!s.address && s.blocked && k.again != null && (k.changed || !match(k.why ?? '', PIN)))
+				o.again = max(int(k.again - now), 0);
 			if (k.good != null)
 				o.good = ago(k.good);
 			return o;
@@ -288,6 +342,10 @@ function again(was, want, age, now) {
 			st.conns[c.id].held = now;
 			st.conns[c.id].address = o.address;
 		}
+		if (o.why)
+			st.conns[c.id].why = o.why;
+		if (o.why && o.says)
+			st.conns[c.id].says = o.says;
 		if (o.good != null)
 			st.conns[c.id].good = now - age - o.good;
 	}

@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -57,6 +58,15 @@ func TestInstallFromTheManager(t *testing.T) {
 	if code != 200 || body != "#!/bin/sh\nMANAGER='https://"+host+"'\n" {
 		t.Fatalf("the script: %d %q", code, body)
 	}
+	// It carries the manager's time, for an AP whose clock is not set.
+	f.api.WithInstall(Install{Script: []byte("NOW='" + NowPlaceholder + "'\n"), CertPEM: []byte(pem), LuCI: luci, Files: files})
+	_, body = f.fetch("/install", "")
+	var at int64
+	if _, err := fmt.Sscanf(body, "NOW='%d'\n", &at); err != nil || at < time.Now().Unix()-60 || at > time.Now().Unix()+1 {
+		t.Fatalf("the script's time: %q %v", body, err)
+	}
+	f.api.WithInstall(Install{Script: []byte("#!/bin/sh\nMANAGER='" + ManagerPlaceholder + "'\n"), CertPEM: []byte(pem), LuCI: luci, Files: files})
+
 	code, body = f.fetch("/install", "aeolus.example.com:8443")
 	if code != 200 || !strings.Contains(body, "MANAGER='https://aeolus.example.com:8443'") {
 		t.Fatalf("the script, by name: %d %q", code, body)

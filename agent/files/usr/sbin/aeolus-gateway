@@ -22,6 +22,7 @@ import { connect } from 'ubus';
 import { openlog, LOG_PID, LOG_DAEMON } from 'log';
 import { log, note, read, store, now } from 'aeolus.base';   // what every daemon needs, written once
 import * as gateway from 'aeolus.gateway';
+import * as modem from 'aeolus.modem';           // what the kinds of modem say of themselves
 
 const LOOK_EVERY = 5;                            // seconds between looks
 const STATE = '/var/run/aeolus/gateway.json';    // what the agent reports, and what this takes up again
@@ -41,21 +42,56 @@ function run(cmd) {
 	return out;
 }
 
+// words is a sentence fit for the report: what a protocol says is its own.
+function words(s) {
+	s = substr(trim(replace(s ?? '', /[^ -~]+/g, ' ')), 0, 240);
+	return length(s) ? s : null;
+}
+
 // look_at is each connection as it is now, and the AP's other networks,
 // which none of them may overlap.
 function look_at(want) {
-	let by = {}, seen = {}, inside = [];
+	let by = {}, seen = {}, inside = [], uci = cursor();
 	for (let i in bus.call('network.interface', 'dump')?.interface ?? [])
 		by[i.interface] = i;
 	for (let c in want.connections) {
+		// A modem's protocol may leave the address to an interface it makes
+		// itself, named for its own.
 		let i = by[c.iface], a = i?.['ipv4-address']?.[0], router = null;
+		if (c.modem && !a && by[c.iface + '_4']) {
+			i = by[c.iface + '_4'];
+			a = i['ipv4-address']?.[0];
+		}
 		for (let r in i?.route ?? [])
 			if (r.target == '0.0.0.0' && r.mask == 0 && match(r.nexthop ?? '', /^[0-9.]+$/) && r.nexthop != '0.0.0.0')
 				router = r.nexthop;
+		// What failed, in OpenWrt's word for it and, where the protocol gave
+		// one, a sentence.
+		let bad = filter(by[c.iface]?.errors ?? [], e => match(e.code ?? '', /^[A-Z0-9_]{1,40}$/))[0];
 		seen[c.id] = {
-			link: read(`/sys/class/net/${c.port}/carrier`) == '1',
+			// A modem has no cable: it is there or not. What keeps it from a
+			// connection, OpenWrt says of its interface.
+			link: c.modem ? !!fs.access('/sys/class/net/' + modem.there(by[c.iface]?.proto, c.port)) : read(`/sys/class/net/${c.port}/carrier`) == '1',
 			address: i?.up ? a?.address : null, bits: a?.mask, router,
+			why: bad?.code, says: words(bad?.data?.[0]),
 		};
+		// One that is being started has not failed yet: what it does is said.
+		let does = c.modem && by[c.iface]?.pending ? modem.doing(by[c.iface].proto) : null;
+		if (does && (does = words(read(does)))) {
+			seen[c.id].why = null;
+			seen[c.id].says = does;
+		}
+		// netifd starts one no more that failed for good, and says why only
+		// until its settings change. Its settings are
+		// only held against what they were: they have its PIN.
+		if (c.modem) {
+			let own = by[c.iface];
+			seen[c.id].blocked = own?.autostart === false && !own.up && !own.pending;
+			let set = uci.get_all('network', c.iface) ?? {}, rest = '';
+			for (let o in sort(filter(keys(set), o => !match(o, /^[.]/) && !(o in ['pincode', 'metric', 'peerdns']))))
+				rest += `${o}=${set[o]} `;
+			seen[c.id].asked = { pin: `${set.pincode} ${set.device}`, rest };
+		}
 	}
 	for (let name, i in by)
 		if (name != 'loopback' && index(name, 'aeolus_wan_') != 0)
@@ -89,12 +125,20 @@ function routed(want, seen) {
 	let c = filter(want.connections, c => c.id == st.active)[0], s = c ? seen[c.id] : null;
 	if (!s?.address)
 		return;
-	let by = (s.router && c.dev == c.port ? `via ${s.router} ` : '') + `dev ${c.dev}`;
-	for (let line in split(run('ip -4 route show default'), "\n"))
-		if (match(line, /metric 1 *$/) && index(line, `default ${by} `) == 0)
+	// By its router where it has one. A modem's may not be one the kernel
+	// takes, as with an address alone (/32): then by the device.
+	let ways = s.router && c.dev == c.port ? [`via ${s.router} dev ${c.dev}`] : [];
+	if (!length(ways) || c.modem)
+		push(ways, `dev ${c.dev}`);
+	let have = split(run('ip -4 route show default'), "\n");
+	for (let by in ways) {
+		for (let line in have)
+			if (match(line, /metric 1 *$/) && index(line, `default ${by} `) == 0)
+				return;
+		if (system(`ip -4 route replace default ${by} proto static metric ${METRIC} 2>/dev/null`) == 0)
 			return;
-	if (system(`ip -4 route replace default ${by} proto static metric ${METRIC}`) != 0)
-		note('the route by %s could not be made', c.id);
+	}
+	note('the route by %s could not be made', c.id);
 }
 
 // say says a connection's state in the log, once each.
@@ -158,7 +202,7 @@ function look() {
 	// One let go of has its port turned off by netifd: on, so that its
 	// cable is seen to be moved.
 	for (let c in want.connections)
-		if (st.conns[c.id]?.held != null && !(hex(read(`/sys/class/net/${c.port}/flags`) ?? '1') & 1))
+		if (!c.modem && st.conns[c.id]?.held != null && !(hex(read(`/sys/class/net/${c.port}/flags`) ?? '1') & 1))
 			system(`ip link set ${c.port} up`);
 	routed(want, l.seen);
 	say(want);

@@ -31,6 +31,7 @@
 import { text } from 'aeolus.uciexport';
 import { segment_mac } from 'aeolus.probe';
 import { way_of } from 'aeolus.portauth';   // sign-in on a port (0383)
+import * as modem from 'aeolus.modem';   // a modem as an internet connection (0470)
 
 // MD5 is from ucode's digest module, which the agent needs too. Loaded this
 // way, the renderer still loads without it, and keep_clientid does nothing.
@@ -2065,6 +2066,27 @@ function gateway(cfg, intent, facts, errors, keep) {
 			push(errors, `${where}: ${p} is the cable to the network`);
 			continue;
 		}
+		let name = 'aeolus_wan_' + replace(c.id, '-', '_');
+		if (c.how == 'cellular') {
+			// A modem carries nothing of the network, so nothing is taken
+			// off it but the AP's own interface for it.
+			let m = filter(facts.modems ?? [], m => m.name == p)[0] ?? (n[name]?.metric ? modem.was(p, n[name]) : null);
+			if (!m) {
+				push(errors, `${where}: this AP has no modem ${p}, or not what OpenWrt needs to use it`);
+				continue;
+			}
+			for (let s in of_type(n, 'interface'))
+				if (!owned(s['.name']) && s['.name'] != inside && s.disabled != '1' && (s.device == p || s.device == m.device)) {
+					s.disabled = '1';
+					push(off, s['.name']);
+				}
+			put(n, name, 'interface', { ...modem.options(c, m), metric: 10 * (i + 1), peerdns: 0 });
+			keep[name] = true;
+			push(entries, `${c.id} ${name} ${p} ${p} modem`);
+			push(nets, name);
+			push(devices, p);
+			continue;
+		}
 		if (facts.ethernet != null && index(facts.ethernet, p) < 0) {
 			push(errors, `${where}: this AP has no free Ethernet port ${p}`);
 			continue;
@@ -2080,7 +2102,6 @@ function gateway(cfg, intent, facts, errors, keep) {
 				s.disabled = '1';
 				push(off, s['.name']);
 			}
-		let name = 'aeolus_wan_' + replace(c.id, '-', '_');
 		let dev = c.how == 'pppoe' ? 'awan' + net_hash(c.id) : p;
 		// Its DNS servers are not used: the AP asks the network's own, which
 		// know the network's names, the manager's among them.
@@ -3329,7 +3350,7 @@ function bonding(cfg, intent, facts, errors, keep) {
 // whether hostapd's rings can be handed out and read, for captures (0146),
 // router: the network's own router, as the management interface has it,
 // firewall: whether the AP's firewall is on, pppoe: whether it can use
-// PPPoE, and ethernet: its Ethernet ports, for an internet gateway (0470) }. The renderer
+// PPPoE, ethernet: its Ethernet ports, and modems: its modems, for an internet gateway (0470) }. The renderer
 // adds uplinks, the uplink's ports (0096).
 function render(intent, current, facts) {
 	let cfg = {};

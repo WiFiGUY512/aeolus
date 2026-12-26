@@ -265,9 +265,11 @@ printf 'HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\n%s' "$body"
 EOF
 sed -i "s/PORT/$port/" "$work/supervisor.sh"
 chmod 0755 "$work/supervisor.sh"
+# -lk keeps it listening: the app asks twice, one straight after the other,
+# and a listener started again for each is closed in between.
 $rt run --platform "$platform" -d --name "$name" -p "127.0.0.1:$port:8443" -v "$vol:/data" -v "$work/supervisor.sh:/supervisor.sh:ro" \
 	-e SUPERVISOR_TOKEN=made-up-token -e AEOLUS_SUPERVISOR=127.0.0.1:8099 --entrypoint sh "$image" \
-	-c '(while :; do nc -l -p 8099 -e /supervisor.sh; done) & exec /usr/local/bin/aeolus-homeassistant' >/dev/null ||
+	-c 'nc -lk -p 8099 -e /supervisor.sh & exec /usr/local/bin/aeolus-homeassistant' >/dev/null ||
 	die "the app did not start beside a made-up Supervisor"
 up 60 || die "it did not come up with its address read from a made-up Supervisor"
 $rt logs "$name" 2>&1 | grep -q "reach the manager at https://127.0.0.1:$port\$" || die "it did not take the address and the port a made-up Supervisor gave"
