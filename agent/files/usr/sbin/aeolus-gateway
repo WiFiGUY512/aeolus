@@ -22,6 +22,7 @@ import { connect } from 'ubus';
 import { openlog, LOG_PID, LOG_DAEMON } from 'log';
 import { log, note, read, store, now } from 'aeolus.base';   // what every daemon needs, written once
 import * as gateway from 'aeolus.gateway';
+import * as uplinks from 'aeolus.uplink';       // whether a port has a link, asked without the kernel's network lock
 import * as modem from 'aeolus.modem';           // what the kinds of modem say of themselves
 
 const LOOK_EVERY = 5;                            // seconds between looks
@@ -71,7 +72,7 @@ function look_at(want) {
 		seen[c.id] = {
 			// A modem has no cable: it is there or not. What keeps it from a
 			// connection, OpenWrt says of its interface.
-			link: c.modem ? !!fs.access('/sys/class/net/' + modem.there(by[c.iface]?.proto, c.port)) : read(`/sys/class/net/${c.port}/carrier`) == '1',
+			link: c.modem ? !!fs.access('/sys/class/net/' + modem.there(by[c.iface]?.proto, c.port)) : uplinks.linked(c.port),
 			address: i?.up ? a?.address : null, bits: a?.mask, router,
 			why: bad?.code, says: words(bad?.data?.[0]),
 		};

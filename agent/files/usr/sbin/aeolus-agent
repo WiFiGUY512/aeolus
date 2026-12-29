@@ -417,8 +417,9 @@ function could_gateway() {
 		firewall: has_firewall(), pppoe: has_pppoe(),
 		modems: slice(map(modems(), m => ({ name: m.name, roaming: m.roaming })), 0, 8),
 		ports: slice(map(filter(ethernet_ports(), p => index(ups, p) < 0), p => {
-			let link = read(`/sys/class/net/${p}/carrier`), speed = +(read(`/sys/class/net/${p}/speed`) ?? 0);
-			let o = { name: p, on: link != null && link != '', link: link == '1' };
+			let on = (hex(read(`/sys/class/net/${p}/flags`) ?? '0') & 1) == 1, link = on && uplinks.linked(p);
+			let speed = link ? +(uplinks.rate(p)?.speed ?? 0) : 0;
+			let o = { name: p, on: on, link: link };
 			if (o.link && speed > 0)
 				o.speed = int(speed);
 			return o;
@@ -1812,7 +1813,7 @@ function wired_look() {
 	let devs = {};
 	for (let p in lay.members)
 		if (index(ups, p) < 0 && match(p, /^[A-Za-z0-9._-]+$/) && wired.port(p, fs.readfile(`/sys/class/net/${p}/uevent`)) &&
-			read(`/sys/class/net/${p}/carrier`) == '1')
+			uplinks.linked(p))
 			devs[p] = p;
 	for (let name, under in lay.vlans)
 		if (devs[under] != null)

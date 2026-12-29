@@ -5,6 +5,7 @@ import (
 	"crypto/md5"
 	"encoding/hex"
 	"encoding/json"
+	"io/fs"
 	"maps"
 	"os"
 	"os/exec"
@@ -962,6 +963,43 @@ func TestAgentRecord(t *testing.T) {
 // uplink.out is what it must print.
 func TestAgentUplink(t *testing.T) {
 	agentPrints(t, "uplink", "the Wi-Fi on a network is")
+}
+
+// A read of a port's carrier, speed or duplex in sysfs needs the kernel's
+// network lock, and before Linux 6.13 spins while another holds it, as a
+// radio's driver did on the Gate AP for nine hours (2026-12-29). So only
+// aeolus.uplink reads speed and duplex, once a link, and nothing reads
+// carrier: its linked asks operstate. aeolus-unstick (0473) is not looked
+// at: it reads speed to see whether the lock is stuck, in a child it kills.
+func TestAgentReadsNoPortUnderTheLock(t *testing.T) {
+	locked := regexp.MustCompile(`/(carrier|speed|duplex|phys_port_id|phys_port_name|phys_switch_id)(['"\x60\s)]|$)|['"](carrier|speed|duplex)['"], *['"](carrier|speed|duplex)['"]`)
+	seen := 0
+	err := filepath.WalkDir(filepath.Join(agentDir, "files"), func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || d.Name() == "aeolus-unstick" {
+			return err
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for i, line := range strings.Split(string(b), "\n") {
+			if !locked.MatchString(line) || strings.HasPrefix(strings.TrimSpace(line), "//") {
+				continue
+			}
+			if filepath.Base(path) == "uplink.uc" && !strings.Contains(line, "/carrier") {
+				seen++
+				continue
+			}
+			t.Errorf("%s:%d reads a port under the kernel's network lock: use aeolus.uplink's linked and rate\n%s", path, i+1, line)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if seen != 2 {
+		t.Errorf("aeolus.uplink reads speed and duplex in %d places, want 2: does this test still see them?", seen)
+	}
 }
 
 // TestAgentBLE runs the agent's test of what it says to Home Assistant for

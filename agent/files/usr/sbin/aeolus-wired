@@ -29,6 +29,7 @@ import { connect } from 'ubus';
 import { openlog, LOG_PID, LOG_DAEMON } from 'log';
 import { log, note, read, store, now } from 'aeolus.base';   // what every daemon needs, written once
 import * as portauth from 'aeolus.portauth';
+import * as uplinks from 'aeolus.uplink';   // whether a port has a link, asked without the kernel's network lock
 
 const LOOK_EVERY = 3;                          // seconds between looks at the ports
 const DIR = '/var/run/aeolus/portauth';        // each port's config for hostapd, which runs as network
@@ -122,7 +123,7 @@ function seen(want) {
 	for (let port in keys(want.ports)) {
 		let there = index(objects, 'hostapd.' + port) >= 0;
 		out[port] = {
-			link: read(`/sys/class/net/${port}/carrier`) == '1',
+			link: uplinks.linked(port),
 			there: there,
 			clients: there ? bus.call('hostapd.' + port, 'get_clients')?.clients : null,
 			text: want.radius ? portauth.conf(port, want.radius, address_of(want.radius.server)) : null,

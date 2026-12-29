@@ -5,3 +5,22 @@ hidden [ "" ]
 nothing [ ] [ ]
 count 0 316834568 999999999999999999; none: null null null null null
 moved true false false false false false
+linked "up" true
+linked "unknown" true
+linked "dormant" true
+linked "down" false
+linked "lowerlayerdown" false
+linked "testing" false
+linked "notpresent" false
+linked null false
+no lock asked for [ ]
+rate, first look { "speed": "1000", "duplex": "full" }, asked [ "lan1/speed", "lan1/duplex" ]
+rate, the same link { "speed": "1000", "duplex": "full" }, asked [ ]
+rate, no link null, asked [ ]
+rate, a new link { "speed": "100", "duplex": "full" }, asked [ "lan1/speed", "lan1/duplex" ]
+rate, the port made anew { "speed": "2500", "duplex": "full" }, asked [ "lan1/speed", "lan1/duplex" ]
+rate, one that does not say, look 1 { "speed": "-1", "duplex": "unknown" }, asked [ "v0/speed", "v0/duplex" ]
+rate, one that does not say, look 2 { "speed": "-1", "duplex": "unknown" }, asked [ "v0/speed", "v0/duplex" ]
+rate, one that does not say, look 3 { "speed": "-1", "duplex": "unknown" }, asked [ "v0/speed", "v0/duplex" ]
+rate, one that does not say, look 4 { "speed": "-1", "duplex": "unknown" }, asked [ ]
+rate, none there null, asked [ ]

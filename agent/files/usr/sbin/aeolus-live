@@ -871,9 +871,8 @@ function wire_now(fresh) {
 		let d = `/sys/class/net/${p}`;
 		if (!fs.access(d))
 			continue;
-		let f = {};
-		for (let k in ['carrier', 'speed', 'duplex', 'carrier_changes'])
-			f[k] = read(`${d}/${k}`);
+		let r = uplinks.rate(p);   // null with no link
+		let f = { carrier: r ? '1' : '0', speed: r?.speed, duplex: r?.duplex, carrier_changes: read(`${d}/carrier_changes`) };
 		for (let k in ['rx_bytes', 'tx_bytes', 'rx_errors', 'tx_errors'])
 			f[k] = read(`${d}/statistics/${k}`);
 		now[p] = minutes.port_sample(f);

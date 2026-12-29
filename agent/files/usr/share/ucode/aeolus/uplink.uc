@@ -33,17 +33,61 @@ function ports(c) {
 	return up && match(up, NAME) ? [up] : [];
 }
 
+// LINKED is what a port's operstate says of one with a link. "unknown" is
+// what a device says that has no notion of a link and carries, as a tunnel;
+// a port that is off, or not there, is none of these.
+const LINKED = { up: true, unknown: true, dormant: true };
+
+// linked says whether a port has a link. Its operstate says so, not its
+// carrier: a kernel may answer a read of carrier, and answers one of speed or
+// duplex, only with its network lock (rtnl). While something else holds that,
+// one such as 6.12 tries again at once, for ever, at all the CPU there is. On 2026-12-29 the
+// Gate AP's 2.4 GHz radio stopped answering its driver, which held the lock
+// for nine hours, and the agent and the prober span on carrier for as long.
+// operstate, flags, ifindex, carrier_changes and the counters need no lock. get reads a file, for a test.
+function linked(port, get) {
+	return LINKED[(get ?? read)(`/sys/class/net/${port}/operstate`) ?? ''] == true;
+}
+
+// RATE_LOOKS is how often a port that does not say its speed is asked again
+// while its link stays the same: one just up may not know it yet, and one
+// that never does is not asked for ever.
+const RATE_LOOKS = 3;
+
+let rates = {};   // by port: the link its speed was read of, and what it said
+
+// rate is a port's speed in Mbit/s and its duplex, each as sysfs has it, or
+// null for a port with no link. They change only with the link, and need the
+// lock (linked), so they are read once a link, not at every look: a hang
+// that finds them read costs nothing.
+function rate(port, get) {
+	get ??= read;
+	if (!linked(port, get))
+		return null;
+	let at = `/sys/class/net/${port}`;
+	let link = `${get(at + '/ifindex')} ${get(at + '/carrier_changes')}`;
+	let had = rates[port];
+	if (had?.link != link)
+		had = rates[port] = { link: link, looks: 0 };
+	if (!(+(had.speed ?? 0) > 0) && had.looks < RATE_LOOKS) {
+		had.looks++;
+		had.speed = get(at + '/speed');
+		had.duplex = get(at + '/duplex');
+	}
+	return { speed: had.speed, duplex: had.duplex };
+}
+
 // path_out is the one of ports the AP's traffic takes now: the first with a
 // link that its bridge forwards on, which spanning tree chose; else the first
 // with a link; else the first.
 function path_out(ports) {
-	let linked = filter(ports, p => read(`/sys/class/net/${p}/carrier`) == '1');
-	for (let p in linked) {
+	let wired = filter(ports, p => linked(p));
+	for (let p in wired) {
 		let state = read(`/sys/class/net/${p}/brport/state`);
 		if (state == null || state == '3')
 			return p;
 	}
-	return linked[0] ?? ports[0];
+	return wired[0] ?? ports[0];
 }
 
 // physical is the Ethernet ports under a port: a bond's members, else the
@@ -94,4 +138,4 @@ function count(v) {
 	return +v;
 }
 
-export { ports, path_out, physical, on_air, moved, count };
+export { ports, linked, rate, path_out, physical, on_air, moved, count };

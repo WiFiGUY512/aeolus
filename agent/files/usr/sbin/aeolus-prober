@@ -1275,7 +1275,7 @@ function health(t, at) {
 		return 'off';
 	let p = t.plan.peer ? peers[peer_key(t.plan)] : null;
 	// A VLAN probe has no concentrator: its underlay is the uplink's link.
-	let carrier = t.plan.vlan ? read(`/sys/class/net/${t.plan.device}/carrier`) == '1' : null;
+	let carrier = t.plan.vlan ? uplinks.linked(t.plan.device) : null;
 	return probe.verdict({ interval: t.plan.interval, started: t.started, answered: t.answered, underlay: t.plan.vlan ? (carrier ? at : null) : p?.ok }, at);
 }
 
@@ -1995,7 +1995,7 @@ function results(at) {
 	let tunnels = {}, vlans = {}, verdict_of = {};
 	for (let vni, t in tun) {
 		let p = t.plan.peer ? peers[peer_key(t.plan)] : null;
-		let carrier = t.plan.vlan ? read(`/sys/class/net/${t.plan.device}/carrier`) == '1' : null;
+		let carrier = t.plan.vlan ? uplinks.linked(t.plan.device) : null;
 		let span = 3 * t.plan.interval;
 		let v = health(t, at);
 		if (v != t.said && t.said != null) {

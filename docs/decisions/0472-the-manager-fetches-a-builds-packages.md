@@ -9,10 +9,10 @@
 
 - **An image built with a kernel of its own needs its own build's packages.** The Arista ports are such images. Their kernel modules are in no feed of OpenWrt's, and OpenWrt's snapshot moves on from the libraries the image has.
 - **The manager serves those packages (0171, 0260), but starts with none.** In the lab they were copied in by hand before each flash. They were never published, and the guide did not say they were needed.
-- **So no AP on such an image could join a manager outside the lab.** On 2026-12-27 a tester's did this:
+- **So an AP on such an image that joins a manager outside the lab does not get the packages it needs.** On 2026-12-27 a tester's did this:
   - It took OpenWrt's snapshot's `ucode-mod-uclient`, which went in. The join said "installed what the agent needs".
   - `usteer`, `vxlan`, `kmod-nft-bridge` and `kmod-veth` could not be installed.
-  - The agent then said "ucode-mod-uclient is not installed". It was there, and most likely did not load.
+  - The agent then said "ucode-mod-uclient is not installed". Why is not known: the snapshot's module loaded and reached the manager on a C-360 on build 287, also with build 239's libuclient and libubox. The tester's build is not known either.
 
 ## Decision
 
@@ -53,4 +53,5 @@
 - **The AP's script against stand-ins:** it waits and takes the build's packages; where the manager cannot have them, the join stops and says why.
 - **The real feeds of builds 274 and 287, all 14,** packed as a release has them: each unpacked and served.
 - **From the real release, 2026-12-27:** build 274's ipq807x packages, 77 MB, were fetched from GitHub, checked and served in 9 seconds. A build with no release answered 404.
+- **On the lab's manager, the same day (v0.445.0):** a C-360 asked for build 274's packages, which the manager did not hold. They were served 4 seconds later, and the AP's `apk` accepted their signature.
 - **Not yet:** a first join of an AP by it.

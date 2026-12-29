@@ -39,3 +39,42 @@ printf('count %J %J %J; none: %J %J %J %J %J\n', uplink.count('0'), uplink.count
 // is still the one rendered with.
 printf('moved %J %J %J %J %J %J\n', uplink.moved('vlan20', 'lan', 'lan'), uplink.moved('vlan20', 'vlan20', 'lan'),
 	uplink.moved(null, 'lan', 'lan'), uplink.moved('vlan20', null, null), uplink.moved('lan', 'lan', 'lan'), uplink.moved('vlan20', '', ''));
+
+// A port's link, speed and duplex (2026-12-29): the link by its operstate,
+// never its carrier; the speed and duplex read once a link, since a read of
+// them spins while another holds the kernel's network lock. asked is every
+// file read that needs the lock.
+let sys = {}, asked = [];
+let get = (path) => {
+	let k = replace(path, '/sys/class/net/', '');
+	if (match(k, /\/(carrier|speed|duplex)$/))
+		push(asked, k);
+	return sys[k];
+};
+let port = (p, o) => {
+	for (let k, v in o)
+		sys[`${p}/${k}`] = v;
+};
+let look = (what, p) => {
+	asked = [];
+	let r = uplink.rate(p, get);
+	printf('%s %J, asked %J\n', what, r, asked);
+};
+for (let s in ['up', 'unknown', 'dormant', 'down', 'lowerlayerdown', 'testing', 'notpresent', null]) {
+	sys['x/operstate'] = s;
+	printf('linked %J %J\n', s, uplink.linked('x', get));
+}
+printf('no lock asked for %J\n', asked);
+port('lan1', { operstate: 'up', ifindex: '6', carrier_changes: '3', speed: '1000', duplex: 'full' });
+look('rate, first look', 'lan1');
+look('rate, the same link', 'lan1');
+port('lan1', { operstate: 'down', carrier_changes: '4' });
+look('rate, no link', 'lan1');
+port('lan1', { operstate: 'up', carrier_changes: '5', speed: '100' });
+look('rate, a new link', 'lan1');
+port('lan1', { ifindex: '9', speed: '2500' });
+look('rate, the port made anew', 'lan1');
+port('v0', { operstate: 'up', ifindex: '7', carrier_changes: '1', speed: '-1', duplex: 'unknown' });
+for (let i = 1; i <= 4; i++)
+	look(`rate, one that does not say, look ${i}`, 'v0');
+look('rate, none there', 'none');

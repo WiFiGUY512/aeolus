@@ -1,0 +1,119 @@
+#!/bin/sh
+# Restarts an AP whose kernel's network lock is stuck (0473). A driver whose
+# radio stops answering can keep that lock (rtnl) for ever: then nothing on
+# the AP can change or ask about the network, its Wi-Fi is off, and only a
+# restart ends it. The Gate AP was so for nine hours on 2026-12-29.
+#
+# Once a minute a child reads the speed of the AP's Ethernet ports, which
+# needs the lock. A read that waits for it can be killed, so nothing is left
+# behind. Plain shell, with nothing of ucode's, netifd's or ubus's: those
+# wait on the lock too.
+
+NET=/sys/class/net
+RUN=/var/run/aeolus-unstick
+KEPT=/etc/aeolus/unstuck
+SYSRQ=/proc/sysrq-trigger
+
+EVERY=60          # seconds between looks
+ANSWER=10         # seconds a look has to be answered
+STUCK=300         # seconds without an answer before the restart
+AGAIN=1800        # the same, in the first hour after such a restart
+HOUR=3600
+
+say() { logger -t aeolus-unstick -p "daemon.$1" "$2"; }
+
+# up is the seconds since the AP started: no clock that is set moves it.
+up() { read -r s _ </proc/uptime; echo "${s%%.*}"; }
+
+# ports is the speed of each Ethernet port of the AP's own.
+ports() {
+	for d in "$NET"/*; do
+		[ -e "$d/device" ] && [ ! -e "$d/phy80211" ] && [ -e "$d/speed" ] && echo "$d/speed"
+	done
+}
+
+# answers says whether a child is done with reading $1 within ANSWER
+# seconds. Only the shell's own read is used, so the child is one process,
+# and killing it leaves none.
+answers() {
+	rm -f "$RUN/done"
+	(
+		for f in $1; do read -r _ <"$f"; done 2>/dev/null
+		: >"$RUN/done"
+	) &
+	child=$!
+	n=0
+	while [ ! -e "$RUN/done" ] && [ $n -lt "$ANSWER" ]; do
+		sleep 1
+		n=$((n + 1))
+	done
+	[ -e "$RUN/done" ] && { wait $child; return 0; }
+	kill -9 $child 2>/dev/null
+	return 1
+}
+
+# held says whether the AP is in a test window (0344), whose owner may be
+# looking at this very fault. It ends by itself.
+held() {
+	until=$(uci -q get aeolus.aeolus_hold.until)
+	[ "${until:-0}" -gt "$(date +%s)" ] 2>/dev/null
+}
+
+# writing says whether something is writing an image to flash, by the names
+# of what runs: a restart then could leave half of one. An upgrade stops
+# this service before it writes, so this is for one written by hand.
+writing() {
+	cat /proc/[0-9]*/comm 2>/dev/null | grep -qxE 'sysupgrade|upgraded|mtd|dd|ubiformat|ubiupdatevol|nandwrite|flashcp|flash_erase|fw_setenv'
+}
+
+# restart keeps what the kernel says of who waits on what, then restarts
+# the AP at once. An ordinary restart stops the network first, which waits
+# on the lock. What is not written yet is given ten seconds.
+restart() {
+	say err "the kernel's network lock has been stuck for $1 seconds, so no Wi-Fi or network change works: restarting the AP"
+	echo w >"$SYSRQ"
+	sleep 1
+	[ -e "$KEPT" ] && mv "$KEPT" "$KEPT.1"
+	{ echo "stuck for $1 seconds, $(up) seconds after the AP started, $(date)"; dmesg | tail -c 16000; } >"$KEPT.new" && mv "$KEPT.new" "$KEPT"
+	: >"$KEPT.again"
+	sync &
+	sleep 10
+	echo u >"$SYSRQ"
+	sleep 2
+	echo b >"$SYSRQ"
+	sleep 5
+	reboot -f
+}
+
+mkdir -p "$RUN"
+limit=$STUCK
+if [ -e "$KEPT.again" ]; then
+	# The restart before this start was ours. A fault that is there at
+	# every start is given longer, so the AP can still be reached.
+	rm -f "$KEPT.again"
+	limit=$AGAIN
+	say warning "the AP was restarted because the kernel's network lock was stuck; what the kernel said is in $KEPT"
+fi
+
+since=
+while :; do
+	[ "$(up)" -ge $HOUR ] && limit=$STUCK
+	now=$(up)
+	all=$(ports)
+	if [ -z "$all" ] || answers "$all"; then
+		[ -n "$since" ] && say notice "the kernel's network lock is free again, after $((now - since)) seconds"
+		since=
+	else
+		if [ -z "$since" ]; then
+			since=$now
+			say warning "the kernel's network lock did not come free in $ANSWER seconds"
+		fi
+		stuck=$(($(up) - since))
+		# What writes to flash may itself be stuck: it is given as long
+		# as after a restart of ours, not for ever.
+		if [ $stuck -ge "$limit" ] && ! held && { [ $stuck -ge $AGAIN ] || ! writing; }; then
+			restart $stuck
+		fi
+	fi
+	sleep $EVERY
+done

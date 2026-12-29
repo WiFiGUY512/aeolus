@@ -19,6 +19,7 @@
 /usr/sbin/aeolus-ble
 /usr/sbin/aeolus-wired
 /usr/sbin/aeolus-gateway
+/usr/sbin/aeolus-unstick
 /usr/sbin/aeolus-clienttest
 /usr/sbin/aeolus-capture
 /usr/sbin/aeolus-setup
