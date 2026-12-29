@@ -453,6 +453,10 @@ target_now() {
 # in the modules that could not be had without it: they go on the list, and
 # restore, which the agent starts when it is not done, installs them. apk
 # only: the images built with a kernel of their own are all apk's.
+#
+# A manager that has none of this build's packages yet fetches them from the
+# build's release, and answers 503 while it does (0472): this waits for it,
+# ten minutes at the most, since OpenWrt's own do not fit such an image.
 kmods() {
 	[ $PM = apk ] || return 0
 	kernel=$(kernel_now)
@@ -460,7 +464,17 @@ kmods() {
 	build=$(build_now)
 	for key in ${build:+$kernel/$build} $kernel; do
 		feed="$1/feeds/kmods/$key/packages.adb"
-		if err=$(uclient-fetch -s -T 15 --ca-certificate=/etc/aeolus/manager.crt "$feed" 2>&1 >/dev/null); then
+		tries=0
+		while :; do
+			err=$(uclient-fetch -s -T 15 --ca-certificate=/etc/aeolus/manager.crt "$feed" 2>&1 >/dev/null) && err= && break
+			err=${err:-no answer}
+			case $err in *'HTTP error 503'*) ;; *) break ;; esac
+			[ $tries = 0 ] && say "the manager is fetching the packages of this AP's build, $build: waiting for them, which can take some minutes"
+			tries=$((tries + 1))
+			[ $tries -ge 60 ] && break
+			sleep 10
+		done
+		if [ -z "$err" ]; then
 			# A build's own package feeds, beside its module feed, where
 			# the manager has them (0315): what the build has comes
 			# from them, not from OpenWrt's snapshot.
@@ -496,6 +510,10 @@ $u"
 			rm -f $DONE
 			return 0
 		fi
+		case $err in *'HTTP error 50'[23]*)
+			say "the manager could not fetch the packages of this AP's build, $build: its log says why"
+			;;
+		esac
 		# Only the manager's no goes on to the next, or takes the line away.
 		echo "$err" | grep -q 'HTTP error 404' || return 0
 	done
@@ -1348,8 +1366,20 @@ fi
 echo $$ >$LOCK/pid
 trap '[ "$(cat $LOCK/pid 2>/dev/null)" = "$$" ] && rm -rf $LOCK' EXIT
 
+# no_build_feed says, where this AP runs a port's build and the manager has
+# not that build's packages, that this is why: OpenWrt's own are for another
+# (0472).
+no_build_feed() {
+	[ $PM = apk ] && [ -n "$(build_now)" ] || return 0
+	grep -q "/$(build_now)/" $KMODS 2>/dev/null && return 0
+	say "this AP runs the build $(build_now), whose own packages the manager does not have, and OpenWrt's are made for another. The manager fetches them from the build's release: check that it can reach github.com, and that the build is a published one, then run this again"
+}
+
 # required installs the modules the agent cannot start without, those
-# missing, through the manager (0083). It exits 1 if one still is.
+# missing, through the manager (0083). It exits 1 if one still is, or is
+# there and does not load (0472): a module of OpenWrt's snapshot goes in on
+# a port's image and does not work, and the join went on without it to say
+# that it was not installed (2026-12-27).
 required() {
 	missing= broken=
 	for p in $REQUIRED; do
@@ -1364,10 +1394,10 @@ required() {
 	[ -n "$add" ] && { pm_add $add >/dev/null 2>&1 || true; }
 	[ -n "$renew" ] && { pm_renew $renew >/dev/null 2>&1 || true; }
 	for p in $missing; do
-		has $p || { say "$p could not be installed: the agent cannot start without it ($ADD $p)"; return 1; }
+		has $p || { say "$p could not be installed: the agent cannot start without it ($ADD $p)"; no_build_feed; return 1; }
 	done
-	for p in $broken; do
-		loads $p || { say "$(unfit $p): the agent cannot start without it"; return 1; }
+	for p in $missing $broken; do
+		loads $p || { say "$(unfit $p): the agent cannot start without it"; no_build_feed; return 1; }
 	done
 	say "installed what the agent needs:$missing$broken"
 }

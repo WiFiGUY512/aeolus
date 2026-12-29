@@ -23,6 +23,9 @@ Group=aeolus
 # /var/lib/aeolus/feeds and 2048 MB; "off" turns it off (0069).
 # AEOLUS_KMOD_FEEDS moves the module feeds of images built with a kernel of
 # their own, by default /var/lib/aeolus/kmods; "off" turns them off (0171).
+# AEOLUS_KMOD_SOURCES is where the manager fetches such a feed from when an AP
+# asks for one it lacks: github:<owner>/<repo>, comma between; by default the
+# Arista port's releases, and "off" for nowhere (0472).
 # AEOLUS_SUGGEST_TO is an http or https URL that suggestions made on the
 # pages are sent on to; unset or "off", they are kept on this manager (0323).
 EnvironmentFile=/etc/aeolus/serve.env

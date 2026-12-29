@@ -75,6 +75,14 @@ type Modules struct {
 	targets map[string]string // kernel/build tag -> the target its feed is of, or "-" (0280)
 	looked  time.Time
 	warned  map[string]string // the same -> the feeds last warned of
+
+	// Fetching the feeds it lacks (0472, fetchbuild.go); no bases, none.
+	bases      []string
+	client     *http.Client
+	asked      map[string]*asked // by kernel/build tag
+	one        chan struct{}     // held by the fetch under way
+	answer     time.Duration     // how long an ask waits for its fetch; fetchAnswer but in tests
+	maxFetched int64             // the most the fetched feeds may take; maxFetched but in tests
 }
 
 // LookEvery is how often, at the most, the directory is looked through
@@ -170,6 +178,9 @@ func (m *Modules) look() {
 		}
 		rel, _ := filepath.Rel(m.dir, p)
 		if d.IsDir() {
+			if rel != "." && strings.HasPrefix(d.Name(), ".") {
+				return fs.SkipDir // one being fetched is no feed yet (0472)
+			}
 			if rel != "." && len(strings.Split(filepath.ToSlash(rel), "/")) > deepest {
 				return fs.SkipDir
 			}
@@ -300,9 +311,27 @@ func (m *Modules) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	dir := m.feed(key)
+	// A build's feed that is not here is fetched when its index is asked
+	// for (0472).
+	if dir == "" && beside == nil && file == "packages.adb" && strings.Contains(key, "/") {
+		switch m.want(r.Context(), key) {
+		case http.StatusOK:
+			dir = m.feed(key)
+		case http.StatusServiceUnavailable:
+			w.Header().Set("Retry-After", "10")
+			http.Error(w, "the manager is fetching this build's packages: ask again", http.StatusServiceUnavailable)
+			return
+		case http.StatusBadGateway:
+			http.Error(w, "the manager could not fetch this build's packages: its log says why", http.StatusBadGateway)
+			return
+		}
+	}
 	if dir == "" {
 		http.NotFound(w, r)
 		return
+	}
+	if file == "packages.adb" {
+		m.markUsed(dir)
 	}
 	if beside != nil {
 		if dir = besideFeed(dir, beside[0], beside[1]); dir == "" {

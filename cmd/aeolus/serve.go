@@ -104,6 +104,7 @@ func newServer(args []string, stderr io.Writer) (*http.Server, func(), func() er
 	feedDir := fs.String("feed-cache", envOr("AEOLUS_FEED_CACHE", ""), "directory for the cache of OpenWrt's feeds, or off (0069; default: feeds beside the change log)")
 	feedMB := fs.Int("feed-cache-mb", envInt("AEOLUS_FEED_CACHE_MB", 2048), "the feed cache's size in MB (0069)")
 	kmodDir := fs.String("kmod-feeds", envOr("AEOLUS_KMOD_FEEDS", ""), "directory of module feeds for images built with a kernel of their own, or off (0171; default: kmods beside the change log)")
+	kmodSources := fs.String("kmod-sources", envOr("AEOLUS_KMOD_SOURCES", feeds.DefaultFeedSources), "where the manager fetches a build's module feed from when an AP asks for one it lacks: github:<owner>/<repo>, comma between; or off (0472)")
 	agentDir := fs.String("agent-bundles", envOr("AEOLUS_AGENT_BUNDLES", ""), "directory for the agent bundles APs update from, or off (0079; default: agent beside the change log)")
 	backupDir := fs.String("backups", envOr("AEOLUS_BACKUPS", ""), "directory the manager keeps backups of itself in, or off (0374; default: backups beside the change log)")
 	firmwareDir := fs.String("firmware", envOr("AEOLUS_FIRMWARE", ""), "directory for the sysupgrade images the manager keeps for its APs, or off (0361; default: firmware beside the change log)")
@@ -428,7 +429,13 @@ func newServer(args []string, stderr io.Writer) (*http.Server, func(), func() er
 			closeAll()
 			return nil, nil, nil, fmt.Errorf("module feeds: %w", err)
 		}
-		slog.Info("module feeds", "dir", *kmodDir, "kernels", modules.Kernels())
+		bases, err := feeds.ParseFeedSources(*kmodSources)
+		if err != nil {
+			closeAll()
+			return nil, nil, nil, err
+		}
+		modules.FetchFrom(bases)
+		slog.Info("module feeds", "dir", *kmodDir, "kernels", modules.Kernels(), "sources", *kmodSources)
 		mux.Handle("/feeds/kmods/", modules)
 	}
 	// The UI answers browsers at / and serves its files; the API gets the rest (0042).

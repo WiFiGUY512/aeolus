@@ -293,7 +293,13 @@ esac
 set -- $url
 # A build's own module feed (0260) is there only where build-feed is.
 for a in "$@"; do
-	case $a in */feeds/kmods/*/v[0-9]*/packages.adb) [ -f $ROOT/build-feed ] || { [ -n "$quiet" ] || echo "HTTP error 404" >&2; exit 8; } ;; esac
+	case $a in */feeds/kmods/*/v[0-9]*/packages.adb)
+		# The manager fetching it (0472): 503 for as many asks as
+		# fetching says, and then as it is.
+		n=$(cat $ROOT/fetching 2>/dev/null || echo 0)
+		[ "$n" -gt 0 ] && { echo $((n - 1)) >$ROOT/fetching; echo "HTTP error 503" >&2; exit 8; }
+		[ -f $ROOT/fetch-failed ] && { echo "HTTP error 502" >&2; exit 8; }
+		[ -f $ROOT/build-feed ] || { [ -n "$quiet" ] || echo "HTTP error 404" >&2; exit 8; } ;; esac
 done
 [ -f $ROOT/feed ] && exit 0
 [ -n "$quiet" ] || echo "HTTP error 404" >&2
@@ -785,6 +791,55 @@ func TestPackagesUnfitModule(t *testing.T) {
 	_, run = setup(false)
 	if out, err := run("required"); err == nil || !strings.Contains(out, "the agent cannot start without it") {
 		t.Errorf("required, none fits: %v\n%s", err, out)
+	}
+}
+
+// A first join on a port's build (0472): the AP waits while the manager
+// fetches the build's packages, and takes the modules from them. Where the
+// manager cannot have them, OpenWrt's build of uclient goes in and does not
+// load: required fails and says what is wrong, rather than that all is in.
+func TestPackagesWaitForTheBuildsFeed(t *testing.T) {
+	var others []string
+	for _, p := range required {
+		if p != "ucode-mod-uclient" {
+			others = append(others, p)
+		}
+	}
+	rig := func() (string, func(args ...string) (string, error)) {
+		root, run := packagesRig(t, "apk", append([]string{"wpad-mbedtls"}, others...), []string{"ucode-mod-uclient"})
+		os.WriteFile(root+"/lib/apk/db/installed", []byte("P:kernel\nV:6.18.64~8b508092-r1\n\n"), 0o644)
+		os.WriteFile(root+"/etc/os-release", []byte("OPENWRT_RELEASE=\"OpenWrt SNAPSHOT r38634-899e928421 (arista v2026.10.17.1-274-g611f42c)\"\n"), 0o644)
+		os.WriteFile(root+"/bin/sleep", []byte(fakeCalls), 0o755)
+		touch(t, root+"/net")
+		touch(t, root+"/newer-ucode-mod-uclient")
+		return root, run
+	}
+
+	root, run := rig()
+	os.WriteFile(root+"/fetching", []byte("3\n"), 0o644)
+	touch(t, root+"/build-feed")
+	touch(t, root+"/feed")
+	os.WriteFile(root+"/feed-has", []byte("ucode-mod-uclient-2026.11.27~bdfafcd6-r2\n"), 0o644)
+	out, err := run("required")
+	if err != nil || !strings.Contains(out, "installed what the agent needs: ucode-mod-uclient") || strings.Count(out, "the manager is fetching") != 1 {
+		t.Errorf("the manager fetching: %v\n%s", err, out)
+	}
+	if c := calls(root); strings.Count(c, "sleep 10") != 3 || !strings.Contains(c, "feed ucode-mod-uclient=2026.11.27~bdfafcd6-r2") {
+		t.Errorf("it did not wait and take the build's: %s", c)
+	}
+
+	for name, failed := range map[string]bool{"not published": false, "not to be fetched": true} {
+		root, run = rig()
+		if failed {
+			touch(t, root+"/fetch-failed")
+		}
+		out, err = run("required")
+		if err == nil || strings.Contains(out, "installed what the agent needs") ||
+			!strings.Contains(out, "ucode-mod-uclient is installed but does not load") ||
+			!strings.Contains(out, "this AP runs the build v2026.10.17.1-274-g611f42c") ||
+			strings.Contains(out, "could not fetch the packages") != failed {
+			t.Errorf("%s: %v\n%s", name, err, out)
+		}
 	}
 }
 

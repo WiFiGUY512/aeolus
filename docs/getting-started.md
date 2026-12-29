@@ -67,6 +67,7 @@ Aeolus does not put OpenWrt on an AP.
 - **Stock OpenWrt 25.12** has been tried on the models in the [hardware list](hardware.md). The agent also targets 24.10, which still needs a hardware test.
 - **One on its maker's firmware:** OpenWrt's Firmware Selector, `https://firmware-selector.openwrt.org/`, finds the image for its model. The OpenWrt wiki page for the model says how to flash it.
 - **Arista units** run an OpenWrt port with images and an installer of their own, at `https://github.com/WiFiGUY512/openwrt-arista-installer`.
+  - Such an AP needs packages made for its build. The manager downloads them by itself, about 75 MB, when the first AP on that build joins, so the manager must be able to reach `github.com` then. That join takes some minutes longer.
 
 Set each AP up as a plain access point on your network, not as a router. Its own DHCP server is off, and its LAN takes an address from your router. OpenWrt's guide to a "dumb AP", `https://openwrt.org/docs/guide-user/network/wifi/dumbap`, does exactly this. A reservation in your DHCP server keeps each AP at one address.
 
