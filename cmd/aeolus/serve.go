@@ -102,6 +102,7 @@ func newServer(args []string, stderr io.Writer) (*http.Server, func(), func() er
 	knockListen := fs.String("knock-listen", envOr("AEOLUS_KNOCK_LISTEN", ":15002"), "TCP address for the option 224 listener, or off (0068)")
 	mdnsName := fs.String("mdns", envOr("AEOLUS_MDNS", "aeolus"), "the name under .local the manager answers to by multicast DNS, for APs to find it by, or off (0151)")
 	findAPs := fs.String("find-aps", envOr("AEOLUS_FIND_APS", "5m"), "how often the manager searches its own networks and its APs' for OpenWrt APs that have not joined, or off (0474)")
+	findNets := fs.String("find-networks", envOr("AEOLUS_FIND_NETWORKS", ""), "the networks searched in place of the manager's own, such as 192.168.1.0/24, comma between: for a manager in a container, whose own is the container host's (0474)")
 	feedDir := fs.String("feed-cache", envOr("AEOLUS_FEED_CACHE", ""), "directory for the cache of OpenWrt's feeds, or off (0069; default: feeds beside the change log)")
 	feedMB := fs.Int("feed-cache-mb", envInt("AEOLUS_FEED_CACHE_MB", 2048), "the feed cache's size in MB (0069)")
 	kmodDir := fs.String("kmod-feeds", envOr("AEOLUS_KMOD_FEEDS", ""), "directory of module feeds for images built with a kernel of their own, or off (0171; default: kmods beside the change log)")
@@ -250,6 +251,10 @@ func newServer(args []string, stderr io.Writer) (*http.Server, func(), func() er
 			closeAll()
 			return nil, nil, nil, fmt.Errorf("-find-aps %q: a time such as 5m, a minute at the least, or off", *findAPs)
 		}
+	}
+	if _, err := apiServer.WithFindNetworks(*findNets); err != nil {
+		closeAll()
+		return nil, nil, nil, fmt.Errorf("-find-networks: %w", err)
 	}
 	// What people ask Aeolus to do is kept here, and sent on where this
 	// says (0323).

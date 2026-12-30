@@ -82,6 +82,7 @@ var queries = map[string][]source{
 	"ap":     {{"/v1/aps", "id", ""}},
 	"band":   {{"", "2g", ""}, {"", "5g", ""}, {"", "6g", ""}},
 	"hours":  {{"", "24", ""}, {"", "168", ""}},
+	"ports":  {{"/v1/library", "id", ""}},
 }
 
 // few is how many values a query parameter has at most to be tried with

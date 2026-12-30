@@ -118,6 +118,14 @@ case $address in
 	;;
 esac
 export AEOLUS_ADVERTISE="$address"
+
+# The networks new access points are looked for on (0474): this host's. The
+# manager's own is Home Assistant's inner one, with the other apps on it and
+# no access point. Where they cannot be read, New APs still takes an address
+# or a network by hand.
+networks=$(ask /network/info | jq -r '
+	[.data.interfaces[]? | select(.connected == true) | .ipv4.address[]?] | join(",")' 2>/dev/null) || networks=
+[ -z "$networks" ] || export AEOLUS_FIND_NETWORKS="$networks"
 # The manager is not handed the Supervisor's token; its socket is root's
 # alone.
 unset SUPERVISOR_TOKEN HASSIO_TOKEN

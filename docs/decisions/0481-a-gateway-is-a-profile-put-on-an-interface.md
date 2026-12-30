@@ -66,6 +66,13 @@ Each step is tried in the virtual router lab first. The FX4200 that carries the 
 - **Tried in the virtual router lab:** the move under a gateway in use (no request missed, no interface restarted), a cable pulled and put back, the gateway moved to another port, and both cases of the table.
 - **Off means it isn't a way out.** It doesn't switch the modem's power or radio off yet.
 
+## Built: the choice in templates, of step 2 (2026-12-30)
+
+- **A template's page has its interfaces:** each port and modem its APs say they have, how many have it, and the same choice as an AP's. With the gateway on one, it is grey on the rest.
+- **Moving it is one change:** a batch (0203) may hold a template's sets and unsets.
+- **Where more than one AP of a site would be a gateway** the preview warns, as it does on an AP.
+- **An AP without the port** is named in the preview, and keeps what it runs.
+
 ## Open
 
 - Whether an inside network that a gateway serves needs its address set per site from the start, or only where two sites are linked.

@@ -62,7 +62,8 @@ type adding struct {
 type addBook struct {
 	mu     sync.Mutex
 	m      map[netip.AddrPort]*adding
-	search sync.Mutex // one search at a time
+	search sync.Mutex     // one search at a time
+	told   []netip.Prefix // searched in place of the manager's own networks, where set
 	nets   []netip.Prefix
 	found  []onboard.Found // what the last search found, and when
 	at     time.Time
@@ -120,7 +121,7 @@ func (b *addBook) look(ctx context.Context, aps []netip.Addr) bool {
 		return false
 	}
 	defer b.search.Unlock()
-	nets := onboard.Networks(aps)
+	nets := onboard.Networks(b.told, aps)
 	found := onboard.Search(ctx, nets)
 	if ctx.Err() != nil {
 		return true // cut short: what was known stands
@@ -129,6 +130,17 @@ func (b *addBook) look(ctx context.Context, aps []netip.Addr) bool {
 	defer b.mu.Unlock()
 	b.nets, b.found, b.at = nets, found, time.Now()
 	return true
+}
+
+// WithFindNetworks sets the networks searched for APs in place of the
+// manager's own (0474), comma between; "" keeps its own.
+func (s *Server) WithFindNetworks(nets string) (*Server, error) {
+	told, err := onboard.Told(nets)
+	if err != nil {
+		return s, err
+	}
+	s.adds.told = told
+	return s, nil
 }
 
 // apsHeard is how lately an AP must have called for the network it called

@@ -38,7 +38,12 @@ def test_the_marketplace_takes_it(tmp_path: Path) -> None:
         assert (out / name).is_file()
     # What makes a repository an app's, and the Marketplace refuse it.
     assert not list(out.glob("repository.*")) and not list(out.rglob("config.yaml"))
-    assert "@REPO" not in (out / "README.md").read_text(encoding="utf-8")
+    page = (out / "README.md").read_text(encoding="utf-8")
+    assert "@REPO" not in page
+    # A person who finds this in the Marketplace has no manager yet: the app is
+    # offered, by its button, before the integration that needs it.
+    app = "supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2FWiFiGUY512%2Faeolus-homeassistant)"
+    assert 0 < page.index(app) < page.index("redirect/marketplace_repository/")
     for blueprint in out.glob("blueprints/automation/aeolus/*.yaml"):
         assert "aeolus-homeassistant-integration/blob/main/blueprints" in blueprint.read_text(encoding="utf-8")
 

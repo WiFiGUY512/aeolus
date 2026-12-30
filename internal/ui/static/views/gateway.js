@@ -484,6 +484,98 @@ function listed(now) {
 		}));
 }
 
+// What an interface is used as is one word: gateway:<profile>, backup, none,
+// or empty where nothing sets it. useWords says it.
+const isGw = (v) => !!v?.startsWith('gateway:');
+const useWords = (v, profiles) => (isGw(v) ? `Gateway: ${profileName(v.slice(8), profiles)}` : { backup: 'Backup', none: 'Off', '': 'Not set' }[v]);
+
+// useSelect picks it for interface p, now v. The gateway is on one interface,
+// holder: it is grey on all the others, as it is where bar says why none may
+// have it. A modem takes the profiles for a modem, a port the rest.
+function useSelect(p, v, profiles, holder, bar, unset, set) {
+	const none = bar || (holder && holder !== p.name ? `on ${holder}` : null);
+	const mine = Object.keys(profiles).filter((k) => (profiles[k].how === CELLULAR) === !!p.modem);
+	if (isGw(v) && !mine.includes(v.slice(8))) mine.push(v.slice(8));
+	return h('select', { 'aria-label': `${p.name} is used as`, onchange: (e) => set(e.target.value) },
+		unset && h('option', { value: '', selected: v === '' }, 'Not set'),
+		mine.length ? mine.map((k) => h('option', { value: `gateway:${k}`, selected: v === `gateway:${k}`, disabled: !isGw(v) && !!none }, `Gateway: ${profileName(k, profiles)}${!isGw(v) && none ? ` (${none})` : ''}`))
+			: h('option', { value: 'gateway:', disabled: true }, `Gateway (${none || 'no profile yet'})`),
+		h('option', { value: 'backup', selected: v === 'backup', disabled: !holder && v !== 'backup' }, holder || v === 'backup' ? 'Backup' : 'Backup (no gateway yet)'),
+		h('option', { value: 'none', selected: v === 'none' }, 'Off'));
+}
+
+// templateInterfaces is a template's part of the same (0481): what each port
+// and modem of its APs is used as, where an AP says nothing itself. lib is
+// GET /v1/library?ports=<the template>, which says what its APs have.
+export function templateInterfaces(ctx, t, lib) {
+	const nodes = ctx.trees.locations.nodes;
+	// The profiles offered where the template is made: the Org's, with what a
+	// site on the way there sets of them.
+	const above = [];
+	for (let n = t.at; n && !above.includes(n); n = nodes.get(n)?.parent) above.unshift(n);
+	const profiles = {};
+	for (const n of above) for (const g of lib.gateways || []) if (g.at === n) profiles[g.id] = { ...profiles[g.id], ...g.values };
+	const all = exitsOf({ fields: Object.fromEntries(Object.entries(t.values).map(([p, v]) => [p, { value: v }])) });
+	const ports = [...(t.ports || [])];
+	for (const name of Object.keys(all)) if (!ports.some((p) => p.name === name)) ports.push({ name, aps: 0, modem: all[name].how === CELLULAR || profiles[all[name].profile]?.how === CELLULAR });
+	const at = (e) => (!e?.use ? '' : e.use === 'gateway' ? `gateway:${e.profile || ''}` : e.use);
+	const was = Object.fromEntries(ports.map((p) => [p.name, at(all[p.name])]));
+	let d = { ...was };
+	const save = t.can_edit && ports.length > 0 && pageSave(ctx, 'locations', t.at);
+	const holder = () => ports.find((p) => isGw(d[p.name]))?.name;
+	const takers = t.aps.filter((a) => !a.left_out);
+	// Sites where more than one AP would be the gateway.
+	const crowded = () => {
+		const at = new Map();
+		const count = (ap) => at.set(nodes.get(ap)?.parent, (at.get(nodes.get(ap)?.parent) || new Set()).add(ap));
+		for (const a of takers) count(a.ap);
+		for (const e of lib.exits || []) if (e.use === 'gateway') count(e.ap);
+		return [...at].filter(([site, aps]) => aps.size > 1 && takers.some((a) => nodes.get(a.ap)?.parent === site)).map(([site]) => ctx.name('locations', site));
+	};
+	const part = {
+		changes: () => ({}),
+		ops: () => {
+			const values = {}, paths = [];
+			for (const p of ports) {
+				const v = d[p.name], has = all[p.name] || {};
+				if (v === was[p.name]) continue;
+				const f = `exits.${p.name}.`;
+				const keep = v === '' || v === 'none' ? [] : isGw(v) ? ['profile'] : ['profile', ...FROM, 'id'];
+				for (const k of Object.keys(has)) if (k !== 'use' && !keep.includes(k)) paths.push(f + k);
+				if (v === '') {
+					if (has.use) paths.push(`${f}use`);
+					continue;
+				}
+				values[`${f}use`] = isGw(v) ? 'gateway' : v;
+				if (isGw(v)) values[`${f}profile`] = v.slice(8);
+				if (v === 'backup' && p.modem && !has.how && !has.profile) values[`${f}how`] = CELLULAR;
+			}
+			return [paths.length && { kind: 'unset-template', template: t.id, paths }, Object.keys(values).length && { kind: 'set-template', template: t.id, values }].filter(Boolean);
+		},
+		dirty: () => json(d) !== json(was),
+		summary: () => [h('strong', null, `Template ${t.name}`), h('ul', { class: 'becomes' }, ports.filter((p) => d[p.name] !== was[p.name]).map((p) => h('li', null, `${p.name}: ${useWords(was[p.name], profiles)} → ${useWords(d[p.name], profiles)}`))),
+			h('div', { class: 'sub' }, 'An AP’s own setting of an interface comes before this.')],
+		notes: () => [h('div', { class: 'sub warn' }, 'The internet, or an AP’s network, may stop for some seconds. An AP that cannot reach the manager 90 seconds on puts its old settings back by itself.'),
+			holder() && !Object.values(was).some(isGw) && crowded().length > 0 && h('div', { class: 'sub warn' }, `More than one AP would be a gateway at ${list(crowded())}. That is right only where they serve different networks.`)],
+		undo: () => { d = { ...was }; draw(); },
+	};
+	// What else is set of it, as an imported template may.
+	const more = (name) => Object.entries(all[name] || {}).filter(([k]) => !['use', 'profile', 'how', 'id'].includes(k)).map(([k, v]) => `${k === 'apn' ? 'APN' : k} ${v}`).join(' · ');
+	const body = h('div', { class: 'widetable' });
+	const draw = () => body.replaceChildren(h('table', { class: 'list' },
+		h('tr', null, ['Interface', 'APs that have it', 'Used for'].map((c) => heading(c))),
+		ports.map((p) => h('tr', null,
+			h('td', null, p.modem ? ['Modem ', h('span', { class: 'mono sub' }, p.name)] : h('strong', { class: 'mono' }, p.name)),
+			h('td', null, t.ports_from ? `${p.aps} of ${t.ports_from}` : 'not known'),
+			h('td', null, save ? useSelect(p, d[p.name], profiles, holder(), null, true, (v) => { d[p.name] = v; draw(); save.changed(part); }) : useWords(was[p.name], profiles),
+				more(p.name) && h('div', { class: 'sub' }, more(p.name)))))));
+	draw();
+	if (save) save.register(part);
+	return [h('section', { class: 'panel' }, h('h2', null, 'Interfaces', h('span', { class: 'note' }, 'one is the gateway; the others can back it up')),
+		ports.length ? body : h('div', { class: 'empty' }, 'No AP that takes this template has said which ports it has.'),
+		save && h('div', { class: 'row sub' }, h('a', { href: '#/profiles' }, 'Gateway profiles'))), save && save.bar];
+}
+
 // interfacesPanel is every port and modem of an AP and what each is used as
 // (0481), above its ports' own settings. One is the gateway: with it on one,
 // it is grey on all the others. edit lets it be picked, as one draft.
@@ -496,9 +588,8 @@ export function interfacesPanel(ctx, id, page, cfg, base, edit, lib) {
 	const was = Object.fromEntries(ports.map((p) => [p.name, at(p.name)]));
 	let d = { ...was };
 	const save = edit && now.could && pageSave(ctx, 'locations', id);
-	const isGw = (v) => v?.startsWith('gateway:');
 	const holder = () => ports.find((p) => isGw(d[p.name]))?.name;
-	const words = (v) => (isGw(v) ? `Gateway: ${profileName(v.slice(8), profiles)}` : { backup: 'Backup', none: 'Off', '': 'Not set' }[v]);
+	const words = (v) => useWords(v, profiles);
 	const part = {
 		changes: () => {
 			const out = {};
@@ -530,18 +621,10 @@ export function interfacesPanel(ctx, id, page, cfg, base, edit, lib) {
 	const body = h('div', { class: 'widetable' });
 	const pick = (p) => {
 		const v = d[p.name];
-		const other = holder() !== p.name && holder();
-		const mine = Object.keys(profiles).filter((k) => (profiles[k].how === CELLULAR) === !!p.modem);
-		if (isGw(v) && !mine.includes(v.slice(8))) mine.push(v.slice(8));
-		const none = !now.could.firewall ? 'the AP’s firewall is off' : other ? `on ${other}` : null;
 		const own = page.fields?.[`exits.${p.name}.use`]?.origin;
-		return [h('select', { 'aria-label': `${p.name} is used as`, onchange: (e) => { d[p.name] = e.target.value; draw(); save.changed(part); } },
+		return [useSelect(p, v, profiles, holder(), now.could.firewall ? null : 'the AP’s firewall is off',
 			// Not set is offered where nothing above sets it.
-			(own !== 'template' || v === '') && h('option', { value: '', selected: v === '' }, 'Not set'),
-			mine.length ? mine.map((k) => h('option', { value: `gateway:${k}`, selected: v === `gateway:${k}`, disabled: !isGw(v) && !!none }, `Gateway: ${profileName(k, profiles)}${!isGw(v) && none ? ` (${none})` : ''}`))
-				: h('option', { value: 'gateway:', disabled: true }, `Gateway (${none || 'no profile yet'})`),
-			h('option', { value: 'backup', selected: v === 'backup', disabled: !holder() && v !== 'backup' }, holder() || v === 'backup' ? 'Backup' : 'Backup (no gateway yet)'),
-			h('option', { value: 'none', selected: v === 'none' }, 'Off')),
+			own !== 'template' || v === '', (x) => { d[p.name] = x; draw(); save.changed(part); }),
 		own === 'template' && h('div', { class: 'sub' }, 'from its template')];
 	};
 	const draw = () => body.replaceChildren(h('table', { class: 'list' },

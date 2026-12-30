@@ -284,6 +284,30 @@ func TestNetwork(t *testing.T) {
 	}
 }
 
+// The networks told stand for the manager's own (0474): in a container its own
+// are the container host's, with no AP on them.
+func TestTold(t *testing.T) {
+	told, err := Told(" 192.168.7.5/24, 10.1.2.3/8,,127.0.0.1/8,fd00::1/64 ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s []string
+	for _, p := range Networks(told, []netip.Addr{netip.MustParseAddr("10.3.0.8")}) {
+		s = append(s, p.String())
+	}
+	if got := strings.Join(s, " "); got != "192.168.7.0/24 10.1.2.0/24 10.3.0.0/24" {
+		t.Errorf("%s", got)
+	}
+	if told, err := Told(""); err != nil || told != nil {
+		t.Errorf("none told: %v %v", told, err)
+	}
+	for _, bad := range []string{"192.168.7.5", "lan", "192.168.7.0/24 10.0.0.0/24"} {
+		if _, err := Told(bad); err == nil {
+			t.Errorf("%q was taken", bad)
+		}
+	}
+}
+
 func TestSearched(t *testing.T) {
 	var ps []netip.Prefix
 	for _, s := range []string{"127.0.0.1/8", "192.168.1.2/24", "192.168.1.3/24", "10.1.2.3/8", "172.16.4.1/22", "8.8.8.1/24", "fd00::1/64", "10.9.9.9/32"} {

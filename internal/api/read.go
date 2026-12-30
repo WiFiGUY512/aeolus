@@ -505,6 +505,9 @@ func (s *Server) library(w http.ResponseWriter, r *http.Request, c call) error {
 			}
 		}
 	}
+	// ?ports= names a template to say the ports and modems of, as its APs
+	// have them (0481): it reads each one's report, so only where asked.
+	ports := newTemplatePorts(r.URL.Query().Get("ports"))
 	takes := map[string][]map[string]any{}
 	for _, ap := range t.APs() {
 		if !may(c, change.Locations, t, ap, access.View) {
@@ -519,6 +522,11 @@ func (s *Server) library(w http.ResponseWriter, r *http.Request, c call) error {
 		if err != nil || cfg.Template == nil {
 			continue
 		}
+		if cfg.Template.ID == ports.template {
+			if err := ports.add(s, ap); err != nil {
+				return err
+			}
+		}
 		takes[cfg.Template.ID] = append(takes[cfg.Template.ID], map[string]any{"ap": ap, "board": st.Board(ap), "follows": len(cfg.Template.Replaced) == 0, "can_edit": edit})
 	}
 	out := make([]map[string]any, 0, len(list))
@@ -531,8 +539,12 @@ func (s *Server) library(w http.ResponseWriter, r *http.Request, c call) error {
 		if aps == nil {
 			aps = []map[string]any{}
 		}
-		out = append(out, map[string]any{"id": tm.ID, "name": tm.Name, "at": tm.At, "boards": tm.Boards, "values": values, "aps": aps,
-			"can_edit": may(c, change.Locations, t, tm.At, access.Configure)})
+		one := map[string]any{"id": tm.ID, "name": tm.Name, "at": tm.At, "boards": tm.Boards, "values": values, "aps": aps,
+			"can_edit": may(c, change.Locations, t, tm.At, access.Configure)}
+		if tm.ID == ports.template {
+			one["ports"], one["ports_from"] = ports.list(), ports.from
+		}
+		out = append(out, one)
 	}
 	t0 := st.Org.Locations
 	writeJSON(w, http.StatusOK, map[string]any{"templates": out, "gateways": gatewayProfilesOf(c, st), "exits": exitsOf(c, st),

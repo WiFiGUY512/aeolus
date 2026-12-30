@@ -35,6 +35,8 @@ services:
       AEOLUS_ADMIN: ${AEOLUS_ADMIN:-admin}
       AEOLUS_ADMIN_PASSWORD_FILE: /run/secrets/admin_password
       AEOLUS_ADVERTISE: ${AEOLUS_ADVERTISE:?set AEOLUS_ADVERTISE to the address your access points reach this host at}
+      # The networks new access points are looked for on: 192.168.1.0/24.
+      AEOLUS_FIND_NETWORKS: ${AEOLUS_FIND_NETWORKS:-}
     secrets:
       - admin_password
     volumes:

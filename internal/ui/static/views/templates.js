@@ -11,9 +11,11 @@ import { describe, fieldsForm, changedValues } from './edit.js';
 import { ask, confirm, cancelButton } from './confirm.js';
 import { pageSave, UNSET } from './pagesave.js';
 import { followButton } from './follow.js';
+import { templateInterfaces } from './gateway.js';
 
 // What a template may set (0085), as the editor offers it. Ports are named
-// by each AP's own port names, so they are set as any folder's are.
+// by each AP's own port names, so they are set as any folder's are; what an
+// interface is used for has a panel of its own (0481).
 const SECTIONS = [
 	['2.4 GHz radio', (p) => p.startsWith('radio.2g.')],
 	['5 GHz radio', (p) => p.startsWith('radio.5g.')],
@@ -95,13 +97,14 @@ function freeID(name, taken) {
 // picked, its settings, and the APs that take it, each following it or with
 // settings of their own.
 export async function templatePage(ctx, id) {
-	const [{ templates }, fleet] = await Promise.all([get('/v1/library'), get('/v1/aps')]);
-	const t = templates.find((x) => x.id === id);
+	const [lib, fleet] = await Promise.all([get(`/v1/library?ports=${encodeURIComponent(id)}`), get('/v1/aps')]);
+	const t = lib.templates.find((x) => x.id === id);
 	if (!t) return { main: [h('div', { class: 'banner info' }, `No template ${id} that you can view.`)] };
 	const names = new Map(fleet.aps.map((a) => [a.id, a]));
 	const box = h('div', { class: 'edit flush' });
 	const note = h('div', { class: 'sub' });
-	const paths = Object.keys(t.values).sort();
+	// What its interfaces are has a panel of its own (0481).
+	const paths = Object.keys(t.values).filter((p) => !p.startsWith('exits.')).sort();
 	const fields = Object.fromEntries(paths.map((p) => [p, { value: t.values[p], from: t.at, origin: 'self' }]));
 	const d = t.can_edit ? await schema() : null;
 	const clear = (p) => h('button', { type: 'button', class: 'button small', onclick: async () => {
@@ -135,6 +138,7 @@ export async function templatePage(ctx, id) {
 						h('div', { class: 'label' }, `${group(p).title} · ${group(p).label}`),
 						h('div', { class: 'value' }, value(p, t.values[p])),
 						t.can_edit && clear(p)))),
+			...templateInterfaces(ctx, t, lib),
 			takersPanel(ctx, t, names),
 		],
 	};

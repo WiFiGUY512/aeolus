@@ -21,7 +21,7 @@ Want a look first? [The guided demo](https://wifiguy512.github.io/aeolus/tour.ht
 
 - Home Assistant OS or Supervised, on a 64-bit machine (amd64 or aarch64), for the app. The integration works on any Home Assistant.
 - One or more access points running OpenWrt 24.10 or later, on a network that reaches Home Assistant on TCP port 8443.
-- A shell on each access point as root, over SSH, once: to join it.
+- Each access point's root password, if it has one: once, to add it.
 
 ## Install the manager
 
@@ -31,8 +31,9 @@ Or by hand: **Settings > Apps > Install app**, the menu's **Repositories**, and 
 
 1. Install **Aeolus Wi-Fi Manager**.
 2. On its **Configuration** tab, set an admin password of at least 12 characters.
-3. Start it, and look at the **Log** tab: it says the address access points are told, the manager's certificate fingerprint, and the one line to run on each access point to join it.
+3. Start it, and look at the **Log** tab: it says the address access points are told, the manager's certificate fingerprint, and a line that joins an access point by hand, if you would rather.
 4. Select **Open Web UI**, and sign in as `admin`.
+5. Open **New APs**. It lists the OpenWrt access points on your network: click **Adopt** beside one, and pick a site.
 
 The app's **Documentation** tab has the rest: checking the certificate, adding an access point, backups, moving to another machine.
 
@@ -59,6 +60,7 @@ An access point that has a Bluetooth radio can lend it to Home Assistant as a Bl
 | The app's image on arm64 | Passed **under emulation**. Not yet on a Raspberry Pi or any arm64 hardware |
 | The integration | Home Assistant's test harness, on Home Assistant 2026.2 and 2026.10, and Home Assistant's core against a real manager: passed. Not yet installed from the Marketplace into a running Home Assistant by its author |
 | With an access point | Once: an Arista C-200 joined to the app's manager with the one line, adopted, a network and a guest network on its own VLAN broadcast, a PC on each. Home Assistant's core then showed the access point, counted the client, and saw the access point go down and come back: passed. One access point, one make, one client |
+| **New APs** in the app | It finds OpenWrt devices on real networks, from Home Assistant OS in a virtual machine: passed. Adopting one with a click has been tried with a manager outside Home Assistant, not yet from the app |
 | Presence | That one client showed as home, on its access point. Leaving, and more than one client, in Home Assistant's test harness only, with made-up clients |
 | The manager itself | In daily use on the author's own network, on Arista, OpenWrt One and Netgear access points |
 

@@ -922,9 +922,10 @@ func decode(raw json.RawMessage) (hierarchy.Value, error) {
 // batchable is what a batch may hold (0203): the sets and unsets a page's
 // one save makes, and since 0320 a new folder and the service folders a
 // location takes, so a page can make a services folder, have a location
-// take it and put a network in it as one change. A kind joins here once it
-// changes the Org alone, as these do, and is made on the batch's copy.
-var batchable = []Kind{Set, Unset, AddFolder, AssignServices}
+// take it and put a network in it as one change; and since 0481 a template's
+// sets and unsets, so its gateway moves from one interface to another as
+// one. A kind joins here once all it changes is on the batch's copy.
+var batchable = []Kind{Set, Unset, AddFolder, AssignServices, SetTemplate, UnsetTemplate}
 
 // Batchable says whether a batch may hold a change of kind k.
 func Batchable(k Kind) bool {

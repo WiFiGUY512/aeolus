@@ -35,10 +35,11 @@ The first start makes the Org, from the environment:
 | `AEOLUS_ADMIN_PASSWORD_FILE` | A file whose first line is your password, such as a mounted secret. Without one, an API token is written to `first-admin.token` in the volume, readable by the manager's user alone, and never to the log. |
 | `AEOLUS_ADVERTISE` | **The address APs reach the manager at,** a name or an IP address, with a port where it is not 8443. See below. |
 | `AEOLUS_HOSTS` | Other names and addresses for its certificate, commas between. |
+| `AEOLUS_FIND_NETWORKS` | The networks your APs are on, such as `192.168.1.0/24`, commas between, for **New APs** to find them on. Without it the manager searches the container's own network, where there are none. |
 
 Any other setting `aeolus serve` takes from serve.env, it takes here too.
 
-After the first start these are read no more but `AEOLUS_ADVERTISE` and `AEOLUS_HOSTS`: the Org is in the volume.
+After the first start these are read no more but `AEOLUS_ADVERTISE`, `AEOLUS_HOSTS` and `AEOLUS_FIND_NETWORKS`: the Org is in the volume.
 
 ## The address APs use
 

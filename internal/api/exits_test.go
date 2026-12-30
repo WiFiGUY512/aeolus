@@ -80,3 +80,80 @@ func TestMoveGateways(t *testing.T) {
 		}
 	}
 }
+
+// A template says what its APs' interfaces are (0481): its page is told the
+// ports and modems they have, and the gateway moves from one to another as
+// one change. The preview says which AP cannot take it.
+func TestTemplateInterfaces(t *testing.T) {
+	f := newFixture(t)
+	ap, token, _ := f.adopted()
+	ok := func(op map[string]any) map[string]any {
+		t.Helper()
+		code, b := f.change("griff", op)
+		if code != 200 {
+			t.Fatalf("%v: %d %v", op["kind"], code, b)
+		}
+		return b
+	}
+	mine := func(q string) map[string]any {
+		t.Helper()
+		_, b := f.do("GET", "/v1/library"+q, "griff", nil)
+		for _, x := range b["templates"].([]any) {
+			for _, a := range x.(map[string]any)["aps"].([]any) {
+				if a.(map[string]any)["ap"] == ap {
+					return x.(map[string]any)
+				}
+			}
+		}
+		t.Fatalf("no template for %s: %v", ap, b)
+		return nil
+	}
+	id := mine("")["id"].(string)
+	if code, _, b := f.apDo("POST", "/v1/ap/state", token, map[string]any{"version": 1, "could_gateway": map[string]any{"firewall": true, "pppoe": false,
+		"modems": []any{map[string]any{"name": "wwan0", "roaming": false}}, "ports": []any{map[string]any{"name": "lan2", "on": true, "link": true, "speed": 1000}}}}, nil); code/100 != 2 {
+		t.Fatalf("state: %d %v", code, b)
+	}
+	if mine("")["ports"] != nil {
+		t.Fatal("ports said unasked")
+	}
+	got, _ := json.Marshal([]any{mine("?ports=" + id)["ports"], mine("?ports=" + id)["ports_from"]})
+	if string(got) != `[[{"aps":1,"modem":true,"name":"wwan0"},{"aps":1,"name":"lan2"}],1]` {
+		t.Fatalf("ports: %s", got)
+	}
+
+	ok(map[string]any{"kind": "set", "tree": "locations", "node": "example", "values": map[string]any{"gateways.modem.name": "Modem", "gateways.modem.how": "cellular", "gateways.fiber.name": "Fiber"}})
+	ok(map[string]any{"kind": "set-template", "template": id, "values": map[string]any{"exits.wwan0.use": "gateway", "exits.wwan0.profile": "modem", "exits.lan2.use": "backup", "exits.lan2.order": 1}})
+	port := func() any {
+		t.Helper()
+		res, err := compose.AP(f.log.Snapshot(), f.api.schema, hierarchy.NodeID(ap), f.api.reveal)
+		must(t, err)
+		if len(res.Problems) != 0 {
+			t.Fatalf("problems: %v", res.Problems)
+		}
+		for _, c := range res.Doc["gateway"].(map[string]any)["connections"].(map[string]any) {
+			if c := c.(map[string]any); c["order"] == 1.0 {
+				return c["port"]
+			}
+		}
+		return nil
+	}
+	if port() != "wwan0" {
+		t.Fatalf("the gateway is on %v", port())
+	}
+	move := map[string]any{"kind": "batch", "ops": []any{
+		map[string]any{"kind": "unset-template", "template": id, "paths": []string{"exits.wwan0.profile", "exits.lan2.order"}},
+		map[string]any{"kind": "set-template", "template": id, "values": map[string]any{"exits.wwan0.use": "none", "exits.lan2.use": "gateway", "exits.lan2.profile": "fiber"}}}}
+	if code, b := f.change("office", move); code != 403 {
+		t.Fatalf("one with no role there: %d %v", code, b)
+	}
+	if ok(move); port() != "lan2" {
+		t.Fatalf("moved to %v", port())
+	}
+
+	// A port the AP has not is said in the preview.
+	_, b := f.do("POST", "/v1/preview", "griff", map[string]any{"op": map[string]any{"kind": "batch", "ops": []any{
+		map[string]any{"kind": "set-template", "template": id, "values": map[string]any{"exits.lan2.use": "none", "exits.lan9.use": "gateway", "exits.lan9.profile": "fiber"}}}}})
+	if s := fmt.Sprint(b); !strings.Contains(s, "lan9") || !strings.Contains(s, ap) || !strings.Contains(fmt.Sprint(b["checks"]), "lan9") {
+		t.Fatalf("preview: %v", b)
+	}
+}

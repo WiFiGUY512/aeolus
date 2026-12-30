@@ -257,7 +257,7 @@ if [ "$auth" != "Bearer made-up-token" ]; then
 	exit
 fi
 case $path in
-/network/info) body='{"result":"ok","data":{"interfaces":[{"interface":"lo0","connected":false,"primary":false,"ipv4":{"address":["198.51.100.9/24"]}},{"interface":"end0","connected":true,"primary":true,"ipv4":{"address":["127.0.0.1/8"]}}]}}' ;;
+/network/info) body='{"result":"ok","data":{"interfaces":[{"interface":"lo0","connected":false,"primary":false,"ipv4":{"address":["198.51.100.9/24"]}},{"interface":"end0","connected":true,"primary":true,"ipv4":{"address":["127.0.0.1/8"]}},{"interface":"wlan0","connected":true,"primary":false,"ipv4":{"address":["192.168.77.5/24"]}}]}}' ;;
 /addons/self/info) body='{"result":"ok","data":{"network":{"8443/tcp":PORT}}}' ;;
 *) body='{"result":"error"}' ;;
 esac
@@ -265,8 +265,8 @@ printf 'HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\n%s' "$body"
 EOF
 sed -i "s/PORT/$port/" "$work/supervisor.sh"
 chmod 0755 "$work/supervisor.sh"
-# -lk keeps it listening: the app asks twice, one straight after the other,
-# and a listener started again for each is closed in between.
+# -lk keeps it listening: the app asks a few times, one straight after the
+# other, and a listener started again for each is closed in between.
 $rt run --platform "$platform" -d --name "$name" -p "127.0.0.1:$port:8443" -v "$vol:/data" -v "$work/supervisor.sh:/supervisor.sh:ro" \
 	-e SUPERVISOR_TOKEN=made-up-token -e AEOLUS_SUPERVISOR=127.0.0.1:8099 --entrypoint sh "$image" \
 	-c 'nc -lk -p 8099 -e /supervisor.sh & exec /usr/local/bin/aeolus-homeassistant' >/dev/null ||
@@ -278,6 +278,8 @@ ok "with no address set it takes this host's, and the published port, from a mad
 $rt exec "$name" su -s /bin/sh -- aeolus -c 'cat /proc/1/environ' | tr '\0' '\n' >"$work/process" || die "the manager's environment could not be read"
 grep -q '^AEOLUS_ADVERTISE=' "$work/process" || die "the manager's environment was not read"
 if grep -q 'SUPERVISOR_TOKEN\|made-up-token' "$work/process"; then die "the manager was handed the Supervisor's token"; fi
+grep -qx 'AEOLUS_FIND_NETWORKS=127.0.0.1/8,192.168.77.5/24' "$work/process" || die "the manager was not told this host's networks to look for access points on"
+ok "it is told this host's connected networks, and no others, to look for access points on"
 rm -f "$work/process"
 ok "the manager is not handed the Supervisor's token"
 

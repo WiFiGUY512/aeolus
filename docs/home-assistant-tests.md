@@ -11,7 +11,7 @@ Three more words say what kind of run it was. **Physical** is real hardware of t
 
 A build that succeeds is not a test, and no row here is one. One access point has been joined, once, with one client: the last table says what that showed, and what it did not.
 
-Last changed 2026-12-22. Aeolus v0.429.0 unless a row says otherwise.
+Last changed 2026-12-30. Aeolus v0.429.0 unless a row says otherwise.
 
 ## The container image
 
@@ -87,6 +87,8 @@ Run once, on 2026-12-20, with the access point's owner's say: an Arista C-200 (t
 | What | Result | Kind |
 |---|---|---|
 | The access point joined with the one line the manager's page gives | Passed: 15 s from the line to the agent running. It checked the manager's certificate against the fingerprint in the line, and then waited in New APs: its Wi-Fi went on as it was, clients and all, until it was moved into a site | **Physical** access point |
+| New APs searching for access points from the app, on Home Assistant OS 18.4 in a virtual machine, 2026-12-30, a build after v0.452.0 | Passed: it searched the virtual machine's own network, not Home Assistant's inner one, where every release to v0.452.0 looks. No access point is on that network, and none was listed. Asked to search the network the access points are on, it listed 7 devices that run OpenWrt | **Physical** devices, only looked for: none was signed in to |
+| An access point found there and adopted with a click, from the app | Untested. It was done with a manager outside Home Assistant, on a virtual access point (decision 0474) | |
 | Adopted: moved into a site | Passed: running what the manager gave it 25 s later | The same |
 | A test network of the site (WPA2, on a VLAN), broadcast, and a client on it | Passed: the access point said it ran the change 60 s after it was made, with the network on the air on both bands; the client joined in under a second and had its address 2 s later | **Physical** access point and client |
 | From the join line to a client online | 5 minutes 14 seconds, the time between steps included; the access point's own part of it was about 100 seconds | The same. Not the published steps on a clean Home Assistant: see the next row |

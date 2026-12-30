@@ -33,9 +33,17 @@ APs check the same fingerprint, and are stricter than a browser: an AP only ever
 
 ## Adding an access point
 
-The AP runs OpenWrt, is on the same network as Home Assistant, and can reach it on TCP port 8443.
+The AP runs OpenWrt 24.10 or later, is on the same network as Home Assistant, and can reach it on TCP port 8443.
 
-The app's **Log** tab shows a line to run on the AP, each time the app starts. This step needs a shell on the AP as root, over SSH, once per AP; OpenWrt 24.10 or later. It looks like this, with your own address and fingerprint:
+1. In Aeolus, open **New APs**. **Found on your network** lists the OpenWrt APs on Home Assistant's own network; the search takes a few seconds and signs in to nothing.
+2. Click **Adopt** beside the AP. If it has a root password, Aeolus asks for it and does not keep it.
+3. Pick a site, and adopt. The AP installs the Aeolus agent, joins, and takes that site's networks.
+
+An AP on another network is not listed by itself: enter its address, or its network, on the same page.
+
+### Or by hand, from a shell on the AP
+
+The app's **Log** tab shows a line to run on the AP as root, over SSH, each time the app starts. It looks like this, with your own address and fingerprint:
 
 ```sh
 wget -qO- --no-check-certificate https://192.0.2.10:8443/install | sh -s -- -f <fingerprint>
@@ -100,7 +108,7 @@ To see your Wi-Fi inside Home Assistant, add the **Aeolus Wi-Fi Manager integrat
 
 Compared with the manager installed on Debian, Ubuntu or Proxmox:
 
-- **Finding the manager by name** (`aeolus.local`, multicast DNS) is off. APs are joined with the line above.
+- **Finding the manager by name** (`aeolus.local`, multicast DNS) is off. APs are found by searching the network, as above.
 - **The DHCP relay listener** is off, and **the option 224 listener** (TCP 15002) is not published.
 - **TFTP,** for moving some APs to OpenWrt, is not included.
 - **The manager's own updater** is off: Home Assistant updates the app.

@@ -35,8 +35,13 @@ type Found struct {
 // Networks are the manager's own private IPv4 networks, each at most a /22:
 // of a larger one, the /24 the manager is in; and the /24 of each of aps, the
 // APs it has, where that is private too: a new AP is often put beside them,
-// on a network the manager reaches but is not on.
-func Networks(aps []netip.Addr) []netip.Prefix {
+// on a network the manager reaches but is not on. Where told is given it
+// stands for the manager's own: in a container those are the container
+// host's private ones, with no AP on them.
+func Networks(told []netip.Prefix, aps []netip.Addr) []netip.Prefix {
+	if len(told) > 0 {
+		return searched(told, aps)
+	}
 	addrs, _ := net.InterfaceAddrs() // with none to be had, the APs' stand
 	var ps []netip.Prefix
 	for _, a := range addrs {
@@ -45,6 +50,25 @@ func Networks(aps []netip.Addr) []netip.Prefix {
 		}
 	}
 	return searched(ps, aps)
+}
+
+// Told reads the networks to search in place of the manager's own, comma
+// between, each as a network or as a host's address on it: 192.168.1.0/24 or
+// 192.168.1.5/24. What is no private IPv4 network is passed over later, as
+// one of the manager's own is.
+func Told(s string) ([]netip.Prefix, error) {
+	var out []netip.Prefix
+	for _, f := range strings.Split(s, ",") {
+		if f = strings.TrimSpace(f); f == "" {
+			continue
+		}
+		p, err := netip.ParsePrefix(f)
+		if err != nil {
+			return nil, fmt.Errorf("%q: a network is written as 192.168.5.0/24", f)
+		}
+		out = append(out, p)
+	}
+	return out, nil
 }
 
 func searched(ps []netip.Prefix, aps []netip.Addr) []netip.Prefix {

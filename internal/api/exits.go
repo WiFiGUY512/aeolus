@@ -248,3 +248,62 @@ func exitsOf(c call, st *change.State) []map[string]any {
 	})
 	return out
 }
+
+// templatePorts gathers the ports and modems the APs that take one template
+// say a way out could be on (0481), for its page to offer: each AP of a
+// model has the same, but for the one its cable to the network is in.
+type templatePorts struct {
+	template string
+	from     int // how many APs have said theirs
+	on       map[string]int
+	modem    map[string]bool
+}
+
+func newTemplatePorts(template string) *templatePorts {
+	return &templatePorts{template: template, on: map[string]int{}, modem: map[string]bool{}}
+}
+
+// add takes in what an AP last said it has.
+func (p *templatePorts) add(s *Server, ap hierarchy.NodeID) error {
+	st, err := s.conds.LatestState(ap)
+	if err != nil || st == nil {
+		return err
+	}
+	var report struct {
+		CouldGateway *couldGateway `json:"could_gateway"`
+	}
+	if json.Unmarshal(st.Report, &report) != nil || report.CouldGateway == nil {
+		return nil
+	}
+	p.from++
+	for _, m := range report.CouldGateway.Modems {
+		p.on[m.Name]++
+		p.modem[m.Name] = true
+	}
+	for _, x := range report.CouldGateway.Ports {
+		p.on[x.Name]++
+	}
+	return nil
+}
+
+// list is them, the modems first: {name, modem?, aps}, aps how many have it.
+func (p *templatePorts) list() []map[string]any {
+	out := []map[string]any{}
+	for name, n := range p.on {
+		one := map[string]any{"name": name, "aps": n}
+		if p.modem[name] {
+			one["modem"] = true
+		}
+		out = append(out, one)
+	}
+	slices.SortFunc(out, func(a, b map[string]any) int {
+		if (a["modem"] == nil) != (b["modem"] == nil) {
+			if a["modem"] != nil {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a["name"].(string), b["name"].(string))
+	})
+	return out
+}
