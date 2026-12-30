@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/WiFiGUY512/aeolus/internal/change"
 	"github.com/WiFiGUY512/aeolus/internal/hierarchy"
 	"github.com/WiFiGUY512/aeolus/internal/onboard"
 )
@@ -115,22 +116,33 @@ func TestAdoptAdded(t *testing.T) {
 	}
 	macs := []string{"02:00:00:00:77:99", "bc:ff:4d:02:26:7a"}
 	must(t, f.api.adds.begin(at, "griff", ""))
-	must(t, f.api.adoptAdded(at, macs, "griff", "", ""))
+	must(t, f.api.adoptAdded(at, macs, "griff", "", "", ""))
 	if !f.log.Snapshot().Org.Locations.InIsolated(id) {
 		t.Fatal("with no site it left New APs")
 	}
-	if err := f.api.adoptAdded(at, macs, "claude", "nowhere", ""); err == nil {
+	if err := f.api.adoptAdded(at, macs, "claude", "nowhere", "", ""); err == nil {
 		t.Error("adopted into a site that is not there")
 	}
 	site := f.log.Snapshot().Org.Locations.Root()
-	must(t, f.api.adoptAdded(at, macs, "griff", site, ""))
+	must(t, f.api.adoptAdded(at, macs, "griff", site, "Kitchen AP", ""))
 	if parent() != site || f.api.adds.all()[0].AP != string(id) {
 		t.Errorf("in %s, want %s: %+v", parent(), site, f.api.adds.all())
 	}
-	if err := f.api.adoptAdded(at, macs, "griff", site, ""); err == nil {
+	// It is named, and its hostname is what it came with (0476).
+	st := f.log.Snapshot()
+	n, _ := st.Org.Locations.Node(id)
+	if h := change.HostnameOf(st.Org.Locations, id); n.Name != "Kitchen AP" || h == "" || strings.Contains(h, "Kitchen") {
+		t.Errorf("named %q, its hostname %q", n.Name, h)
+	}
+	for name, want := range map[string]int{"kitchen ap": 409, "two\nlines": 400} {
+		if code, _ := f.do("POST", "/v1/add/join", "griff", map[string]any{"address": "10.0.0.5", "host_key": "k", "site": string(site), "name": name}); code != want {
+			t.Errorf("another named %q: %d, want %d", name, code, want)
+		}
+	}
+	if err := f.api.adoptAdded(at, macs, "griff", site, "Kitchen AP", ""); err == nil {
 		t.Error("an AP adopted before was moved")
 	}
-	if err := f.api.adoptAdded(at, macs[:1], "griff", site, ""); err == nil {
+	if err := f.api.adoptAdded(at, macs[:1], "griff", site, "", ""); err == nil {
 		t.Error("one that never enrolled")
 	}
 	for _, s := range []string{"nowhere", "landing-zone", string(id)} {

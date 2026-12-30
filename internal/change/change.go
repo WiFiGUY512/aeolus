@@ -217,6 +217,11 @@ type Op struct {
 	// place (0223).
 	With hierarchy.NodeID `json:"with,omitempty"`
 
+	// Hostname is what a rename of an AP leaves its hostname as, where the
+	// AP had none of its own (0476). The manager fills it in (Complete);
+	// one logged before 0476 has none, and changed the hostname too.
+	Hostname string `json:"hostname,omitempty"`
+
 	// Builtins is which set of built-in folders add-builtins makes, an index
 	// into builtinSets: none, as every entry before 0333 was, is 0032's.
 	// The manager makes today's, BuiltinsNow; an older one is still taken,
@@ -315,8 +320,8 @@ var (
 	ErrNoPassword  = errors.New("set-password needs the password's hash")
 	ErrNoOwner     = errors.New("set-owner says whether the account is an owner (owner: true or false)")
 	ErrNoConcID    = errors.New("change needs a concentrator")
-	ErrBadName     = errors.New("a site's or a profile's name is 1 to 64 characters, none of them control characters")
-	ErrBadHostname = errors.New("an AP's name is its hostname (0076): letters, digits and hyphens, 1 to 63 of them, starting and ending with a letter or digit")
+	ErrBadName     = errors.New("a name is 1 to 64 characters, none of them control characters")
+	ErrBadHostname = errors.New("a hostname is letters, digits and hyphens, 1 to 63 of them, starting and ending with a letter or digit")
 	ErrNameTaken   = errors.New("another AP has that name")
 	ErrInUse       = errors.New("still in use")
 	ErrFull        = fmt.Errorf("New APs holds %d APs, its limit: adopt or remove some before more can enroll", LandingZoneLimit)
@@ -699,23 +704,32 @@ func folderName(name string) error {
 	return nil
 }
 
-// hostnameRE is a hostname label (RFC 1123): what an AP's name must be (0076).
-var hostnameRE = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`)
-
-// rename renames a folder or an AP (0076). An AP's name is its hostname, so
-// it must be one, and no other AP's.
+// rename renames a folder or an AP (0076). An AP's name is any a folder may
+// have, but no other AP's, and its hostname stays as it is (0476); a rename
+// logged before that made its name its hostname, and must be one.
 func rename(t *hierarchy.Tree, op Op) (Effect, error) {
 	n, ok := t.Node(op.Node)
 	if !ok {
 		return Effect{}, fmt.Errorf("%w: %s", hierarchy.ErrNotFound, op.Node)
 	}
 	if n.Kind == hierarchy.KindAP {
-		if !hostnameRE.MatchString(op.Name) {
-			return Effect{}, ErrBadHostname
+		_, own := t.Own(op.Node, HostnamePath)
+		if op.Hostname == "" && !own {
+			if !hostnameRE.MatchString(op.Name) {
+				return Effect{}, ErrBadHostname
+			}
+		} else if err := folderName(op.Name); err != nil {
+			return Effect{}, err
 		}
-		for _, ap := range t.APs() {
-			if other, _ := t.Node(ap); ap != op.Node && strings.EqualFold(other.Name, op.Name) {
-				return Effect{}, fmt.Errorf("%w: %s", ErrNameTaken, ap)
+		if err := NameFree(t, op.Node, op.Name); err != nil {
+			return Effect{}, err
+		}
+		if op.Hostname != "" && !own {
+			if !hostnameRE.MatchString(op.Hostname) {
+				return Effect{}, ErrBadHostname
+			}
+			if err := t.Set(op.Node, HostnamePath, op.Hostname); err != nil {
+				return Effect{}, err
 			}
 		}
 	} else if err := folderName(op.Name); err != nil {
@@ -723,6 +737,20 @@ func rename(t *hierarchy.Tree, op Op) (Effect, error) {
 	}
 	old, err := t.Rename(op.Node, op.Name)
 	return Effect{Before: old, After: op.Name}, err
+}
+
+// NameFree says whether node, or an AP yet to come, may be called name: a
+// name as a folder's, and no other AP's, whatever its case.
+func NameFree(t *hierarchy.Tree, node hierarchy.NodeID, name string) error {
+	if err := folderName(name); err != nil {
+		return err
+	}
+	for _, ap := range t.APs() {
+		if other, _ := t.Node(ap); ap != node && strings.EqualFold(other.Name, name) {
+			return fmt.Errorf("%w: %s", ErrNameTaken, ap)
+		}
+	}
+	return nil
 }
 
 // GatewayPath is where the settings of an AP's job as the internet gateway
@@ -741,6 +769,11 @@ func set(t *hierarchy.Tree, op Op) (Effect, error) {
 		if op.Tree == Locations && (f.Path == GatewayPath || strings.HasPrefix(string(f.Path), GatewayPath+".")) {
 			if n, ok := t.Node(op.Node); ok && n.Kind != hierarchy.KindAP {
 				return Effect{}, ErrGatewayAP
+			}
+		}
+		if op.Tree == Locations && f.Path == HostnamePath {
+			if n, ok := t.Node(op.Node); ok && n.Kind != hierarchy.KindAP {
+				return Effect{}, ErrHostnameAP
 			}
 		}
 		v, err := decode(f.Value)

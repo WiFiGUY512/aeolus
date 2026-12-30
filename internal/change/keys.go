@@ -208,6 +208,10 @@ func GuardIn(s *State, op Op) error {
 	if err := newNetworks(s, op); err != nil {
 		return err
 	}
+	// So is a hostname its AP's (0476).
+	if err := newHostnames(s, op); err != nil {
+		return err
+	}
 	switch op.Kind {
 	case AddKey, SetKey:
 		if f, ok := networkFields(s, op.Node, op.Network); ok && f["radius.passphrases"] == true {

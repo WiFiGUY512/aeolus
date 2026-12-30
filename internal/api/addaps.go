@@ -420,7 +420,8 @@ func (s *Server) addLook(w http.ResponseWriter, r *http.Request, c call) error {
 }
 
 // addJoin has an AP join: POST /v1/add/join {address, host_key, user,
-// password, uplink, site}, uplink its port's name where it could not tell.
+// password, uplink, site, name}, uplink its port's name where it could not
+// tell, name what to call it, where not as its hostname (0476).
 // It answers at once; GET /v1/add says how it goes. Once joined, the AP is
 // moved into site, in the name of who asked; with none, it waits in New APs,
 // as any that enrolls does (0033).
@@ -432,6 +433,7 @@ func (s *Server) addJoin(w http.ResponseWriter, r *http.Request, c call) error {
 		addTarget
 		Uplink string `json:"uplink"`
 		Site   string `json:"site"`
+		Name   string `json:"name"`
 	}
 	if err := readJSON(r, &body); err != nil {
 		return err
@@ -450,6 +452,16 @@ func (s *Server) addJoin(w http.ResponseWriter, r *http.Request, c call) error {
 			return &apiError{http.StatusForbidden, "adopting an AP into that site needs the aps right there"}
 		}
 	}
+	body.Name = strings.TrimSpace(body.Name)
+	if body.Name != "" {
+		// Told now, not after minutes of joining.
+		if body.Site == "" {
+			return badRequest("name: an AP is named as it is adopted into a site")
+		}
+		if err := change.NameFree(c.state.Org.Locations, "", body.Name); err != nil {
+			return err
+		}
+	}
 	fp := s.fingerprint()
 	if fp == "" || !hostRE.MatchString(r.Host) {
 		return &apiError{http.StatusConflict, "this manager has no certificate, or no address, to give an AP"}
@@ -464,7 +476,7 @@ func (s *Server) addJoin(w http.ResponseWriter, r *http.Request, c call) error {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), addLimit)
 		defer cancel()
-		err := s.addRun(ctx, t, onboard.Manager{URL: url, Fingerprint: fp, Script: script}, body.Uplink, c.actor, hierarchy.NodeID(body.Site))
+		err := s.addRun(ctx, t, onboard.Manager{URL: url, Fingerprint: fp, Script: script}, body.Uplink, c.actor, hierarchy.NodeID(body.Site), body.Name)
 		s.adds.end(t.Addr, err)
 		slog.Info("adding an AP is over", "address", t.Addr, "err", err)
 	}()
@@ -473,8 +485,8 @@ func (s *Server) addJoin(w http.ResponseWriter, r *http.Request, c call) error {
 }
 
 // addRun brings the AP to the firmware its site names, joins it and adopts it
-// into site, if one is named. What the page was told is asked again here.
-func (s *Server) addRun(ctx context.Context, t onboard.Target, m onboard.Manager, uplink string, actor access.AccountID, site hierarchy.NodeID) error {
+// into site, if one is named, as name, if it has one. What the page was told is asked again here.
+func (s *Server) addRun(ctx context.Context, t onboard.Target, m onboard.Manager, uplink string, actor access.AccountID, site hierarchy.NodeID, name string) error {
 	at := t.Addr // what the page knows it by, wherever it comes back
 	ap, err := onboard.Look(ctx, t)
 	if err != nil {
@@ -498,12 +510,13 @@ func (s *Server) addRun(ctx context.Context, t onboard.Target, m onboard.Manager
 	if t.Addr != at {
 		slog.Info("the AP came back at another address", "address", at, "now", t.Addr)
 	}
-	return s.adoptAdded(at, ap.MACs, actor, site, log)
+	return s.adoptAdded(at, ap.MACs, actor, site, name, log)
 }
 
 // adoptAdded moves the AP that has just joined, known by one of macs, into
-// site in actor's name; with no site, it stays in New APs.
-func (s *Server) adoptAdded(addr netip.AddrPort, macs []string, actor access.AccountID, site hierarchy.NodeID, log string) error {
+// site in actor's name, and calls it name, if that is not empty; with no
+// site, it stays in New APs.
+func (s *Server) adoptAdded(addr netip.AddrPort, macs []string, actor access.AccountID, site hierarchy.NodeID, name, log string) error {
 	state := s.log.Snapshot()
 	for _, mac := range macs {
 		id := knownAs(state, mac)
@@ -522,6 +535,13 @@ func (s *Server) adoptAdded(addr netip.AddrPort, macs []string, actor access.Acc
 		// the person's rights as they are now, and the site as it is.
 		if _, err := s.log.Commit(string(actor), "", change.Op{Kind: change.Move, Tree: change.Locations, Node: id, Parent: site}); err != nil {
 			return fmt.Errorf("it has joined, and waits in New APs: it could not be adopted: %w", err)
+		}
+		// Named once it is in its site, where the person may name it. Its
+		// hostname stays as it is (0476), so this changes no config.
+		if n, _ := s.log.Snapshot().Org.Locations.Node(id); name != "" && name != n.Name {
+			if _, err := s.log.Commit(string(actor), "", change.Op{Kind: change.Rename, Tree: change.Locations, Node: id, Name: name}); err != nil {
+				return fmt.Errorf("it is adopted, but could not be named %q: %w", name, err)
+			}
 		}
 		NewKinds(s.log)
 		return nil

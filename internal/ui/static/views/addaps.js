@@ -53,9 +53,9 @@ function make() {
 			row.add = a;
 		}
 		const fresh = r.found.filter((f) => !f.ap).length;
-		said.replaceChildren(searching ? 'Looking for APs…'
-			: !r.networks.length ? 'The manager is on no private network it can search. Add an AP by its address.'
-				: `${fresh ? '' : 'No new APs found. '}The manager looks on its own networks and its APs’ by itself: ${r.networks.join(', ')}.`);
+		said.replaceChildren(searching ? 'Scanning…'
+			: !r.networks.length ? 'No private network to scan. Enter an AP’s address.'
+				: `${fresh ? '' : 'No new APs. '}Scanned: ${r.networks.join(', ')}.`);
 		draw();
 		if ([...rows.values()].some((x) => x.add?.state === 'running')) follow();
 		return done;
@@ -97,7 +97,7 @@ function make() {
 		const a = address.value.trim();
 		if (!a) return;
 		one.disabled = true;
-		said.replaceChildren(a.includes('/') ? `Looking on ${a}…` : `Asking ${a}…`);
+		said.replaceChildren(`Scanning ${a}…`);
 		try {
 			const { found } = await post('/v1/add/find', { address: a });
 			if (a.includes('/')) {
@@ -120,7 +120,7 @@ function make() {
 		one.disabled = false;
 		draw();
 	};
-	const one = h('button', { type: 'button', class: 'button', onclick: at }, 'Look there');
+	const one = h('button', { type: 'button', class: 'button', onclick: at }, 'Scan');
 
 	const login = (row) => ({ address: row.found.address, host_key: row.found.host_key, user: row.user?.value || 'root', password: row.password?.value || '' });
 
@@ -139,7 +139,7 @@ function make() {
 			if (/refused that user/.test(e.message) && !row.ask) {
 				row.ask = true;
 				row.user = h('input', { type: 'text', value: 'root', maxlength: 64, autocomplete: 'off', 'aria-label': 'User' });
-				row.password = h('input', { type: 'password', maxlength: 256, autocomplete: 'new-password', placeholder: 'its password', 'aria-label': 'Password' });
+				row.password = h('input', { type: 'password', maxlength: 256, autocomplete: 'new-password', placeholder: 'password', 'aria-label': 'Password' });
 			}
 		}
 		row.busy = false;
@@ -153,7 +153,7 @@ function make() {
 		row.error = '';
 		draw();
 		try {
-			await post('/v1/add/join', { ...login(row), uplink: row.port?.value || '', site: row.site.value });
+			await post('/v1/add/join', { ...login(row), uplink: row.port?.value || '', site: row.site?.value || '', name: row.name?.value.trim() || '' });
 			row.add = { state: 'running', step: 'signing in', log: '', ports: [] };
 			follow();
 		} catch (e) {
@@ -173,33 +173,34 @@ function make() {
 	// cells are what is known of an AP, and what to do next.
 	const cells = (row) => {
 		const f = row.found;
-		if (f.ap && !row.add) return [['In Aeolus already: ', link(`/aps/${encodeURIComponent(f.ap)}`, f.name)], null];
+		if (f.ap && !row.add) return [['Already managed: ', link(`/aps/${encodeURIComponent(f.ap)}`, f.name)], null];
 		const bad = row.error && h('div', { class: 'error' }, row.error);
 		if (row.busy) return ['Signing in…', null];
 		const a = row.add;
 		if (a) {
-			const log = a.log && h('details', null, h('summary', null, 'What it said'), h('pre', { class: 'log' }, a.log));
+			const log = a.log && h('details', null, h('summary', null, 'Log'), h('pre', { class: 'log' }, a.log));
 			if (a.state === 'running') return [[`${a.step[0].toUpperCase()}${a.step.slice(1)}…`, log], null];
-			if (a.state === 'done') return [['Adopted', a.site && ` into ${ctx.name('locations', a.site)}`, '. ', a.ap && link(`/aps/${encodeURIComponent(a.ap)}`, 'Open it'), log], null];
+			if (a.state === 'done') return [['Adopted', a.site && ` into ${ctx.name('locations', a.site)}`, '. ', a.ap && link(`/aps/${encodeURIComponent(a.ap)}`, 'Open AP'), log], null];
 			if (a.ports.length) {
 				row.port ||= h('select', { 'aria-label': 'Uplink port' }, a.ports.map((p) => h('option', { value: p }, p)));
-				return [['Which of its ports is the cable to your network in? ', row.port, bad], [button('Go on', () => adopt(row), true), ' ', forget(row)]];
+				return [['Uplink port: ', row.port, bad], [button('Continue', () => adopt(row), true), ' ', forget(row)]];
 			}
-			return [[h('div', { class: 'error' }, a.error), log], button('Try again', () => look(row))];
+			return [[h('div', { class: 'error' }, a.error), log], button('Retry', () => look(row))];
 		}
-		if (row.ask) return [['It has a password: ', row.user, ' ', row.password, bad], [button('Sign in', () => look(row), true), ' ', forget(row)]];
+		if (row.ask) return [['Login: ', row.user, ' ', row.password, bad], [button('Sign in', () => look(row), true), ' ', forget(row)]];
 		if (row.look) {
 			const { ap, ready, why, packages } = row.look;
 			const it = [h('strong', null, ap.model || ap.board || 'An AP'), h('div', { class: 'sub' }, ap.description || ap.release)];
-			if (!ready) return [[it, h('div', { class: 'error' }, `Cannot be adopted: ${why}.`)], [button('Look again', () => look(row)), ' ', forget(row)]];
+			if (!ready) return [[it, h('div', { class: 'error' }, `Cannot be adopted: ${why}.`)], [button('Retry', () => look(row)), ' ', forget(row)]];
+			row.name ||= h('input', { type: 'text', maxlength: 64, placeholder: 'optional', 'aria-label': 'Name' });
 			row.site ||= h('select', { 'aria-label': 'Site', onchange: draw }, sites.map((s) => h('option', { value: s.id }, s.path)));
-			return [[it, h('label', null, 'Site ', row.site),
-				packages === 'unknown' && h('div', { class: 'sub' }, 'Whether its build’s packages are to be had could not be checked.'),
-				row.look.updates[row.site.value] && h('div', { class: 'sub' }, `It is updated to ${row.look.updates[row.site.value]} first, and restarts once.`),
-				ap.no_password && h('div', { class: 'sub' }, 'It has no root password.'), bad],
+			return [[it, h('label', { title: 'What Aeolus calls this AP. Its hostname does not change. Empty: its hostname.' }, 'Name ', row.name), ' ', h('label', null, 'Site ', row.site),
+				packages === 'unknown' && h('div', { class: 'sub' }, 'Package feed for this build could not be checked.'),
+				row.look.updates[row.site.value] && h('div', { class: 'sub' }, `Firmware is updated to ${row.look.updates[row.site.value]} first (one restart).`),
+				ap.no_password && h('div', { class: 'sub' }, 'No root password set.'), bad],
 			[button('Adopt', () => adopt(row), true), ' ', forget(row)]];
 		}
-		return [[f.says || (f.openwrt ? 'OpenWrt' : 'May be OpenWrt'), bad], button('Adopt…', () => look(row), true)];
+		return [[f.says || (f.openwrt ? 'OpenWrt' : 'Possibly OpenWrt'), bad], button('Adopt…', () => look(row), true)];
 	};
 
 	const draw = () => {
@@ -210,7 +211,7 @@ function make() {
 	};
 
 	return { open, el: h('section', { class: 'panel' },
-		h('h2', null, 'Found on your network', h('span', { class: 'note' }, 'APs running OpenWrt that are not in Aeolus yet')),
+		h('h2', null, 'Found on your network', h('span', { class: 'note' }, 'OpenWrt devices not yet managed')),
 		said, list,
-		h('p', { class: 'sub pad' }, 'On another network? Its address, or the whole network, as 192.168.5.0/24: ', address, ' ', one)) };
+		h('p', { class: 'sub pad' }, 'Scan an address or a network (/22 to /30): ', address, ' ', one)) };
 }

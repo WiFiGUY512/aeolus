@@ -481,12 +481,13 @@ func status(err error) int {
 		return http.StatusGone
 	case errors.Is(err, access.ErrInviteUsed), errors.Is(err, access.ErrInviteRevoked):
 		return http.StatusConflict
-	case errors.Is(err, access.ErrInviteGives), errors.Is(err, change.ErrNoExpiry), errors.Is(err, change.ErrBadNote), errors.Is(err, change.ErrBadName):
+	case errors.Is(err, access.ErrInviteGives), errors.Is(err, change.ErrNoExpiry), errors.Is(err, change.ErrBadNote), errors.Is(err, change.ErrBadName),
+		errors.Is(err, change.ErrBadHostname), errors.Is(err, change.ErrHostnameAP):
 		return http.StatusBadRequest
 	case errors.Is(err, library.ErrNoConcentrator), errors.Is(err, library.ErrNoVNI), errors.Is(err, keys.ErrNoKey),
 		errors.Is(err, library.ErrNoTemplate), errors.Is(err, library.ErrNoLogin):
 		return http.StatusNotFound
-	case errors.Is(err, library.ErrTemplateExists):
+	case errors.Is(err, library.ErrTemplateExists), errors.Is(err, change.ErrNameTaken), errors.Is(err, change.ErrHostnameTaken):
 		return http.StatusConflict
 	case errors.Is(err, change.ErrBadKey), errors.Is(err, change.ErrNotNewNetwork):
 		return http.StatusBadRequest

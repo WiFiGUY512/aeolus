@@ -11,6 +11,7 @@ import { becomes } from './follow.js';
 import { OTHER_RADIO_PATHS } from './otherradios.js';
 
 const MORE = 'Management and more';
+const HOSTNAME = 'system.hostname';
 
 // The order system fields are offered in. Any other the schema has, such as
 // management addressing, which can cut an AP off if it is wrong, folds away
@@ -94,12 +95,14 @@ export function systemNote(paths) {
 // (0202), it has no Review of its own: what it changes is a draft of the
 // page's, and its Cancel drops it.
 export function systemEditor(ctx, d, here, nodeName, fields, box, some) {
-	const sections = some?.sections || SECTIONS;
+	// A hostname is one AP's own (0476).
+	const ap = ctx.trees.locations.nodes.get(here)?.kind === 'ap';
+	const sections = some?.sections || (ap ? [['Hostname', [HOSTNAME]], ...SECTIONS] : SECTIONS);
 	const placed = new Set(sections.flatMap(([, paths]) => paths));
 	// What is set of the radios beside the Wi-Fi's is under Radios (0386).
 	// The switches the manager reads, and the login each is read with, are
 	// picked under Wired, Switches (0440).
-	const rest = some?.sections ? [] : Object.keys(d.fields).filter((p) => p.startsWith('system.') && !p.startsWith('system.switches.') && !placed.has(p) && !OTHER_RADIO_PATHS.has(p)).sort();
+	const rest = some?.sections ? [] : Object.keys(d.fields).filter((p) => p.startsWith('system.') && !p.startsWith('system.switches.') && !placed.has(p) && p !== HOSTNAME && !OTHER_RADIO_PATHS.has(p)).sort();
 	const { body, inputs, rows } = fieldsForm(d, [...sections, [MORE, rest]], fields, here, MORE);
 	const snmpOn = rows.get('system.snmp.enabled')?.it.el;
 	const sync = () => {

@@ -17,6 +17,7 @@ const HEALTH = { weak_signal: 'Weak at or under', slow_rate: 'Slow under', resen
 const HEALTH_UNIT = { weak_signal: ' dBm', slow_rate: ' Mbit/s', resent: '%', rejoins: ' times an hour' };
 
 const SYSTEM = {
+	'hostname': 'Hostname',
 	'country': 'Country', 'tz': 'Time zone', 'ntp': 'NTP servers', 'poll': 'Poll interval', 'agent': 'Agent version',
 	'firmware.releases': 'Firmware the APs run', 'firmware.windows': 'Hours to flash in',
 	'mail.host': 'Mail server', 'mail.port': 'Mail server port', 'mail.security': 'Mail security', 'mail.user': 'Mail user', 'mail.password': 'Mail password', 'mail.from': 'Mail from',
@@ -171,6 +172,7 @@ export function hint(path) {
 // less is generally more". The schema's description, the whole of it, is
 // for the API; a field with no tip shows that.
 const TIPS = {
+	'system.hostname': 'What DHCP, DNS, LLDP and the AP’s own log call it. Its name in Aeolus is apart: changing one leaves the other.',
 	'network.*.ssid': 'The name people pick from their device’s list of Wi-Fi networks.',
 	'network.*.security': 'How a device proves it may join. WPA2/WPA3 suits most places: newer devices use WPA3, older ones WPA2. 6 GHz takes WPA3 or OWE only. Enterprise signs each person in with an account of their own, through a RADIUS server.',
 	'network.*.passphrase': 'The password every device types to join. Twelve characters or more is wise. Changed, every device must be given the new one.',

@@ -57,6 +57,10 @@ func TemplateFieldOK(p hierarchy.Path) bool {
 	if s == "system.agent" || strings.HasPrefix(s, "system.agent.") {
 		return false
 	}
+	// Nor a hostname, one AP's own (0476).
+	if p == HostnamePath {
+		return false
+	}
 	// Nor the firmware the manager flashes (0367): a folder's releases
 	// already go to each AP by its board.
 	if strings.HasPrefix(s, "system.firmware.") {

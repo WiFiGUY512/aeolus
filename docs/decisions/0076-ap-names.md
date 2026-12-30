@@ -1,6 +1,6 @@
 # 0076. An AP's name is its hostname
 
-- Status: Accepted
+- Status: Accepted. Superseded in part by 0476: an AP's name is apart from its hostname
 - Date: 2026-10-05
 - Proposed by: Griff: change an AP's hostname from the APs tab. Written up by Claude, and accepted with the merge
 - Refines: 0032, 0040, 0075

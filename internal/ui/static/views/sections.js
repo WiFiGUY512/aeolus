@@ -47,7 +47,7 @@ export async function configs(aps) {
 // The rest is a step away: a radio says its clients, and what Aeolus sets
 // for it, to whoever points at it; the AP's own page has everything. With
 // automatic channels each AP picks its own (0045), within the band's
-// channel set. With canEdit, each AP can be renamed, its hostname with it,
+// channel set. With canEdit, each AP can be renamed,
 // and moved to another folder (0076).
 //
 // agentChip is an AP's agent (0079) where it is not the release it should
@@ -247,6 +247,8 @@ export async function systemSection(ctx, here, page, edit, live, shared) {
 	const certificate = here === ctx.trees.locations.root && ctx.update ? await certificatePanel() : null;
 	// Maintenance (0218) is set here too, beside where alerts are sent.
 	const sys = only(page.fields, (p) => (p.startsWith('system.') || p.startsWith('notify.') || p.startsWith('maintenance.') || p.startsWith('health.')) && !OTHER_RADIO_PATHS.has(p));
+	// An AP's hostname is its name's, made one, until it has its own (0476).
+	if (page.node.kind === 'ap') sys['system.hostname'] ||= { value: page.node.name.replace(/[^A-Za-z0-9-]/g, '-').replace(/^-+|-+$/g, ''), origin: 'baseline' };
 	const panels = (save, d) => (Object.keys(sys).length
 		? fieldPanels(ctx, 'locations', here, sys, edit && d ? { ...edit, schema: d } : edit, save)
 		: h('div', { class: 'banner info' }, 'No system settings here.'));

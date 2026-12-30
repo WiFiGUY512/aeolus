@@ -21,6 +21,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "hostname": { "type": "string", "pattern": "^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$", "description": "The AP's hostname (0476), as DHCP, DNS, LLDP and its log have it: one AP's own, set on the AP. Unset, it is the AP's name with any other character a hyphen. Renaming the AP does not change it." },
         "country": { "type": "string", "pattern": "^[A-Z]{2}$", "x-aeolus-enum": "countries", "description": "Regulatory country, ISO 3166 alpha-2: one of tzdata's list (0074)." },
         "tz": { "type": "string", "minLength": 1, "maxLength": 64, "x-aeolus-enum": "zones", "description": "IANA time zone, such as America/Chicago: one of Aeolus's table, which gives each its rule for the AP's clock (0074)." },
         "ntp": { "type": "array", "items": { "$ref": "#/$defs/host" }, "maxItems": 4 },

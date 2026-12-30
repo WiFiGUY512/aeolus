@@ -178,15 +178,14 @@ func AP(s *change.State, sch *schema.Schema, ap hierarchy.NodeID, reveal Reveal)
 		}
 	}
 
+	delete(fields, string(change.HostnamePath)) // ap.hostname says it
 	doc, err := schema.Assemble(fields, reveal)
 	if err != nil {
 		return Result{}, err
 	}
-	// The AP's name is its hostname (0076).
-	if n, ok := s.Org.Locations.Node(ap); ok {
-		if h := Hostname(n.Name); h != "" {
-			doc["ap"] = map[string]any{"hostname": h}
-		}
+	// Its hostname (0476), in the place every agent looks for it.
+	if h := change.HostnameOf(s.Org.Locations, ap); h != "" {
+		doc["ap"] = map[string]any{"hostname": h}
 	}
 	doc = jsonShape(doc)
 	gatewayPorts(doc)
@@ -237,24 +236,6 @@ func markHomes(doc map[string]any, ap hierarchy.NodeID) {
 			keep["here"] = true
 		}
 	}
-}
-
-// Hostname makes an AP's name a hostname (0076): letters, digits and
-// hyphens, any other character turned into a hyphen, at most 63, with no
-// hyphen at either end. A name a rename gave is one already; one from
-// before may not be.
-func Hostname(name string) string {
-	b := []byte(name)
-	for i, c := range b {
-		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-') {
-			b[i] = '-'
-		}
-	}
-	h := strings.Trim(string(b), "-")
-	if len(h) > 63 {
-		h = strings.TrimRight(h[:63], "-")
-	}
-	return h
 }
 
 // DefaultProbeInterval is the seconds between a tunnel's probes when none

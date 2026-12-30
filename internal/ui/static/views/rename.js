@@ -1,14 +1,10 @@
-// Renaming a folder or an AP (0076). An AP's name is its hostname, so it must
-// be one, and the AP's hostname changes with it; a folder's name is any 1 to
-// 64 characters, and renaming it changes no AP's config. Previewed and
-// logged as any change is.
+// Renaming a folder or an AP (0076): any 1 to 64 characters. An AP's
+// hostname is a setting of its own, which its name does not change (0476).
+// Previewed and logged as any change is.
 
 import { h } from '../dom.js';
 import { oneOf } from '../words.js';
 import { ask, confirm, cancelButton } from './confirm.js';
-
-// HOSTNAME is what an AP's name must be, as its hostname.
-const HOSTNAME = '[A-Za-z0-9]([A-Za-z0-9\\-]{0,61}[A-Za-z0-9])?';
 
 // renameButton offers to rename node ({ id, name, kind }) in tree, its form
 // opening in box.
@@ -16,27 +12,22 @@ export function renameButton(ctx, tree, node, box, cls = 'rename') {
 	const ap = node.kind === 'ap';
 	return h('button', {
 		type: 'button', class: `button small ${cls}`,
-		title: ap ? 'Rename this AP: its hostname changes with it' : `Rename this ${oneOf(tree)}`,
+		title: ap ? 'Rename this AP: its hostname stays as it is' : `Rename this ${oneOf(tree)}`,
 		onclick: () => renameForm(ctx, tree, node, box),
 	}, 'Rename…');
 }
 
-// renameForm asks for a folder's or an AP's new name (0076). An AP's must
-// be a hostname.
+// renameForm asks for a folder's or an AP's new name (0076).
 function renameForm(ctx, tree, node, box) {
 	const ap = node.kind === 'ap';
-	const input = h('input', ap
-		? { type: 'text', value: node.name, maxlength: 63, pattern: HOSTNAME, spellcheck: 'false', 'aria-label': `New name for ${node.name}` }
-		: { type: 'text', value: node.name, maxlength: 64, 'aria-label': `New name for ${node.name}` });
+	const input = h('input', { type: 'text', value: node.name, maxlength: 64, 'aria-label': `New name for ${node.name}` });
 	const out = h('div');
 	const msg = h('div', { class: 'error' });
 	const review = async () => {
 		msg.replaceChildren();
 		const name = input.value.trim();
-		if (!name || !input.checkValidity() || (!ap && [...name].length > 64)) {
-			msg.replaceChildren(ap
-				? 'An AP\'s name is its hostname: letters, digits and hyphens, at most 63, starting and ending with a letter or digit.'
-				: `A ${oneOf(tree)}\'s name is 1 to 64 characters.`);
+		if (!name || [...name].length > 64) {
+			msg.replaceChildren('A name is 1 to 64 characters.');
 			return;
 		}
 		if (name === node.name) {
@@ -48,9 +39,8 @@ function renameForm(ctx, tree, node, box) {
 		if (!p) return;
 		confirm(ctx, out, op, p, [
 			h('div', null, h('strong', null, 'Rename: '), node.name, ' → ', name),
-		], [
-			h('div', { class: 'sub' }, 'The AP\'s hostname changes with it, as it applies the config. Nothing restarts.'),
-		]);
+			ap && h('div', { class: 'sub' }, 'Its hostname does not change: that is set under Settings.'),
+		], []);
 	};
 	input.addEventListener('keydown', (e) => { if (e.key === 'Enter') review(); });
 	box.replaceChildren(h('div', { class: 'fieldform', 'data-editing': true },

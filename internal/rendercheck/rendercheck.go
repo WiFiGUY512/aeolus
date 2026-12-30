@@ -65,6 +65,7 @@ var Coverage = map[string]string{
 	"system.poll":                    "",
 	"system.speed_server":            "not in UCI: the manager gives it to an AP with a client test (0121)",
 	"system.speed_server_remote":     "not in UCI: the manager gives it to an AP with a client test (0134)",
+	"system.hostname":                "sent as ap.hostname, which is held to (0476)",
 	"system.agent":                   "not in UCI: each poll's Aeolus-Agent header names the bundle the AP runs (0079)",
 	"system.ssh_keys":                "kept in dropbear's authorized_keys by the agent (0197), not UCI",
 	"system.dns_log.url":             "not in UCI, and not sent to an AP: the manager asks the DNS server's log itself (0154)",

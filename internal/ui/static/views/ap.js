@@ -99,10 +99,10 @@ export async function apPage(ctx, id, tab, sub, view) {
 	const acts = mayHere(page, 'actions');
 	// Everything the AP sets for itself can go back to its folder in one
 	// change (0046). An internet gateway's connections are no other's to
-	// give (0470), so they stay.
-	const own = Object.keys(page.fields || {}).filter((p) => page.fields[p].origin === 'self' && !p.startsWith('gateway.')).sort();
+	// give (0470), nor is its hostname (0476), so they stay.
+	const own = Object.keys(page.fields || {}).filter((p) => page.fields[p].origin === 'self' && !p.startsWith('gateway.') && p !== 'system.hostname').sort();
 	const revertBox = h('div', { class: 'edit flush' });
-	// Renamed, its hostname with it, or moved to another folder, by someone
+	// Renamed, or moved to another folder, by someone
 	// who may change it (0076).
 	const nameBox = h('div', { class: 'edit' });
 	const base = `/aps/${enc}`;

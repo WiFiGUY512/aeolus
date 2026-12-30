@@ -219,9 +219,9 @@ func mustApply(t *testing.T, o *State, op Op) {
 	}
 }
 
-// An AP's name is its hostname (0076): a rename must give it one, and no
-// other AP's; a folder's name is freer.
-func TestRename(t *testing.T) {
+// A rename logged before 0476, with no hostname in it, made the AP's name
+// its hostname (0076): it had to be one, and no other AP's.
+func TestRenameBefore0476(t *testing.T) {
 	o := org(t)
 	mustApply(t, o, Op{Kind: AddAP, Tree: Locations, Node: "office-ap", Name: "OfficeOpenWrt", Parent: "house"})
 	mustApply(t, o, Op{Kind: AddAP, Tree: Locations, Node: "gate-ap", Name: "GateOpenWrt", Parent: "house"})
@@ -249,6 +249,62 @@ func TestRename(t *testing.T) {
 	}
 	if n, _ := o.Org.Locations.Node("office-ap"); n.Name != "Office-AP" {
 		t.Errorf("office-ap is named %q", n.Name)
+	}
+}
+
+// An AP's name is any a folder may have, and a rename leaves its hostname
+// as it is (0476): the first keeps the one it had by its name.
+func TestRenameKeepsTheHostname(t *testing.T) {
+	o := org(t)
+	mustApply(t, o, Op{Kind: AddAP, Tree: Locations, Node: "office-ap", Name: "Office.OpenWrt", Parent: "house"})
+	mustApply(t, o, Op{Kind: AddAP, Tree: Locations, Node: "gate-ap", Name: "GateOpenWrt", Parent: "house"})
+	host := func() string { return HostnameOf(o.Org.Locations, "office-ap") }
+	for i, c := range []struct {
+		name string
+		want error
+	}{
+		{"Kitchen AP", nil},
+		{"Küche, oben", nil},
+		{"gateopenwrt", ErrNameTaken},
+		{"two\nlines", ErrBadName},
+		{strings.Repeat("a", 65), ErrBadName},
+	} {
+		op := Complete(o, Op{Kind: Rename, Tree: Locations, Node: "office-ap", Name: c.name, Hostname: "not-the-callers"})
+		if want := map[bool]string{true: "Office-OpenWrt"}[i == 0]; op.Hostname != want {
+			t.Errorf("rename %d keeps %q, want %q", i, op.Hostname, want)
+		}
+		if _, _, err := Apply(o, op); !errors.Is(err, c.want) {
+			t.Errorf("rename to %q: %v, want %v", c.name, err, c.want)
+		}
+		if host() != "Office-OpenWrt" {
+			t.Errorf("after %q its hostname is %q", c.name, host())
+		}
+	}
+	if n, _ := o.Org.Locations.Node("office-ap"); n.Name != "Küche, oben" {
+		t.Errorf("named %q", n.Name)
+	}
+	if op := Complete(o, Op{Kind: Rename, Tree: Locations, Node: "house", Name: "x"}); op.Hostname != "" {
+		t.Errorf("a site's rename has a hostname: %q", op.Hostname)
+	}
+
+	set := func(node, h string) Op {
+		return Op{Kind: Set, Tree: Locations, Node: hierarchy.NodeID(node), Path: HostnamePath, Value: json.RawMessage(`"` + h + `"`)}
+	}
+	if err := GuardIn(o, set("office-ap", "GATEopenwrt")); !errors.Is(err, ErrHostnameTaken) {
+		t.Errorf("another AP's hostname: %v", err)
+	}
+	if err := GuardIn(o, set("office-ap", "office-openwrt")); err != nil {
+		t.Errorf("its own again: %v", err)
+	}
+	if _, _, err := Apply(o, set("house", "one")); !errors.Is(err, ErrHostnameAP) {
+		t.Errorf("a site's hostname: %v", err)
+	}
+	mustApply(t, o, set("office-ap", "ap1"))
+	if host() != "ap1" {
+		t.Errorf("set, its hostname is %q", host())
+	}
+	if TemplateFieldOK(HostnamePath) {
+		t.Error("a template may set a hostname")
 	}
 }
 

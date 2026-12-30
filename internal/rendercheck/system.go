@@ -150,7 +150,7 @@ func (k *checker) snmp(want map[string]any) {
 	}
 }
 
-// hostname checks the AP's hostname, which is its name in Aeolus (0076).
+// hostname checks the AP's hostname (0476).
 func (k *checker) hostname(ap map[string]any) {
 	h, ok := ap["hostname"].(string)
 	if !ok {

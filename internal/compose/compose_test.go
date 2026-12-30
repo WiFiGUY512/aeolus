@@ -3,7 +3,6 @@ package compose
 import (
 	"encoding/json"
 	"fmt"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -969,25 +968,28 @@ func must(t *testing.T, err error) {
 	}
 }
 
-// An AP's config carries its name as its hostname (0076); a name from
-// before that isn't a hostname is made into one.
-func TestTheAPsNameIsItsHostname(t *testing.T) {
+// An AP's config carries its hostname in ap.hostname: its name's, made one,
+// until it has its own (0076, 0476).
+func TestTheAPsHostname(t *testing.T) {
 	s, sch := site(t)
-	res, err := AP(s, sch, "office-ap", nil)
-	must(t, err)
-	if got := res.Doc["ap"]; !reflect.DeepEqual(got, map[string]any{"hostname": "OfficeOpenWrt"}) {
-		t.Fatalf("ap: %v", got)
-	}
-	for name, want := range map[string]string{
-		"OfficeOpenWrt":         "OfficeOpenWrt",
-		"Main Gate AP":          "Main-Gate-AP",
-		"--café--":              "caf",
-		strings.Repeat("x", 70): strings.Repeat("x", 63),
-		"!!!":                   "",
-	} {
-		if got := Hostname(name); got != want {
-			t.Errorf("Hostname(%q) = %q, want %q", name, got, want)
+	host := func() any {
+		t.Helper()
+		res, err := AP(s, sch, "office-ap", nil)
+		must(t, err)
+		if sys, _ := res.Doc["system"].(map[string]any); sys["hostname"] != nil {
+			t.Error("system.hostname is sent")
 		}
+		return res.Doc["ap"].(map[string]any)["hostname"]
+	}
+	if got := host(); got != "OfficeOpenWrt" {
+		t.Fatalf("by its name: %v", got)
+	}
+	op := change.Complete(s, change.Op{Kind: change.Rename, Tree: change.Locations, Node: "office-ap", Name: "Office AP"})
+	if _, _, err := change.Apply(s, op); err != nil {
+		t.Fatal(err)
+	}
+	if got := host(); got != "OfficeOpenWrt" {
+		t.Fatalf("renamed: %v", got)
 	}
 }
 

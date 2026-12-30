@@ -14,7 +14,7 @@ const RANK = [
 	'transport.primary.type', 'transport.primary.vlan', 'transport.primary.concentrator', 'transport.primary.vni',
 	'transport.fallback.type', 'transport.fallback.vlan', 'transport.fallback.concentrator', 'transport.fallback.vni',
 	'transport.switching', 'transport.ha', 'transport.failback', 'transport.holddown', 'transport.down_when_lost', 'rate_limit.down_kbps', 'rate_limit.up_kbps', 'rate_limit.total_down_kbps', 'rate_limit.total_up_kbps', 'traffic_class',
-	'channel', 'width', 'dfs', 'power', 'country', 'tz', 'ntp', 'poll', 'syslog', 'speed_server', 'speed_server_remote', 'ssh_keys',
+	'hostname', 'channel', 'width', 'dfs', 'power', 'country', 'tz', 'ntp', 'poll', 'syslog', 'speed_server', 'speed_server_remote', 'ssh_keys',
 	'vlan', 'addressing', 'address', 'gateway', 'dns', 'uplink', 'mode', 'untagged', 'tagged', 'bond',
 	'captures', 'ble_proxy',
 ];
@@ -138,7 +138,7 @@ export function fieldPanels(ctx, tree, here, fields, edit, save) {
 							h('div', { class: 'label' }, label),
 							edit?.schema && save ? inline(edit.schema, here, fields, path, r, shown, box, save, edit.nodeName) : h('div', { class: 'value' }, shown),
 							whence(tree, here, r, nodeName),
-							edit && r.origin === 'self' && followButton(ctx, tree, here, edit.nodeName, edit.parentName, [path], box, undefined, undefined, save)),
+							edit && r.origin === 'self' && path !== 'system.hostname' && followButton(ctx, tree, here, edit.nodeName, edit.parentName, [path], box, undefined, undefined, save)),
 						box];
 					}));
 		});

@@ -132,6 +132,35 @@ func TestVersionsBumpOnlyForAPsWhoseConfigChanged(t *testing.T) {
 	wantVersions(t, l, after, map[hierarchy.NodeID]int64{"office-ap": e.Seq, "gate-ap": e.Seq})
 }
 
+// Renaming an AP leaves its hostname, and so its config, as it was (0476),
+// says so in the log, and is the same once the log is read again.
+func TestRenamingAnAPChangesNoConfig(t *testing.T) {
+	l := open(t)
+	commitAll(t, l, scenario())
+	n, _ := l.Snapshot().Org.Locations.Node("gate-ap")
+	host := change.HostnameOf(l.Snapshot().Org.Locations, "gate-ap")
+	start := versions(l)
+	for i, name := range []string{"The Gate", "Gate, outside"} {
+		e := commit(t, l, change.Op{Kind: change.Rename, Tree: change.Locations, Node: "gate-ap", Name: name})
+		if want := []string{host, ""}[i]; e.Op.Hostname != want {
+			t.Errorf("rename %d logs the hostname %q, want %q", i, e.Op.Hostname, want)
+		}
+	}
+	wantVersions(t, l, start, nil)
+	if got := change.HostnameOf(l.Snapshot().Org.Locations, "gate-ap"); got != host || host == "" {
+		t.Errorf("%s: its hostname is %q, was %q", n.Name, got, host)
+	}
+	then, err := l.At(l.Seq())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := change.HostnameOf(then.Org.Locations, "gate-ap"); got != host {
+		t.Errorf("read again, its hostname is %q", got)
+	}
+	e := commit(t, l, setOp(change.Locations, "gate-ap", "system.hostname", "gate1"))
+	wantVersions(t, l, start, map[hierarchy.NodeID]int64{"gate-ap": e.Seq})
+}
+
 // An AP's version also covers what its config takes from the library (0023):
 // where its concentrators are, whether it may use them, and whether they have
 // its VNIs.

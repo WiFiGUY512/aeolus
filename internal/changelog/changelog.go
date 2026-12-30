@@ -265,6 +265,7 @@ func (l *Log) Commit(actor, reason string, op change.Op) (Entry, error) {
 
 // commit checks, records and applies op, under the log's lock.
 func (l *Log) commit(actor, reason string, op change.Op) (Entry, error) {
+	op = change.Complete(l.state, op)
 	if l.check != nil {
 		if err := l.check(l.state, actor, op); err != nil {
 			return Entry{}, err
@@ -303,6 +304,7 @@ func (l *Log) Preview(actor string, op change.Op) (*change.State, change.Effect,
 	if err := change.CheckUntil(op, l.now()); err != nil {
 		return nil, change.Effect{}, nil, err
 	}
+	op = change.Complete(l.state, op)
 	if l.check != nil {
 		if err := l.check(l.state, actor, op); err != nil {
 			return nil, change.Effect{}, nil, err
@@ -479,17 +481,15 @@ func fingerprints(s *change.State) map[hierarchy.NodeID]fingerprint {
 			continue
 		}
 		v := map[string]any{"services": cfg.Services}
-		// Its name is its hostname, in its config (0076).
-		if n, ok := o.Locations.Node(ap); ok {
-			v["name"] = n.Name
-		}
+		// Its hostname is in its config, and its name is not (0476).
+		v["name"] = change.HostnameOf(o.Locations, ap)
 		if f := s.Facts[ap]; len(f) > 0 {
 			v["facts"] = string(f)
 		}
 		for p, r := range cfg.Location {
 			// What only the manager uses is no part of the AP's config
 			// (0154, 0168, 0169).
-			if !change.ManagerOnly(p) {
+			if !change.ManagerOnly(p) && p != change.HostnamePath {
 				v["location/"+string(p)] = r.Value
 			}
 		}
