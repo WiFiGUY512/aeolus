@@ -776,6 +776,11 @@ func set(t *hierarchy.Tree, op Op) (Effect, error) {
 				return Effect{}, ErrHostnameAP
 			}
 		}
+		if op.Tree == Locations && f.Path == CertifiedPath {
+			if n, ok := t.Node(op.Node); ok && n.Kind != hierarchy.KindAP {
+				return Effect{}, ErrCertifiedAP
+			}
+		}
 		v, err := decode(f.Value)
 		if err != nil {
 			return Effect{}, err

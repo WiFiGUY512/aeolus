@@ -113,6 +113,38 @@ async def test_a_new_alert_fires_once_and_old_ones_never(hass, manager, entry) -
     assert hass.states.get(_entity(hass, "sensor", "manager_alerts_critical")).state == "1"
 
 
+async def test_a_failed_poll_does_not_fire_the_last_alerts_again(hass, manager, entry) -> None:
+    await _setup(hass, entry)
+    event = _entity(hass, "event", "manager_alert")
+    fired: list[str] = []
+
+    @callback
+    def heard(e) -> None:
+        if e.data["entity_id"] == event:
+            fired.append(e.data["new_state"].attributes["name"])
+
+    hass.bus.async_listen(EVENT_STATE_CHANGED, heard)
+    lobby = {"ap": "ap-001122334401", "name": "Lobby", "severity": "critical", "kind": "ap-down", "key": "ap-down", "message": "down"}
+    manager.alerts = {"alerts": [lobby, *manager.alerts["alerts"]], "counts": manager.alerts["counts"]}
+    manager.say()
+    await _poll(hass)
+    assert fired == ["Lobby"]
+    # The manager stops answering right after the poll that brought it.
+    manager.status = 503
+    manager.say()
+    await _poll(hass)
+    assert not entry.runtime_data.last_update_success
+    assert fired == ["Lobby"]
+    # Back, with one more raised meanwhile: that one fires, and only that one.
+    stage = {"ap": STAGE, "name": "Stage", "severity": "warning", "kind": "busy", "key": "busy:5g", "message": "busy"}
+    manager.alerts = {"alerts": [stage, *manager.alerts["alerts"]], "counts": manager.alerts["counts"]}
+    manager.status = 200
+    manager.say()
+    await _poll(hass, 120)
+    assert entry.runtime_data.last_update_success
+    assert fired == ["Lobby", "Stage"]
+
+
 async def test_an_alert_in_maintenance_or_in_hand_is_not_attention(hass, manager, entry) -> None:
     for a in manager.alerts["alerts"]:
         a["maintenance"] = "in maintenance until 04:00"
@@ -239,3 +271,18 @@ async def test_diagnostics_say_no_secret_and_name_no_device(hass, manager, entry
         assert private not in said, private
     # What a bug report needs is still there.
     assert "Arista C-360" in said and "'warning': 2" in said
+
+
+async def test_diagnostics_say_nothing_a_person_typed_on_an_alert(hass, manager, entry) -> None:
+    in_hand, set_aside = manager.alerts["alerts"]
+    in_hand["acknowledged"] = {"by": "j.doe", "at": "2026-12-21T03:10:00Z", "note": "calling the electrician"}
+    set_aside["maintenance"] = "in maintenance: moving the bar"
+    manager.say()
+    await _setup(hass, entry)
+    said = await async_get_config_entry_diagnostics(hass, entry)
+    for private in ("j.doe", "electrician", "moving the bar"):
+        assert private not in str(said), private
+    # That each is set aside is still seen, and how.
+    first, second = said["alerts"]
+    assert "acknowledged" in first and "maintenance" not in first
+    assert "maintenance" in second and "acknowledged" not in second

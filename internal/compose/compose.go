@@ -192,7 +192,7 @@ func AP(s *change.State, sch *schema.Schema, ap hierarchy.NodeID, reveal Reveal)
 	sort.Strings(problems)
 	problems = append(problems, sch.Problems(doc)...)
 	problems = append(problems, radioProblems(doc, s.Facts[ap])...)
-	problems = append(problems, grantProblems(doc, s.Facts[ap])...)
+	problems = append(problems, heldToGrant(doc, s.Facts[ap])...)
 	problems = append(problems, modesProblems(doc, s.Facts[ap])...)
 	problems = append(problems, keyVLANProblems(doc, s.Facts[ap])...)
 	problems = append(problems, sixGHzProblems(doc)...)
@@ -214,6 +214,7 @@ func AP(s *change.State, sch *schema.Schema, ap hierarchy.NodeID, reveal Reveal)
 	if problems == nil {
 		problems = []string{}
 	}
+	letGoCertified(doc)
 	markHomes(doc, ap)
 	markHold(doc, MaintenanceOf(func(p string) any { return fields[p] }))
 	return Result{Doc: doc, Problems: problems, Template: cfg.Template}, nil

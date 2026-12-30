@@ -8,7 +8,7 @@
 
 import { h, link, icon } from '../dom.js';
 import { get } from '../api.js';
-import { group, value, ago } from '../format.js';
+import { group, value, ago, rule } from '../format.js';
 import { treeAside, crumbs, fleetMap, tabBar, pick, keepPath, moved, bandRow, presentBands, pageBand, moreMenu } from '../layout.js';
 import { treeHref, oneOf, titleOf, shownName } from '../words.js';
 import { redrawNow } from '../refresh.js';
@@ -103,7 +103,7 @@ export async function treePage(ctx, tree, id, tab, sub, view) {
 			h('span', null, `${branch.name} starts its own branch. Locks from above stop there, and the branch owns its configuration and the inheritance below it. Values marked Branch baseline were copied when the break was made.`)),
 		page.problems?.length > 0 && h('div', { class: 'banner problems' },
 			h('strong', null, `What is set here breaks ${page.problems.length} rule${page.problems.length === 1 ? '' : 's'}`),
-			h('ul', null, page.problems.map((p) => h('li', null, p)))),
+			h('ul', null, page.problems.map((p) => h('li', null, rule(p))))),
 	];
 	let refresh = 0;
 	if (n.isolated) {

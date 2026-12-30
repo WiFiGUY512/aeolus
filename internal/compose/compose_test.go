@@ -9,6 +9,7 @@ import (
 
 	"github.com/WiFiGUY512/aeolus/internal/change"
 	"github.com/WiFiGUY512/aeolus/internal/hierarchy"
+	"github.com/WiFiGUY512/aeolus/internal/radio"
 	"github.com/WiFiGUY512/aeolus/internal/schema"
 )
 
@@ -451,30 +452,95 @@ func TestWidthTheRadioCannotDoIsAProblem(t *testing.T) {
 		t.Fatalf("a C-360 at 80 MHz on 5 GHz and 160 on 6 GHz: %v", res.Problems)
 	}
 	// A W-118's grant leaves out channel 144 (0302): an automatic channel
-	// from any is refused, as is a set with 144 in it or a channel whose
-	// block takes it in; a set without it, or DFS avoided, is not.
+	// leaves it out on that AP, whether any may be picked or a set with it
+	// (0477); a channel by hand whose block takes it in is refused.
 	s.Facts["gate-ap"] = json.RawMessage(`{"board":"arista,w-118","radios":[{"radio":"radio0","band":"5g","htmodes":["HT20","HT40","VHT20","VHT40","VHT80"]},{"radio":"radio1","band":"2g","htmodes":["HT20","HT40"]}]}`)
-	set("radio.5g.width", 40)
-	if res, _ := AP(s, sch, "gate-ap", nil); !contains(res.Problems, "radio.5g.channels: this AP's model is not certified for channel 144: set the channels an automatic channel may be, without it") {
-		t.Fatalf("a W-118 on any channel: %v", res.Problems)
+	given := func(what string) []int {
+		t.Helper()
+		res, err := AP(s, sch, "gate-ap", nil)
+		must(t, err)
+		if len(res.Problems) != 0 {
+			t.Fatalf("%s: %v", what, res.Problems)
+		}
+		list, _ := res.Doc["radio"].(map[string]any)["5g"].(map[string]any)["channels"].([]any)
+		var out []int
+		for _, c := range list {
+			out = append(out, int(c.(float64)))
+		}
+		return out
 	}
+	set("radio.5g.width", 40)
+	if got := given("a W-118 on any channel"); len(got) != len(radio.Channels5)-1 || slices.Contains(got, 144) || !slices.Contains(got, 140) {
+		t.Fatalf("a W-118 on any channel may be %v", got)
+	}
+	set("radio.5g.dfs", "avoid")
+	if got := given("a W-118 with DFS avoided"); got != nil {
+		t.Fatalf("a W-118 with DFS avoided is given a set: %v", got)
+	}
+	set("radio.5g.dfs", "allow")
 	set("radio.5g.channels", []int{36, 40, 132, 136, 140, 144})
-	if res, _ := AP(s, sch, "gate-ap", nil); !contains(res.Problems, "radio.5g.channels: this AP's model is not certified for channel 144: take it out of the set") {
-		t.Fatalf("a W-118 with 144 in its set: %v", res.Problems)
+	if got := given("a W-118 with 144 in its set"); !slices.Equal(got, []int{36, 40, 132, 136, 140}) {
+		t.Fatalf("a W-118 with 144 in its set may be %v", got)
+	}
+	// Another model under the same folder keeps the set as it was picked.
+	was := s.Facts["gate-ap"]
+	s.Facts["gate-ap"] = json.RawMessage(`{"board":"arista,c-360"}`)
+	if got := given("a C-360 with the same set"); !slices.Contains(got, 144) {
+		t.Fatalf("a C-360 lost 144: %v", got)
+	}
+	s.Facts["gate-ap"] = was
+	set("radio.5g.channels", []int{140, 144})
+	if res, _ := AP(s, sch, "gate-ap", nil); len(res.Problems) != 1 || res.Problems[0] != "radio.5g.channels: this AP's model is not certified for channel 144, and without it none of the channels picked fits 40 MHz; pick more channels" {
+		t.Fatalf("a W-118 with only 140 and 144: %v", res.Problems)
 	}
 	set("radio.5g.channels", []int{36, 40, 132, 136})
-	if res, _ := AP(s, sch, "gate-ap", nil); len(res.Problems) != 0 {
-		t.Fatalf("a W-118 with a set without 144: %v", res.Problems)
+	given("a W-118 with a set without 144")
+	set("radio.5g.channel", 144)
+	if res, _ := AP(s, sch, "gate-ap", nil); !contains(res.Problems, "radio.5g.channel: this AP's model is not certified for channel 144; pick another, or automatic") {
+		t.Fatalf("a W-118 on 144: %v", res.Problems)
 	}
 	set("radio.5g.channel", 140)
-	if res, _ := AP(s, sch, "gate-ap", nil); !contains(res.Problems, "radio.5g.channel: this AP's model is not certified for channel 144, which 140 at 40 MHz uses") {
+	if res, _ := AP(s, sch, "gate-ap", nil); !contains(res.Problems, "radio.5g.channel: 140 at 40 MHz also uses channel 144, which this AP's model is not certified for; pick another channel, a narrower width, or automatic") {
 		t.Fatalf("a W-118 on 140 at 40 MHz: %v", res.Problems)
 	}
 	set("radio.5g.channel", 136)
 	if res, _ := AP(s, sch, "gate-ap", nil); len(res.Problems) != 0 {
 		t.Fatalf("a W-118 on 136 at 40 MHz: %v", res.Problems)
 	}
-	for _, p := range []string{"radio.5g.channel", "radio.5g.channels"} {
+	for _, p := range []string{"radio.5g.channel", "radio.5g.channels", "radio.5g.dfs"} {
+		if _, _, err := change.Apply(s, change.Op{Kind: change.Unset, Tree: change.Locations, Node: "gate-ap", Path: hierarchy.Path(p)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Let past its certification on the AP itself (0478), a W-118 may use
+	// 144, set or picked, and a C-360 160 MHz; the AP is not sent the choice,
+	// and a width its radio cannot do is refused all the same.
+	set("radio.5g.certified", false)
+	set("radio.5g.width", 40)
+	set("radio.5g.channel", 144)
+	res, err = AP(s, sch, "gate-ap", nil)
+	must(t, err)
+	if len(res.Problems) != 0 {
+		t.Fatalf("a W-118 let on 144: %v", res.Problems)
+	}
+	if _, sent := res.Doc["radio"].(map[string]any)["5g"].(map[string]any)["certified"]; sent {
+		t.Fatal("the AP is sent radio.5g.certified")
+	}
+	set("radio.5g.channel", "auto")
+	if got := given("a W-118 let past its certification"); got != nil {
+		t.Fatalf("it is still given a set: %v", got)
+	}
+	set("radio.5g.width", 160)
+	if res, _ := AP(s, sch, "gate-ap", nil); !contains(res.Problems, "radio.5g.width: this AP's radio cannot use 160 MHz; it can use 20, 40, 80 MHz") {
+		t.Fatalf("a W-118 at 160 MHz: %v", res.Problems)
+	}
+	s.Facts["gate-ap"] = json.RawMessage(`{"board":"arista,c-360","radios":[{"radio":"radio0","band":"5g","htmodes":["HT20","HT40","VHT80","VHT160","HE80","HE160"]}]}`)
+	given("a C-360 let to 160 MHz")
+	set("radio.5g.certified", true)
+	if res, _ := AP(s, sch, "gate-ap", nil); !contains(res.Problems, "radio.5g.width: this AP's model is certified for at most 80 MHz on this band; it can use 20, 40, 80 MHz") {
+		t.Fatalf("a C-360 held again: %v", res.Problems)
+	}
+	for _, p := range []string{"radio.5g.certified", "radio.5g.channel"} {
 		if _, _, err := change.Apply(s, change.Op{Kind: change.Unset, Tree: change.Locations, Node: "gate-ap", Path: hierarchy.Path(p)}); err != nil {
 			t.Fatal(err)
 		}

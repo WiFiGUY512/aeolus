@@ -93,6 +93,20 @@ func GrantedOff(board, band string) []int {
 	return Granted[board].Off[band]
 }
 
+// ChannelsOf lists a band's 20 MHz channels an automatic channel may be
+// where no set is given: on 2.4 GHz the three that do not overlap (0045).
+func ChannelsOf(band string) []int {
+	switch band {
+	case "2g":
+		return []int{1, 6, 11}
+	case "5g":
+		return Channels5
+	case "6g":
+		return Channels6
+	}
+	return nil
+}
+
 // OffIn says which channel a board's grant leaves out is in the block a
 // channel at a width uses: 0 where none is.
 func OffIn(board, band string, channel, width int) int {

@@ -163,5 +163,51 @@ jobs:
             echo "| \`$MANAGER:$VERSION\` | \`${{ steps.manager.outputs.digest }}\` |"
             echo "| \`$APP:$VERSION\` | \`${{ steps.app.outputs.digest }}\` |"
             echo
-            echo "The Home Assistant app repository names its version only now, after its image is here (0459)."
+            echo "The Home Assistant app repository names its version only once these are pulled and tried (0459)."
           } >>"$GITHUB_STEP_SUMMARY"
+
+  # As a user has them: pulled signed out, on a machine of each architecture,
+  # the manager's moved to from the release before and back.
+  tried:
+    needs: images
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ inputs.tag }}
+      OWNER: ${{ github.repository_owner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag }}
+          persist-credentials: false
+
+      - name: The manager's image, pulled and tried
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          name=ghcr.io/$(printf '%s' "$OWNER" | tr '[:upper:]' '[:lower:]')/aeolus
+          docker pull -q "$name:${TAG#v}"
+          before=$(gh release list --limit 50 --json tagName --jq '.[].tagName' | { cat; echo "$TAG"; } |
+            grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -Vu | grep -Fx -B1 "$TAG" | head -n 1)
+          if [ "$before" != "$TAG" ] && docker pull -q "$name:${before#v}"; then
+            sh deploy/container/check.sh --runtime docker "$name:${before#v}" "$name:${TAG#v}"
+          else
+            sh deploy/container/check.sh --runtime docker "$name:${TAG#v}"
+          fi
+
+      - name: The Home Assistant app's image, pulled and tried
+        run: |
+          set -eu
+          name=ghcr.io/$(printf '%s' "$OWNER" | tr '[:upper:]' '[:lower:]')/aeolus-homeassistant
+          docker pull -q "$name:${TAG#v}"
+          mkdir app
+          sed "s/^version: dev\$/version: \"${TAG#v}\"/" deploy/homeassistant/aeolus/config.yaml >app/config.yaml
+          printf 'FROM %s\n' "$name:${TAG#v}" >app/Dockerfile
+          sh deploy/homeassistant/check.sh --runtime docker app

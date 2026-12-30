@@ -38,7 +38,11 @@ func radioProblems(doc map[string]any, facts json.RawMessage) []string {
 		if widths[r.Band] == nil {
 			widths[r.Band] = map[int]bool{}
 		}
-		for w := range radio.CanOn(f.Board, r.Band, r.HTModes) {
+		can := radio.CanOn(f.Board, r.Band, r.HTModes)
+		if uncertified(doc, r.Band) {
+			can = radio.Can(r.HTModes)
+		}
+		for w := range can {
 			widths[r.Band][w] = true
 		}
 	}
@@ -58,7 +62,7 @@ func radioProblems(doc map[string]any, facts json.RawMessage) []string {
 			}
 		}
 		// A width the radio does, past what its model is granted (0302).
-		if most, held := radio.GrantedMost(f.Board, band); held && int(w) > most {
+		if most, held := radio.GrantedMost(f.Board, band); held && int(w) > most && !uncertified(doc, band) {
 			out = append(out, fmt.Sprintf("radio.%s.width: this AP's model is certified for at most %d MHz on this band; it can use %s MHz", band, most, strings.Join(list, ", ")))
 			continue
 		}
@@ -67,12 +71,32 @@ func radioProblems(doc map[string]any, facts json.RawMessage) []string {
 	return out
 }
 
-// grantProblems refuses a channel the AP's model is not certified for
-// (0302): one set by hand, or whose block at the width takes one in; one
-// named among the channels an automatic channel may be; and an automatic
-// channel from any channel at all, which could be one, unless DFS avoided
-// keeps it off them all.
-func grantProblems(doc map[string]any, facts json.RawMessage) []string {
+// uncertified says whether an AP's band may go past what its model is
+// certified for, as a person chose on that AP (0478).
+func uncertified(doc map[string]any, band string) bool {
+	radios, _ := doc["radio"].(map[string]any)
+	set, _ := radios[band].(map[string]any)
+	return set["certified"] == false
+}
+
+// letGoCertified takes that choice out of the config an AP is sent, once
+// its channels and widths are checked by it: it is the manager's to use.
+func letGoCertified(doc map[string]any) {
+	radios, _ := doc["radio"].(map[string]any)
+	for _, band := range sortedKeys(radios) {
+		if set, ok := radios[band].(map[string]any); ok {
+			delete(set, "certified")
+		}
+	}
+}
+
+// heldToGrant holds an AP's channels to what its model is certified for
+// (0302). An automatic channel is never one the grant leaves out: those are
+// taken out of the channels it may be, all of the band's where none are
+// set, unless DFS avoided keeps the radio off them already (0477). What is
+// left to refuse is a channel set by hand whose block at the width takes
+// one in, and a set with nothing usable left.
+func heldToGrant(doc map[string]any, facts json.RawMessage) []string {
 	var f struct {
 		Board string `json:"board"`
 	}
@@ -83,40 +107,70 @@ func grantProblems(doc map[string]any, facts json.RawMessage) []string {
 	var out []string
 	for _, band := range sortedKeys(radios) {
 		off := radio.GrantedOff(f.Board, band)
-		if len(off) == 0 {
+		set, _ := radios[band].(map[string]any)
+		if len(off) == 0 || set == nil || uncertified(doc, band) {
 			continue
 		}
-		set, _ := radios[band].(map[string]any)
 		w, _ := set["width"].(float64)
 		width := max(20, int(w))
 		if ch, ok := set["channel"].(float64); ok {
-			if c := radio.OffIn(f.Board, band, int(ch), width); c != 0 {
-				out = append(out, fmt.Sprintf("radio.%s.channel: this AP's model is not certified for channel %d, which %d at %d MHz uses", band, c, int(ch), width))
+			switch c := radio.OffIn(f.Board, band, int(ch), width); {
+			case c == 0:
+			case c == int(ch):
+				out = append(out, fmt.Sprintf("radio.%s.channel: this AP's model is not certified for channel %d; pick another, or automatic", band, c))
+			default:
+				out = append(out, fmt.Sprintf("radio.%s.channel: %d at %d MHz also uses channel %d, which this AP's model is not certified for; pick another channel, a narrower width, or automatic", band, int(ch), width, c))
 			}
 			continue
 		}
-		list, ok := set["channels"].([]any)
-		if !ok {
+		list, picked := set["channels"].([]any)
+		if !picked {
 			avoided := band == "5g" && set["dfs"] == "avoid"
 			for _, c := range off {
 				avoided = avoided && radio.Radar(band, c, 20)
 			}
-			if !avoided {
-				var names []string
-				for _, c := range off {
-					names = append(names, fmt.Sprint(c))
-				}
-				out = append(out, fmt.Sprintf("radio.%s.channels: this AP's model is not certified for channel %s: set the channels an automatic channel may be, without it", band, strings.Join(names, ", ")))
+			if avoided {
+				continue
 			}
+			for _, c := range radio.ChannelsOf(band) {
+				list = append(list, float64(c))
+			}
+		}
+		var kept []any
+		var before, after []int
+		for _, c := range list {
+			v, ok := c.(float64)
+			if !ok {
+				continue
+			}
+			before = append(before, int(v))
+			if !slices.Contains(off, int(v)) {
+				kept = append(kept, c)
+				after = append(after, int(v))
+			}
+		}
+		if len(after) == len(before) {
 			continue
 		}
-		for _, c := range list {
-			if v, ok := c.(float64); ok && slices.Contains(off, int(v)) {
-				out = append(out, fmt.Sprintf("radio.%s.channels: this AP's model is not certified for channel %d: take it out of the set", band, int(v)))
-			}
+		usable := func(chans []int) bool {
+			return len(radio.Usable(band, chans, width, false, false, false)) > 0
 		}
+		if usable(before) && !usable(after) {
+			out = append(out, fmt.Sprintf("radio.%s.channels: this AP's model is not certified for channel %s, and without it none of the channels picked fits %d MHz; pick more channels", band, joined(off), width))
+			continue
+		}
+		set["channels"] = kept
 	}
 	return out
+}
+
+// joined is a list of channels as a person reads it.
+func joined(list []int) string {
+	var s []string
+	for _, c := range list {
+		s = append(s, fmt.Sprint(c))
+	}
+	return strings.Join(s, ", ")
 }
 
 // modesProblems checks the 802.11 generations a band allows (0089): one

@@ -13,7 +13,9 @@ from .coordinator import AeolusConfigEntry
 REDACT_ENTRY = {CONF_TOKEN, CONF_TOKEN_ID, CONF_ACCOUNT, CONF_ADDRESS, CONF_FINGERPRINT}
 # An alert's words can name clients and networks; an access point's row,
 # the address it called from; and an access point's ID is its MAC address.
-REDACT_DATA = {"source", "message", "short", "key", "id", "ap", "ancestry"}
+# Who took an alert in hand and their note, and why an access point is in
+# maintenance, are a person's name and words.
+REDACT_DATA = {"source", "message", "short", "key", "id", "ap", "ancestry", "acknowledged", "maintenance"}
 
 
 async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: AeolusConfigEntry) -> dict[str, Any]:

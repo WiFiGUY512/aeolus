@@ -846,6 +846,9 @@ table.list tr.under table.list { margin-top: 6px; }
 .portdetail { margin-top: 12px; }
 .ports.inherited .jack .icon, .ports.inherited .bond .members { opacity: 0.55; }
 .bandpanel > .ahead { margin: 2px 20px 6px; }
+.bandpanel > .skipnote { margin: -8px 20px 12px; }
+.bandpanel > .uncert { margin: -4px 20px 14px; }
+.bandpanel > .uncert[hidden] { display: none; }
 .bandpanel.inherited .chmap, .bandpanel.inherited > .ticks, .bandpanel.inherited > .row, .bandpanel.inherited .bandhead .width, .bandpanel.inherited .bandhead .radio-on .switch { opacity: 0.55; }
 .gis { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 22px; }
 .chrange { display: flex; gap: 6px; }

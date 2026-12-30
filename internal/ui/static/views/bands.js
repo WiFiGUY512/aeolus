@@ -202,6 +202,13 @@ export function bandsSection(ctx, node, page, report, rows = []) {
 	].flat();
 }
 
+// uncertifiedSays is what a person is told where an AP is let past its
+// model's certification (0478).
+function uncertifiedSays(limits) {
+	const what = [limits?.channels.length > 0 && `channel ${limits.channels.join(', ')}`, limits?.widths.length > 0 && `a width of ${limits.widths.join(' or ')} MHz`].filter(Boolean).join(' or ');
+	return `This model’s regulatory approval does not cover ${what || 'all it can do'}. Transmitting there may be illegal where this AP is, and you are responsible for it. Meant for shielded or licensed testing, or a country where this model is approved for it. Country, power limits and radar detection do not change.`;
+}
+
 // bandPanel is one band: its draft, drawn, and saved as one change.
 function bandPanel(at, band, b) {
 	const { ctx, node, page, isAP, rows, nodeName, canEdit, parentName } = at;
@@ -241,6 +248,7 @@ function bandPanel(at, band, b) {
 		channels: new Set(f('channels')?.value ?? allOf(band)),
 		dfs: f('dfs')?.value,
 		compatible: f('compatible')?.value,
+		certified: f('certified')?.value,
 		psc: f('psc')?.value,
 		non_overlapping: f('non_overlapping')?.value,
 		power: f('power')?.value,
@@ -280,6 +288,14 @@ function bandPanel(at, band, b) {
 	const panel = h('section', { class: `panel bandpanel${at.inherited ? ' inherited' : ''}` });
 	const count = h('span', { class: 'chip' });
 	const map = h('div', { class: 'chmap' });
+	// The channels a model here is not certified for: an automatic channel
+	// leaves them out on those APs, whatever is picked (0477).
+	// On its own page, unless the AP is let past its certification (0478).
+	const certified = () => d.certified !== false;
+	const limits = b.limits;
+	const skips = isAP ? new Map((limits?.channels || []).map((c) => [c, nodeName])) : new Map((b.skipped || []).map((x) => [x.channel, x.aps.length > 3 ? `${x.aps.slice(0, 2).join(', ')} and ${x.aps.length - 2} more` : x.aps.join(', ')]));
+	const skipNote = h('div', { class: 'sub skipnote' });
+	const uncertNote = h('div', { class: 'banner problems uncert' }, h('strong', null, 'Certified channels only is off'), ' ', uncertifiedSays(limits));
 
 	// The radio's on/off, top left.
 	const radioOn = h('input', { type: 'checkbox', class: 'switch', disabled: !editable('enabled'),
@@ -331,6 +347,11 @@ function bandPanel(at, band, b) {
 		], () => (d.dfs === 'avoid' ? 'avoid' : 'allow'), (v) => { d.dfs = v; }),
 		band === '5g' && tick('compatible', 'Channel compatibility', 'Keeps every radio off the upper channels, 165–177: 165, which some clients mishandle, and U-NII-4, 169–177, which is passive-scan only, where many clients send at reduced power and some cannot go at all. Few use them, so a radio that picks its own channel finds them the quietest. On unless turned off; a channel set to one by hand is refused while it is on (0232).',
 			() => d.compatible !== false, (v) => { d.compatible = v; }),
+		limits && tick('certified', 'Certified channels only', '',
+			() => certified(), (v) => {
+				d.certified = v;
+				if (v && limits.widths.includes(d.width)) d.width = Math.max(...b.widths.map((w) => w.width).filter((w) => !limits.widths.includes(w)));
+			}),
 		band === '6g' && tick('psc', 'Preferred scanning channels only', 'Clients look for 6 GHz networks on 5, 21, 37 and every 16th to 229 by themselves; elsewhere only where another band’s beacons send them (0087). At 80 and 160 MHz each block has one channel, a preferred one, so this is one channel a block too.',
 			() => d.psc === true || (oneList() && d.non_overlapping === true), (v) => { d.psc = v; if (oneList() && !v) d.non_overlapping = false; }),
 		band === '6g' && { ...tick('non_overlapping', 'One channel a block', 'Each block of the width offers one channel, so radios that pick different channels never share a block (0087).',
@@ -489,6 +510,7 @@ function bandPanel(at, band, b) {
 		if (d.mode === 'auto' && !same(d.channels, saved.channels)) out[p('channels')] = [...d.channels].sort((x, y) => x - y);
 		if (d.dfs !== saved.dfs && d.dfs !== undefined) out[p('dfs')] = d.dfs;
 		if (d.compatible !== saved.compatible && d.compatible !== undefined) out[p('compatible')] = d.compatible;
+		if (d.certified !== saved.certified && d.certified !== undefined) out[p('certified')] = d.certified;
 		if (d.psc !== saved.psc && d.psc !== undefined) out[p('psc')] = d.psc;
 		if (d.non_overlapping !== saved.non_overlapping && d.non_overlapping !== undefined) out[p('non_overlapping')] = d.non_overlapping;
 		if (d.power !== saved.power && d.power !== undefined) out[p('power')] = d.power;
@@ -571,6 +593,7 @@ function bandPanel(at, band, b) {
 							: onlyPSC() && !psc(c) && manual ? 'Not a preferred scanning channel'
 								: onlyPSC() && !g.whole.some(psc) ? 'No preferred scanning channel in this block'
 									: radar(band, c) ? 'Shared with radar (DFS)' : '';
+					const skip = skips.has(c) && (certified() || !isAP) && `Not certified on ${isAP ? 'this model' : skips.get(c)}`;
 					const taken = forty && takenBy.has(c) && !(!manual && all);
 					const isOn = manual ? (forty ? c === d.channel : picked.has(c)) : all;
 					// A dot marks the AP's own channel on its page; a folder's map
@@ -579,7 +602,7 @@ function bandPanel(at, band, b) {
 						type: 'button',
 						class: `ch${isOn ? ' on' : ''}${taken ? ' on taken' : ''}${taken && shared.has(c) ? ' shared' : ''}${some ? ' part' : ''}${can ? '' : ' off'}${radar(band, c) ? ' dfs' : ''}${band === '6g' && psc(c) ? ' psc' : ''}${(marked && goes.has(c)) || (manual && d.channel === c) ? ' goes' : ''}`,
 						disabled: d.mode === 'unset' || !editable(manual ? 'channel' : 'channels') || !can,
-						title: [why, band === '6g' && psc(c) && 'Preferred scanning channel', manual && d.channel === c && 'The channel',
+						title: [why, skip, band === '6g' && psc(c) && 'Preferred scanning channel', manual && d.channel === c && 'The channel',
 							forty && `At 40 MHz, with channel ${pair2g(c)}`, taken && `Taken with channel${takenBy.get(c).length > 1 ? 's' : ''} ${takenBy.get(c).join(' and ')}`,
 							marked && goes.has(c) && 'The APs go to this channel', aps.length && `Now: ${aps.join(', ')}`].filter(Boolean).join(' · '),
 						onclick: () => {
@@ -595,6 +618,16 @@ function bandPanel(at, band, b) {
 				}));
 			}));
 		}));
+		// Said only where an automatic channel could otherwise be one: at the
+		// width, its whole block is left out with it.
+		const left = d.mode !== 'auto' || !(certified() || !isAP) ? [] : [...skips].map(([c, who]) => ({ c, who, blk: block(band, c, width()) || [c] }))
+			.filter((x) => x.blk.every((c) => d.channels.has(c) && !(noDFS() && radar(band, c))));
+		skipNote.textContent = left.map(({ c, who, blk }) => {
+			const which = blk.length > 1 ? `Channels ${blk[0]}–${blk[blk.length - 1]} are` : `Channel ${c} is`;
+			return `${which} skipped${isAP ? '' : ` on ${who}`}: not certified for ${blk.length > 1 ? c : 'it'}.`;
+		}).join(' ');
+		skipNote.hidden = left.length === 0;
+		uncertNote.hidden = !limits || certified();
 		count.textContent = manual
 			? (d.channel != null ? `Channel ${d.channel}` : 'Pick a channel')
 			: d.mode === 'unset' ? 'Not set' : `${goes.size} Channel${goes.size === 1 ? '' : 's'} Available`;
@@ -613,8 +646,12 @@ function bandPanel(at, band, b) {
 		// greyed out").
 		for (const o of widthOpts) {
 			const w = b.widths.find((x) => x.width === Number(o.value));
-			o.disabled = !w?.ok || Number(o.value) > cap;
-			o.title = !w?.ok ? w?.why || '' : Number(o.value) > cap ? `needs newer than 802.11${now[now.length - 1]}` : '';
+			// A width past the model's certification goes by its switch, as
+			// it is drafted (0478).
+			const past = limits?.widths.includes(Number(o.value));
+			const ok = past && saved.certified !== false ? !certified() : w?.ok && !(past && certified());
+			o.disabled = !ok || Number(o.value) > cap;
+			o.title = past && certified() ? 'This model is not certified for it' : !ok ? w?.why || '' : Number(o.value) > cap ? `needs newer than 802.11${now[now.length - 1]}` : '';
 		}
 		widthSel.value = d.width === undefined ? '' : String(d.width);
 		// The oldest is the least a client must support: every AP must serve it.
@@ -655,7 +692,7 @@ function bandPanel(at, band, b) {
 				: k === 'short_gi' ? (v ? 'short, 400 ns' : 'long, 800 ns') : k === 'he_gi' ? (v === 'auto' ? 'automatic' : `${v / 1000} µs`)
 					: k === 'min_signal' ? (v === 'off' ? 'off: any client may join' : `${v} dBm`) : k === 'beacon_interval' ? `${v} TU`
 					: typeof v === 'boolean' ? (v ? 'on' : 'off') : String(v));
-		const names = { enabled: 'Radio on', width: 'Width', channel: 'Channel', channels: 'Channels it may be', dfs: 'DFS channels', compatible: 'Channel compatibility', psc: 'Preferred scanning channels only', non_overlapping: band === '2g' ? 'Only channels that do not overlap' : 'One channel a block', power: 'Power', modes: 'Protocols', short_gi: `Guard interval, ${htKind}`, he_gi: 'Guard interval, 802.11ax', min_signal: 'Minimum signal to join', beacon_interval: 'Beacon interval', twt: 'Target wake time', bss_color: 'BSS color', beamformer: 'Beamforming to clients', beamformee: 'Beamforming from clients', mu_mimo: 'MU-MIMO' };
+		const names = { enabled: 'Radio', width: 'Width', channel: 'Channel', channels: 'Channels it may be', dfs: 'DFS channels', compatible: 'Channel compatibility', certified: 'Certified channels only', psc: 'Preferred scanning channels only', non_overlapping: band === '2g' ? 'Only channels that do not overlap' : 'One channel a block', power: 'Power', modes: 'Protocols', short_gi: `Guard interval, ${htKind}`, he_gi: 'Guard interval, 802.11ax', min_signal: 'Minimum signal to join', beacon_interval: 'Beacon interval', twt: 'Target wake time', bss_color: 'BSS color', beamformer: 'Beamforming to clients', beamformee: 'Beamforming from clients', mu_mimo: 'MU-MIMO' };
 		return [
 			h('div', null, h('strong', null, `${bandName(band)} on ${nodeName}`)),
 			h('ul', { class: 'becomes' }, paths.map((path) => {
@@ -670,6 +707,7 @@ function bandPanel(at, band, b) {
 		const paths = Object.keys(values);
 		const dfsNow = paths.some((x) => x.endsWith('.dfs')) && values[`radio.${band}.dfs`];
 		return [
+			values[`radio.${band}.certified`] === false && h('div', { class: 'banner problems' }, h('strong', null, 'Past this model’s certification'), ' ', uncertifiedSays(limits)),
 			dfsNow === 'allow' && h('div', { class: 'sub warn' }, 'A radio moving to a DFS channel is off the air for about a minute while it listens for radar.'),
 			paths.some((x) => !x.endsWith('.he_gi'))
 				? h('div', { class: 'sub warn' }, `Applying restarts the ${bandName(band)} radio on each AP listed: its clients drop for a few seconds and reconnect.`)
@@ -679,7 +717,7 @@ function bandPanel(at, band, b) {
 	part = { changes, summary, notes, undo, dirty: () => Object.keys(changes()).length > 0, blocked: () => blocked, open: () => canEdit };
 	at.register?.(part);
 
-	const own = ['enabled', 'width', 'channel', 'channels', 'dfs', 'compatible', 'psc', 'non_overlapping', 'power', 'modes', 'short_gi', 'he_gi', 'min_signal', 'beacon_interval', 'twt', 'bss_color', 'beamformer', 'beamformee', 'mu_mimo']
+	const own = ['enabled', 'width', 'channel', 'channels', 'dfs', 'compatible', 'certified', 'psc', 'non_overlapping', 'power', 'modes', 'short_gi', 'he_gi', 'min_signal', 'beacon_interval', 'twt', 'bss_color', 'beamformer', 'beamformee', 'mu_mimo']
 		.filter((k) => f(k)?.from === node && f(k)?.origin === 'self').map((k) => `radio.${band}.${k}`);
 	const label = (text, k) => h('div', { class: says(k) ? 'label described' : 'label', title: says(k) }, text, whence(k) && h('span', { class: 'whence' }, whence(k)));
 	const twtRow = h('div', { class: 'row' }, label('Target wake time', 'twt'),
@@ -702,6 +740,8 @@ function bandPanel(at, band, b) {
 		b.ahead && h('div', { class: 'sub ahead' }, `No AP here has a ${bandName(band)} radio yet: what is set here waits for the first that does.`),
 		ticks.length > 0 && h('div', { class: 'ticks' }, ticks.map((t) => t.row)),
 		map,
+		skipNote,
+		uncertNote,
 		h('div', { class: 'row' }, label('Channel', 'channel'), h('div', { class: 'value' }, modeSel)),
 		h('div', { class: 'row' }, label('Power', 'power'),
 			h('div', { class: 'value' }, powerSel, ' ', dbm)),

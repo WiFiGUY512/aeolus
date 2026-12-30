@@ -58,6 +58,19 @@ On 2026-12-22, on Griff's "Merge, release, publish" for v0.433.0, the release wh
 - **Each release from here** follows "The order of a release": publish, run the workflow for the tag, try the images, then make the repository again and push it.
 - **The second release, v0.434.0, the same day,** went that way: the workflow passed (`latest` is `0.434.0` since), its images passed the same checks pulled signed out (the manager's from `0.433.0` to `0.434.0` and back), and the repository's second commit, "Aeolus v0.434.0", changed the two version lines and its front page. On the test machine, before its store had refreshed: the app installed from the repository as 0.433.0, a Home Assistant backup made of it, the store reloaded, 0.434.0 offered and taken, with the same certificate and the admin signing in after; then the app removed with its data and restored from that backup, the same again. Neither release changes what the manager keeps, so this is not an update across a schema change.
 
+## One step (2026-12-29)
+
+Griff, to "Do you want me to set that up?": "set up one-step publishing". `publish.sh --push <tag>` (0326) does all of "The order of a release", on one word:
+
+- **After the release is at GitHub and fetched back,** it starts the workflow for the tag and waits for it. It then asks for each image's provenance record.
+- **The workflow tries the images itself,** in a second job: pulled signed out, on a machine of each architecture, so the arm64 images run on arm64. The manager's is moved to from the release before and back.
+- **Only when that passes** is the app's repository made again by the release's own `make.sh`, committed over what is there, and pushed. It never goes back to an older version than the one offered.
+- **A failure stops there,** and says what is public and what is not. Run again, it passes over what is done.
+- **No key is kept at GitHub for it.** A workflow of one repository cannot push to another without one, so the push is made from the lab, with the sign-in the release is made with.
+- **The integration is not in it:** it has its own repository, and a release only when it changes (0468).
+
+Shown before its first use: the app's step against copies of the repository made v0.448.0's tree the same as the one pushed by hand, passed over one at that release already, and refused to go back.
+
 ## Shown
 
 - `make.sh --image` makes the repository: 68 KB, the manifest naming the image, no program in it. It refuses a tag that is not a release, and a name with a tag or capitals.
@@ -68,7 +81,7 @@ On 2026-12-22, on Griff's "Merge, release, publish" for v0.433.0, the release wh
 ## Not shown, and to settle
 
 - **The arm64 images have run nowhere.** GitHub's runner built them under emulation; the checks before the push are on amd64. The same Dockerfile's arm64 image passed its checks emulated (0457, 0458), and none has run on arm64 hardware.
-- **The repository is pushed by hand,** from `make.sh`'s output and nothing else. A script that does it, as `cmd/publish/publish.sh` does the source's, is not written.
+- **The repository was pushed by hand,** from `make.sh`'s output and nothing else, until v0.448.0. See "One step".
 - **The versions of the actions it uses** were named by major version. Each is now named by the commit of its newest release, read on 2026-12-22, with the release beside it: `actions/checkout` v7.0.1, `docker/setup-qemu-action` v4.4.0, `docker/setup-buildx-action` v4.4.1, `docker/login-action` v4.8.0 and `actions/attest-build-provenance` v4.2.2. Each still takes the inputs the workflow gives it. They ran as named on 2026-12-22.
 - **A release must carry these files.** The workflow checks out the tag and runs that tag's own scripts: the first release it can build is the first with 0457, 0458 and this in it.
 - **Home Assistant's own build actions** (`home-assistant/builder/actions/...`) do the same for apps, with their signing. Plain Docker commands were chosen: they build both images the same way, and are fewer things that change under us. To weigh again if Home Assistant comes to expect its own signatures.

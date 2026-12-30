@@ -14,7 +14,7 @@
 ## Decision
 
 - **`aeolus-find` is the beacon: it announces, and joins nothing.** While the AP has no manager it looks for one as in 0151, each minute for ten minutes and then every ten. It says to each it finds that the AP is there, with its model and release (`POST /v1/hello`). It stops once the AP has a manager. `aeolus-find once` still joins, for one who types it.
-- **It is an add-on, never in an image.** The conversion script puts it on as its last step: `apk add --allow-untrusted --no-network /tmp/aeolus-find.apk`. The script fetches the package on the PC, so the AP needs no internet.
+- **It is an add-on, never in an image,** nor put on by the conversion script (Griff, 2026-12-29: "no, but make sure it is included in the aeolus information pages right at the top so people can install it, letting them know its unnecessary if their APs are on the same netowrk or a known subnet"). The pages have the commands, run from a PC, so the AP needs no internet: `apk add --allow-untrusted --no-network /tmp/aeolus-find.apk`.
 - **It needs only what a plain OpenWrt has.** Asking by multicast DNS takes `ucode-mod-socket`, and is left out where that is not installed.
 - **Each release carries it** as `aeolus-find.apk`, one file for every AP, with its SHA-256 in `SHA256SUMS`. It is not signed, as no key of Aeolus' is on a plain OpenWrt.
 - **The manager believes little of it.** Anyone on the network can call without a token, so:
@@ -38,4 +38,4 @@ On a virtual AP (OpenWrt 25.12.5, x86) with no internet, and a manager whose own
 - Other packages could be added and removed with it there.
 - With a manager set, the service did not start. Removing the package left none of its files.
 
-**Not proven yet:** a real AP, and the conversion script's own step.
+**Not proven yet:** a real AP.

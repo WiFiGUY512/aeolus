@@ -7,6 +7,7 @@
 import { h } from '../dom.js';
 import { post } from '../api.js';
 import { hurry, flash, redrawNow, changedFields } from '../refresh.js';
+import { rule } from '../format.js';
 import { settle, askLeave, applying } from '../leave.js';
 
 // The "Checking…" each preview was asked in, by the preview (0446): the
@@ -201,10 +202,10 @@ export function confirm(ctx, box, op, p, lines, notes, done, current) {
 			: 'No AP gets a new config: what each one runs stays the same.'),
 		rules.length > 0 && h('div', { class: 'banner problems' },
 			h('strong', null, 'This would break what these sites or profiles need, so it cannot be saved as it is:'),
-			h('ul', null, rules.flatMap((r) => r.problems.map((x) => h('li', null, `${ctx.name(r.tree, r.node)}: ${x}`))))),
+			h('ul', null, rules.flatMap((r) => r.problems.map((x) => h('li', null, `${ctx.name(r.tree, r.node)}: ${rule(x)}`))))),
 		problems.length > 0 && h('div', { class: 'banner problems' },
 			h('strong', null, 'Aeolus would hold these configs, so the APs would not apply them:'),
-			h('ul', null, problems.flatMap(([id, list]) => list.map((x) => h('li', null, `${name(id)}: ${x}`))))),
+			h('ul', null, problems.flatMap(([id, list]) => list.map((x) => h('li', null, `${name(id)}: ${rule(x)}`))))),
 		problems.length === 0 && rules.length === 0 && affected.length > 0 && notes,
 		h('div', { class: 'actions' }, apply, cancelButton(box))));
 	apply.focus();

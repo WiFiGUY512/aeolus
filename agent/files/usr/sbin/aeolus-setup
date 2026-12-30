@@ -76,6 +76,12 @@ if [ ! -s /etc/aeolus/token ] && [ ! -f /etc/aeolus/before-join.tar.gz ]; then
 	rm -f "$list"
 fi
 
+# An AP the agent was taken off with its config kept has a list of what was
+# left on it, for a sysupgrade to keep (0467). The agent is back, and its own
+# keep list names all of that, so the list goes: left, it would say on for
+# good that the agent was once removed here.
+[ -f /lib/upgrade/keep.d/aeolus ] && rm -f /lib/upgrade/keep.d/aeolus-left
+
 [ -f /etc/config/aeolus ] || touch /etc/config/aeolus
 uci -q get aeolus.agent >/dev/null || uci set aeolus.agent=agent
 uci set aeolus.agent.url="$url"

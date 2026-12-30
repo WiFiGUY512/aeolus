@@ -41,6 +41,11 @@ class AlertEvent(AeolusManagerEntity, EventEntity):
 
     @callback
     def _handle_coordinator_update(self) -> None:
+        # Home Assistant calls this for a failed poll too, with the data of
+        # the poll before: its new alerts were fired then.
+        if not self.coordinator.last_update_success:
+            super()._handle_coordinator_update()
+            return
         for alert in self.coordinator.data.new_alerts:
             severity = alert.get("severity")
             if severity not in SEVERITIES:

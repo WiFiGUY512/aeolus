@@ -131,6 +131,79 @@ func TestFolderOffersWhatEveryAPCanDo(t *testing.T) {
 // Allowed (0328), as look-first, its name from before, is, a width only
 // DFS channels can carry is offered: a radio with nowhere outside DFS to
 // start picks one for itself.
+// A channel a model is not certified for is named with the APs that leave
+// it out (0477), and turning the radio on holds no AP for it.
+func TestSkippedChannelsAreNamed(t *testing.T) {
+	f := newFixture(t)
+	if code, b := f.change("griff", map[string]any{"kind": "add-builtins"}); code != 200 {
+		t.Fatalf("%d %v", code, b)
+	}
+	radios := []any{map[string]any{"radio": "radio0", "band": "5g", "htmodes": []string{"HT20", "HT40", "VHT20", "VHT40", "VHT80"}}}
+	enroll := func(name, mac, board string) string {
+		t.Helper()
+		code, _, body := f.apDo("POST", "/v1/enroll", "", map[string]any{"mac": mac, "hostname": name, "board": board, "radios": radios}, nil)
+		if code != 201 {
+			t.Fatalf("enroll %s: %d %v", name, code, body)
+		}
+		ap := body["ap"].(string)
+		if code, b := f.change("griff", map[string]any{"kind": "move", "tree": "locations", "node": ap, "parent": "house"}); code != 200 {
+			t.Fatalf("adopt %s: %d %v", name, code, b)
+		}
+		return ap
+	}
+	old := enroll("Old", "02:00:00:00:77:01", "arista,w-118")
+	enroll("New", "02:00:00:00:77:02", "arista,c-360")
+	_, hw := f.hardwareOf("house")
+	found := false
+	for _, b := range hw["bands"].([]any) {
+		bv := b.(map[string]any)
+		if bv["band"] != "5g" {
+			if bv["skipped"] != nil {
+				t.Fatalf("%v skips %v", bv["band"], bv["skipped"])
+			}
+			continue
+		}
+		found = fmt.Sprint(bv["skipped"]) == "[map[aps:[Old] channel:144]]"
+	}
+	if !found {
+		t.Fatalf("144 is not named as skipped on Old: %v", hw["bands"])
+	}
+	code, p := f.do("POST", "/v1/preview", "griff", map[string]any{"op": map[string]any{"kind": "set", "tree": "locations", "node": "house", "values": map[string]any{"radio.5g.enabled": true, "radio.5g.channel": "auto", "radio.5g.width": 40}}})
+	if code != 200 || strings.Contains(fmt.Sprint(p["checks"]), old) {
+		t.Fatalf("turning 5 GHz on would hold %s: %d %v", old, code, p["checks"])
+	}
+	// Its own page says what may be lifted there (0478); a site may not
+	// lift it, and one lifted is no longer named.
+	band := func(node string) map[string]any {
+		t.Helper()
+		_, hw := f.hardwareOf(node)
+		for _, b := range hw["bands"].([]any) {
+			if bv := b.(map[string]any); bv["band"] == "5g" {
+				return bv
+			}
+		}
+		t.Fatalf("%s has no 5 GHz", node)
+		return nil
+	}
+	if got := fmt.Sprint(band(old)["limits"]); got != "map[channels:[144] widths:[]]" {
+		t.Fatalf("limits = %s", got)
+	}
+	if band("house")["limits"] != nil {
+		t.Fatal("a site offers to lift them")
+	}
+	lift := map[string]any{"kind": "set", "tree": "locations", "node": "house", "path": "radio.5g.certified", "value": false}
+	if code, b := f.change("griff", lift); code == 200 {
+		t.Fatalf("a site lifted them: %v", b)
+	}
+	lift["node"] = old
+	if code, b := f.change("griff", lift); code != 200 {
+		t.Fatalf("%d %v", code, b)
+	}
+	if band("house")["skipped"] != nil || band(old)["skipped"] != nil || band(old)["limits"] == nil {
+		t.Fatalf("lifted: %v, %v", band("house")["skipped"], band(old))
+	}
+}
+
 func TestAllowOffers160(t *testing.T) {
 	f := newFixture(t)
 	if code, b := f.change("griff", map[string]any{"kind": "add-builtins"}); code != 200 {

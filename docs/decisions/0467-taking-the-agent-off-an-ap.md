@@ -147,7 +147,7 @@ On Griff's word ("Bench-test first"), on **C360-AP** again, on the released agen
 
 Found by it:
 
-- `/lib/upgrade/keep.d/aeolus-left`, which a removal writes where it leaves files, stays after the AP joins again. It names only what the agent keeps anyway. Not mended here.
+- `/lib/upgrade/keep.d/aeolus-left`, which a removal writes where it leaves files, stays after the AP joins again. It names only what the agent keeps anyway. Mended since: a join takes it away, where the agent's own keep list is there (`TestSetupClearsTheListARemovalLeft`).
 - At this boot without the agent the kernel said `br-lan: failed to start userspace STP` once, which `aeolus-early` is there to prevent (0433); spanning tree was working seconds later. The two boots of 12-23 did not say it.
 - An AP that joins again after such a removal keeps a copy of settings that hold the power lines. `-r` after that puts them back with the rest.
 

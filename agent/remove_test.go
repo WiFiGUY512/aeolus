@@ -973,7 +973,7 @@ func setupRig(t *testing.T) (root string, run func(args ...string) (string, erro
 		t.Fatal(err)
 	}
 	var moves []string
-	for _, d := range []string{"/etc/aeolus/", "/etc/config/", "/etc/init.d/", "/usr/libexec/", "/usr/sbin/", "/sys/class/net/"} {
+	for _, d := range []string{"/etc/aeolus/", "/etc/config/", "/etc/init.d/", "/usr/libexec/", "/usr/sbin/", "/sys/class/net/", "/lib/upgrade/keep.d/"} {
 		moves = append(moves, d, root+d)
 	}
 	s := strings.NewReplacer(moves...).Replace(string(script))
@@ -1020,6 +1020,45 @@ func setupRig(t *testing.T) (root string, run func(args ...string) (string, erro
 		cmd.Env = []string{"ROOT=" + root, "AEOLUS_ROOT=" + root, "PATH=" + shellPath(sh, filepath.FromSlash(root+"/bin"))}
 		out, err := cmd.CombinedOutput()
 		return string(out), err
+	}
+}
+
+// A removal that keeps the config leaves a list of what it left, for a
+// sysupgrade to keep. Found on the bench AP on 2026-12-24: the list stayed
+// after the AP joined again. A join takes it away, the agent's own keep
+// list naming all of it; with no such list on the AP, it stays.
+func TestSetupClearsTheListARemovalLeft(t *testing.T) {
+	const left, own = "/lib/upgrade/keep.d/aeolus-left", "/lib/upgrade/keep.d/aeolus"
+	for _, c := range []struct {
+		name     string
+		keepList bool
+	}{{"the agent's keep list is there", true}, {"no keep list of the agent's", false}} {
+		t.Run(c.name, func(t *testing.T) {
+			root, run := setupRig(t)
+			os.MkdirAll(root+"/lib/upgrade/keep.d", 0o755)
+			os.WriteFile(root+left, []byte("/etc/aeolus-ft/\n"+left+"\n"), 0o644)
+			if c.keepList {
+				b, err := Files.ReadFile("files" + own)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, covered := range []string{"/etc/aeolus/\n", "/etc/aeolus-ft/\n"} {
+					if !strings.Contains(string(b), covered) {
+						t.Fatalf("the agent's keep list does not name %q, which a removal's list may", covered)
+					}
+				}
+				os.WriteFile(root+own, b, 0o644)
+			}
+			if out, err := run(managerURL, "eth0", root+"/manager.crt"); err != nil {
+				t.Fatalf("%v: %s", err, out)
+			}
+			if got := exists(root + left); got == c.keepList {
+				t.Errorf("after the join the removal's list is there: %v", got)
+			}
+			if c.keepList && !exists(root+own) {
+				t.Error("the agent's own keep list is gone")
+			}
+		})
 	}
 }
 

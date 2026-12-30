@@ -48,6 +48,61 @@ type bandView struct {
 	// Map is the band's channels, blocks and marks, which the channel map
 	// draws (0416), from the manager's own tables.
 	Map radio.Map `json:"map"`
+	// Skipped are the channels the model of some AP here is not certified
+	// for, which an automatic channel leaves out on that AP (0477).
+	Skipped []skippedView `json:"skipped,omitempty"`
+	// Limits, on an AP's own page, are what its model's certification
+	// keeps from its radio, which the person may lift there (0478).
+	Limits *limitsView `json:"limits,omitempty"`
+}
+
+// limitsView is what a model's certification leaves out of what an AP's
+// radio can do, whether or not it is lifted: channels, and widths.
+type limitsView struct {
+	Channels []int `json:"channels"`
+	Widths   []int `json:"widths"`
+}
+
+// limitsOf is what certification keeps from an AP's radio on a band, or nil.
+func limitsOf(band string, r apRadios) *limitsView {
+	l := limitsView{Channels: []int{}, Widths: []int{}}
+	l.Channels = append(l.Channels, radio.GrantedOff(r.board, band)...)
+	if most, held := radio.GrantedMost(r.board, band); held {
+		for _, w := range radio.Widths[band] {
+			if w > most && r.radio[band][w] {
+				l.Widths = append(l.Widths, w)
+			}
+		}
+	}
+	if len(l.Channels)+len(l.Widths) == 0 {
+		return nil
+	}
+	return &l
+}
+
+// skippedView is a channel some APs leave out, and which.
+type skippedView struct {
+	Channel int      `json:"channel"`
+	APs     []string `json:"aps"`
+}
+
+// skipped lists a band's channels that the grant of some of the APs leaves
+// out, each with those APs' names.
+func skipped(band string, aps []apRadios) []skippedView {
+	by := map[int][]string{}
+	for _, r := range aps {
+		if r.lifted[band] {
+			continue
+		}
+		for _, c := range radio.GrantedOff(r.board, band) {
+			by[c] = append(by[c], r.ref.Name)
+		}
+	}
+	var out []skippedView
+	for _, c := range slices.Sorted(maps.Keys(by)) {
+		out = append(out, skippedView{Channel: c, APs: by[c]})
+	}
+	return out
 }
 
 // modeView is an 802.11 generation of a band (0089): whether every AP
@@ -134,6 +189,9 @@ func (s *Server) kinds(state *change.State) ([]kindView, error) {
 // last reported.
 type apRadios struct {
 	ref      apRef
+	board    string
+	radio    map[string]map[int]bool // band -> widths its radio itself can use, certified or not
+	lifted   map[string]bool         // band -> the AP is let past its model's certification (0478)
 	can      map[string]map[int]bool // band -> widths every radio of that band can use
 	serves   map[string][]string     // band -> the 802.11 generations every radio of that band serves (0089)
 	channels map[string]int          // band -> channel; 0 for automatic or unknown
@@ -219,7 +277,10 @@ func (s *Server) hardware(state *change.State, node hierarchy.NodeID) (*hardware
 		if len(have) == 0 && alone {
 			continue
 		}
-		bv := bandView{Band: band, APs: len(have), Ahead: len(have) == 0, Widths: []widthView{}, Map: radio.MapOf(band)}
+		bv := bandView{Band: band, APs: len(have), Ahead: len(have) == 0, Widths: []widthView{}, Map: radio.MapOf(band), Skipped: skipped(band, have)}
+		if alone && band == "5g" && len(have) == 1 {
+			bv.Limits = limitsOf(band, have[0])
+		}
 		lockedBy := channelLock(t, node, band)
 		avoid := dfsSet(t, node, band)
 		for _, w := range radio.Widths[band] {
@@ -346,7 +407,7 @@ func more(n int) string {
 // apRadios reads one AP's radios. above holds the node the setting would be
 // made on and its ancestors: a channel set anywhere else is set below it.
 func (s *Server) apRadios(state *change.State, t *hierarchy.Tree, ref apRef, above map[hierarchy.NodeID]bool) (apRadios, error) {
-	r := apRadios{ref: ref, can: map[string]map[int]bool{}, serves: map[string][]string{}, channels: map[string]int{}, setBelow: map[string]apRef{}}
+	r := apRadios{ref: ref, radio: map[string]map[int]bool{}, lifted: map[string]bool{}, can: map[string]map[int]bool{}, serves: map[string][]string{}, channels: map[string]int{}, setBelow: map[string]apRef{}}
 	var facts struct {
 		Board  string `json:"board"`
 		Radios []struct {
@@ -360,13 +421,25 @@ func (s *Server) apRadios(state *change.State, t *hierarchy.Tree, ref apRef, abo
 			return r, nil // facts we cannot read are facts we do not have
 		}
 	}
+	r.board = facts.Board
 	for _, fr := range facts.Radios {
-		// No wider than the model's grant (0302).
+		// No wider than the model's grant (0302), unless the AP is let past
+		// it (0478).
 		can := radio.CanOn(facts.Board, fr.Band, fr.HTModes)
+		if v, ok := t.Resolve(ref.ID, hierarchy.Path("radio."+fr.Band+".certified")); ok && v.Value == false {
+			r.lifted[fr.Band] = true
+			can = radio.Can(fr.HTModes)
+		}
 		// A radio another service owns serves no one (0081): no band's
 		// settings are its.
 		if len(can) == 0 || fr.Reserved {
 			continue
+		}
+		if r.radio[fr.Band] == nil {
+			r.radio[fr.Band] = radio.Can(fr.HTModes)
+		} else {
+			all := radio.Can(fr.HTModes)
+			maps.DeleteFunc(r.radio[fr.Band], func(w int, _ bool) bool { return !all[w] })
 		}
 		serves := radio.Serves(fr.Band, fr.HTModes)
 		if prev, ok := r.can[fr.Band]; ok {

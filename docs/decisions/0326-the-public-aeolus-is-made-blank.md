@@ -84,6 +84,7 @@ Griff, 2026-11-12, to "Build a one-command publish for the next release?": "Yes,
   - the commit and the tag go to the public main together (`--atomic`), never by force;
   - the release is made with the files and the notes;
   - then the files are fetched back signed out and checked against SHA256SUMS.
+  - then the images are built and tried, and the Home Assistant app repository is moved to the release (0459, "One step").
   - Run again after a stop part way, it passes over what is done.
 - **Nothing is public until every check passes,** and what it made stays in its directory to read: the clone, the files, the notes and the tool's report.
 

@@ -4,6 +4,7 @@
 - Date: 2026-11-04
 - Proposed by: the OpenWrt porting session, from the Arista APs' FCC grants. Written up by Claude
 - Refines: 0089 (what a radio can do, from its htmodes)
+- Refined by: 0477 (an automatic channel skips a channel the grant leaves out; it's no longer refused); 0478 (a person may turn it off on one AP)
 
 ## Context
 

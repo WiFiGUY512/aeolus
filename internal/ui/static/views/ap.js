@@ -13,7 +13,7 @@ import { h, heading, link } from '../dom.js';
 import { captureTab, captureAgain } from './captures.js';
 import { redrawNow } from '../refresh.js';
 import { get } from '../api.js';
-import { bandName, when, ago, secondsAgo, uplinkJudgment, vlanUsers, switchPort, dhcpWarnings, templateSays, uplinkBrief, scanWord } from '../format.js';
+import { bandName, when, ago, secondsAgo, uplinkJudgment, vlanUsers, switchPort, dhcpWarnings, templateSays, uplinkBrief, scanWord, rule } from '../format.js';
 import { treeAside, crumbs, apStatus, gate, fleetMap, tabBar, pick, keepPath, moved, bandRow, presentBands, pageBand, moreMenu } from '../layout.js';
 import { editing } from './fields.js';
 import { mayHere } from '../rights.js';
@@ -177,7 +177,9 @@ export async function apPage(ctx, id, tab, sub, view) {
 		!follows && templateNote(ctx, id, cfg),
 		cfg.check?.problems?.length > 0 && h('div', { class: 'banner problems' },
 			h('strong', null, 'Its config breaks these rules, so it is not sent'),
-			h('ul', null, cfg.check.problems.map((p) => h('li', null, p)))),
+			h('ul', null, cfg.check.problems.map((p) => h('li', null, rule(p))))),
+		page.fields?.['radio.5g.certified']?.value === false && tab !== 'radios' && h('div', { class: 'banner problems' },
+			h('strong', null, 'Certified channels only is off'), ' This AP may transmit outside its model’s regulatory approval on 5 GHz. ', h('a', { href: `${base}/radios` }, 'Radios')),
 		tunnelTrouble(cfg, base),
 		clockTrouble(cfg, base),
 		tab === 'radios' ? [tabBar(base, tabs, tab), radiosBar(base, sub, bands)]
@@ -523,7 +525,7 @@ function history(id, hist) {
 				h('span', { class: 'chip ' + (c.result === 'ok' ? 'ok' : c.result === 'stale' ? 'idle' : 'bad') }, 'check ' + c.result),
 				h('span', { class: 'grow' }, `version ${c.version}`, c.problems?.length ? ` · ${c.problems.length} problem${c.problems.length === 1 ? '' : 's'}` : ''),
 				h('span', { class: 'mono' }, c.hash.slice(0, 12))),
-			c.problems?.length > 0 && h('ul', { class: 'problems' }, c.problems.map((p) => h('li', null, p))),
+			c.problems?.length > 0 && h('ul', { class: 'problems' }, c.problems.map((p) => h('li', null, rule(p)))),
 			c.uci ? h('pre', { class: 'uci' }, c.uci) : h('div', { class: 'empty' }, 'No UCI kept for this check.')), true)),
 		applies.map((a) => h('details', null,
 			h('summary', null,

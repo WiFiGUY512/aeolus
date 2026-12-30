@@ -31,6 +31,8 @@ Two things were found on 2026-12-23, both by reading Home Assistant's own pages 
 - **It gets a full GitHub release for each Aeolus release that changes the integration,** with that release's tag, made after the workflow has passed.
   - Amended 2026-12-29: a fix of the integration alone does not wait for an Aeolus release. It takes the next patch number after the integration's own last one: v0.438.1 follows v0.438.0.
 - **Its manifest's links are its own repository's** (2026-12-29): the documentation and the issue tracker. They named the manager's repository, and the Marketplace's review asked for this on 2026-12-28.
+- **What the full review asked for** (2026-12-29): the diagnostics download leaves out who took an alert in hand, their note, and the words of a maintenance; and the alert event does not fire again at a poll that failed.
+- **It is listed** (2026-12-29): the catalog took it at v0.438.2. Its page leads with searching for it, as the reviewer suggested, and **Add from link** is what to do where the search does not find it.
 - **There is no migration from `aeolus`.** A Home Assistant that has the earlier one removes its entry and the integration, restarts, and installs this one; the integration's front page says so. The earlier folder is not written by the new one, and is not removed by it.
 - **`hacs.json` loses `render_readme`,** a key the Marketplace's reference no longer names.
 - **The guides say Marketplace,** with HACS named for Home Assistant 2026.10 or older: both repositories' front pages, the app's Documentation tab, the public front page, `docs/home-assistant.md` and the test matrix.

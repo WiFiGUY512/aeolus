@@ -46,7 +46,7 @@ setup.forEach(button=>button.onclick=()=>{
 choosePath(location.hash==='#tagged'?'site':'home');
 choices.hidden=false;
 function revealPackages(){
-  if(location.hash==='#packages') document.querySelector('#packages').open=true;
+  for(const id of ['#packages','#aeolus-find']) if(location.hash===id) document.querySelector(id).open=true;
 }
 revealPackages();
 window.addEventListener('hashchange',revealPackages);

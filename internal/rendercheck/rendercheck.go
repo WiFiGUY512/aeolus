@@ -33,6 +33,7 @@ var Coverage = map[string]string{
 	"radio.*.power":      "",
 	"radio.*.dfs":        "",
 	"radio.*.compatible": "",
+	"radio.*.certified":  "not sent to APs: the manager holds the channels and widths to it (0478)",
 	"radio.*.channels":   "",
 	"radio.*.psc":        "",
 

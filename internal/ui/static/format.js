@@ -49,7 +49,7 @@ const SNMP = {
 	'location': 'Location (sysLocation)', 'contact': 'Contact (sysContact)',
 };
 
-const RADIO = { enabled: 'Radio on', channel: 'Channel', width: 'Width', power: 'Power', min_signal: 'Minimum signal to join', beacon_interval: 'Beacon interval', twt: 'Target wake time', bss_color: 'BSS color', beamformer: 'Beamforming to clients', beamformee: 'Beamforming from clients', mu_mimo: 'MU-MIMO' };
+const RADIO = { enabled: 'Radio', channel: 'Channel', channels: 'Channels it may be', dfs: 'DFS channels', compatible: 'Channel compatibility', certified: 'Certified channels only', psc: 'Preferred scanning channels only', modes: 'Protocols', width: 'Width', power: 'Power', min_signal: 'Minimum signal to join', beacon_interval: 'Beacon interval', twt: 'Target wake time', bss_color: 'BSS color', beamformer: 'Beamforming to clients', beamformee: 'Beamforming from clients', mu_mimo: 'MU-MIMO' };
 
 const NOTIFY = { ntfy: 'ntfy topic', webhook: 'Webhook', severity: 'Least severe sent', resolved: 'Say when resolved', email: 'Mail to', mute: 'Kinds not sent', off: 'Send none' };
 // The groups of alerts a site may send somewhere of their own (0369).
@@ -58,7 +58,7 @@ const MAINTENANCE = { on: 'In maintenance', until: 'Until (UTC)', why: 'Why' };
 // Where a client belongs (0319).
 const HOMES = { aps: 'Steer to these APs', bands: 'On these bands', hold: 'Kept off elsewhere for (s)', nearest: 'To the nearest AP', alone: 'Left alone' };
 const UPLINK = { stp: 'Spanning tree', bond: 'Uplink bond' };
-const PORT = { enabled: 'Port on', speed: 'Speed', uplink: 'Uplink', mode: 'Mode', untagged: 'Untagged VLAN', tagged: 'Tagged VLANs', bond: 'LACP bond', sign_in: 'Sign-in' };
+const PORT = { enabled: 'Port', speed: 'Speed', uplink: 'Uplink', mode: 'Mode', untagged: 'Untagged VLAN', tagged: 'Tagged VLANs', bond: 'LACP bond', sign_in: 'Sign-in' };
 // The server a port with sign-in asks (0383).
 const WIRED = { 'radius.auth_server': 'RADIUS server', 'radius.auth_port': 'RADIUS port', 'radius.auth_secret': 'RADIUS secret', 'radius.nas_id': 'NAS identifier' };
 
@@ -289,6 +289,7 @@ const TIPS = {
 	'radio.*.beamformee': 'Lets a device aim what it sends at the radio. Leave it on.',
 	'radio.*.mu_mimo': 'Sends to several devices at once, a stream aimed at each. Leave it on; turn it off only for a device that misbehaves with it. It needs beamforming to clients.',
 	'radio.5g.dfs': 'Channels 52 to 144 are shared with radar. Allow gives the APs more channels to keep apart on, but a radio that hears radar must leave at once, and listens a minute before it uses one. Avoid where radar is heard often, as near an airport.',
+	'radio.5g.certified': 'Keeps this AP to the channels and widths its model is approved for. Leave it on, except for shielded or licensed testing, or where this model is approved for more.',
 	'radio.5g.compatible': 'Keeps radios off channels 165 to 177, which some devices handle badly or cannot use at all. Leave it on.',
 	'radio.6g.psc': 'Keeps automatic channels to those devices search for 6 GHz networks on by themselves. For a network on 6 GHz alone; where it is on 5 GHz too, its beacons there point devices to 6 GHz anyway.',
 	'radio.6g.non_overlapping': 'One channel a block, so APs that pick different channels never share air.',
@@ -774,6 +775,13 @@ export function size(n) {
 // bandName is a band as people read it.
 export function bandName(b) {
 	return BANDS[b] || b;
+}
+
+// rule is a rule a config breaks, as the manager says it, with a radio's
+// settings by the names the page gives them (0477): "5 GHz, Width: …" for
+// "radio.5g.width: …". A setting with no name of its own stays as it is.
+export function rule(text) {
+	return String(text).replace(/\bradio\.(2g|5g|6g)\.([a-z_]+)\b/g, (path, band, k) => (Object.hasOwn(RADIO, k) ? `${BANDS[band]}, ${RADIO[k]}` : path));
 }
 
 // rate says Mbit/s as people read it, Gbit/s from 1000: a link's speed,

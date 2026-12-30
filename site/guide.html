@@ -49,6 +49,7 @@
   <a class="more" href="https://github.com/WiFiGUY512/aeolus/releases/latest">Release files ↗</a>
 </aside>
 <article>
+<div class="note"><strong>AP on another network than the manager’s?</strong> Install the small <a href="#aeolus-find">aeolus-find</a> package on it, and it shows up in the manager by itself. You don’t need it where the AP is on the manager’s own network, or on a subnet you know: the manager finds those with a scan.</div>
 <section id="prepare">
   <h2>Choose your network</h2>
   <p>Use a spare AP in bridge mode on a wired test network. Save the AP configuration and a copy of its original firmware first. Adoption installs packages and restarts Wi-Fi. Keep wired access throughout.</p>
@@ -104,6 +105,16 @@
     <li>On the trusted bench, SSH to the <strong>test AP</strong> as root. Paste the installer’s join command with the reachable manager IP and <code>-f</code> fingerprint. The first script download uses an unverified TLS connection. Keep that step on the isolated management network.</li>
     <li>In <strong>New APs</strong>, match the hardware address to the unit on the bench. Open it, select <strong>⋯ → Move… → Pilot</strong> and review the destination. Apply only when the scope is correct.</li>
   </ol>
+  <details id="aeolus-find" class="packages">
+    <summary>Optional: let an AP on another network announce itself</summary>
+    <p>With <code>aeolus-find</code> on, an AP announces itself to the manager and is listed under <strong>New APs</strong>. It never joins by itself, and stops once the AP has a manager. It finds the manager by the DNS name <code>aeolus</code>, so add that name to your DNS. It needs OpenWrt 25.12 or later.</p>
+    <p>Run this on a PC, with the AP’s address in place of <code>192.168.1.1</code>. The AP needs no internet.</p>
+    <div class="shell"><pre><code>curl -LO https://github.com/WiFiGUY512/aeolus/releases/latest/download/aeolus-find.apk
+curl -LO https://github.com/WiFiGUY512/aeolus/releases/latest/download/SHA256SUMS
+sha256sum --ignore-missing -c SHA256SUMS
+scp -O aeolus-find.apk root@192.168.1.1:/tmp/
+ssh root@192.168.1.1 apk add --allow-untrusted --no-network /tmp/aeolus-find.apk</code></pre></div>
+  </details>
   <p class="pass">After the Wi-Fi restart, Pilot → APs shows the expected AP reporting and In sync.</p>
 </section>
 <section id="network">

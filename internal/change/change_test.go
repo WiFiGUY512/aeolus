@@ -306,6 +306,9 @@ func TestRenameKeepsTheHostname(t *testing.T) {
 	if TemplateFieldOK(HostnamePath) {
 		t.Error("a template may set a hostname")
 	}
+	if TemplateFieldOK(CertifiedPath) {
+		t.Error("a template may let APs past their certification")
+	}
 }
 
 // A new folder's ID and name are checked when it is made, not when the log

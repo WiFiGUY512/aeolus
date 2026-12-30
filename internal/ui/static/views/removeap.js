@@ -5,7 +5,7 @@
 // reaching the manager enrolls again, into Landing Zone, as 0038 has it.
 
 import { h } from '../dom.js';
-import { group, value } from '../format.js';
+import { group, value, rule } from '../format.js';
 import { ask, confirm } from './confirm.js';
 
 // removeAPButton offers to delete ap ({ id, name }), its preview opening in
@@ -55,7 +55,7 @@ function held(ctx, p) {
 	const problems = Object.entries(p.checks || {});
 	const note = problems.length > 0 && h('div', { class: 'banner problems' },
 		h('strong', null, 'Its config breaks these rules, so it would be held: the AP runs what it has until they are mended'),
-		h('ul', null, problems.flatMap(([id, list]) => list.map((x) => h('li', null, `${ctx.name('locations', id)}: ${x}`)))));
+		h('ul', null, problems.flatMap(([id, list]) => list.map((x) => h('li', null, `${ctx.name('locations', id)}: ${rule(x)}`)))));
 	return [note, { ...p, checks: {} }];
 }
 

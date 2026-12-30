@@ -4,6 +4,8 @@
 
 From a release file to Wi-Fi on your own access points. Aeolus is the manager; your APs run OpenWrt and an agent that takes their settings from it.
 
+> **APs on another network than the manager's?** Install the small [`aeolus-find`](#aeolus-find) package on them, and they show up in the manager by themselves. You don't need it where the APs are on the manager's own network, or on a subnet you know: the manager finds those with a scan.
+
 ## What you need
 
 - **A host for the manager:** Debian 13 or Ubuntu with systemd, on amd64 or arm64, with 2 GB of memory and 16 GB of disk. A small PC, a virtual machine or a Raspberry Pi 4 or 5 on a 64-bit OS all do. Or a **Proxmox VE** host, which makes a container for it. On **Home Assistant OS** the manager is an app instead, and steps 1 and 2 are Home Assistant's own: see [Aeolus on Home Assistant](home-assistant.md).
@@ -75,7 +77,23 @@ Each network of yours can be on a VLAN of its own. If you want that, the switch 
 
 ## 5. Join each AP
 
-**From the manager:** open **New APs**. An AP with the Aeolus beacon on it (`aeolus-find.apk`, in every release) is listed there by itself, whatever network it is on, if your DNS gives the name `aeolus` for the manager. The manager looks by itself on its own networks and on those its APs are on, and lists them under **Found on your network**. Click **Adopt…** beside one, name it if you like (its hostname stays as it is), pick its site, and click **Adopt**. (Sites are made in step 6; an AP adopted into your Org can be moved into one later.) Where the site names a firmware release, or the AP's own build has no packages, it is updated first, and restarts once; the page says so before you click. It asks for a user and password only where the AP has a password set; a new OpenWrt has none. An AP on any other network, as the first one may be, is looked for by its address, or by the whole network, as `192.168.5.0/24`, there too.
+**From the manager:** open **New APs**. The manager looks by itself on its own networks and on those its APs are on, and lists them under **Found on your network**. Click **Adopt…** beside one, name it if you like (its hostname stays as it is), pick its site, and click **Adopt**. (Sites are made in step 6; an AP adopted into your Org can be moved into one later.) Where the site names a firmware release, or the AP's own build has no packages, it is updated first, and restarts once; the page says so before you click. It asks for a user and password only where the AP has a password set; a new OpenWrt has none. An AP on any other network, as the first one may be, is looked for by its address, or by the whole network, as `192.168.5.0/24`, there too.
+
+<a id="aeolus-find"></a>**An AP the manager cannot find: `aeolus-find` (optional).** With this package on, an AP announces itself to the manager and is listed under New APs, whatever network it is on. It is not needed on the manager's network or a subnet you can scan.
+
+- It only announces. It never joins by itself, and stops once the AP has a manager.
+- It finds the manager by the DNS name `aeolus`: add that name to your DNS, with the manager's address. The AP must reach the manager on TCP 8443.
+- It needs OpenWrt 25.12 or later, which has `apk`.
+
+From a PC, as the AP needs no internet, with the AP's address in place of `192.168.1.1`:
+
+```sh
+curl -LO https://github.com/WiFiGUY512/aeolus/releases/latest/download/aeolus-find.apk
+curl -LO https://github.com/WiFiGUY512/aeolus/releases/latest/download/SHA256SUMS
+sha256sum --ignore-missing -c SHA256SUMS
+scp -O aeolus-find.apk root@192.168.1.1:/tmp/
+ssh root@192.168.1.1 apk add --allow-untrusted --no-network /tmp/aeolus-find.apk
+```
 
 **Or by hand,** on each AP, as root (`ssh root@<the AP's address>`), paste the line the installer printed. The manager shows the same line, to copy, under **New APs → Or by hand**:
 

@@ -24,6 +24,8 @@ The manager stays out of the data path. If it is down, the APs keep serving Wi-F
 
 ## Getting started
 
+> **APs on another network than the manager's?** Install the small [`aeolus-find`](docs/getting-started.md#aeolus-find) package on them, and they show up in the manager by themselves. You don't need it where the APs are on the manager's own network, or on a subnet you know: the manager finds those with a scan.
+
 You need:
 
 - **A host for the manager:** Debian 13 or Ubuntu with systemd, amd64 or arm64, such as a small PC, a virtual machine or a Raspberry Pi 4 or 5. Or a **Proxmox VE** host, which makes a container for it. Or **Home Assistant OS**, where the manager is an app: see [On Home Assistant](#on-home-assistant).

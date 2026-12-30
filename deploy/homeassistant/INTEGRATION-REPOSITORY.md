@@ -12,11 +12,13 @@ Aeolus manages OpenWrt access points of different brands as one Wi-Fi network. I
 
 Or by hand:
 
-1. In **Settings > Marketplace**, select **Add from link**, give `@REPO_URL@`, and select **Add**.
-2. Install **Aeolus Wi-Fi Manager**, and restart Home Assistant if it asks.
+1. In **Settings > Marketplace**, search for **Aeolus Wi-Fi Manager**.
+2. Install it, and restart Home Assistant if it asks.
 3. **Settings > Devices & services > Add integration > Aeolus Wi-Fi Manager**.
 
-On Home Assistant 2026.10 or older there is no Marketplace: in HACS, add the same address as a custom repository of the type **Integration**.
+On Home Assistant 2026.10 or older there is no Marketplace: search for it in HACS.
+
+If the search does not find it, select **Add from link** in the Marketplace, or **Custom repositories** in HACS with the type **Integration**, and give `@REPO_URL@`.
 
 It asks for the manager's address, your word that the certificate it shows is your manager's, and an Aeolus account whose only role is **viewer**. It keeps a token, never the password. [INTEGRATION.md](INTEGRATION.md) has every entity, and what each step is for.
 
