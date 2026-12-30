@@ -28,6 +28,12 @@
 # and its own deploy/install.sh installs it. A tag whose installer takes no
 # release file is refused.
 #
+# Beside them, where AEOLUS_APK names an apk-tools 3 (an OpenWrt buildroot's
+# staging_dir/host/bin/apk), goes aeolus-find.apk, the beacon an OpenWrt AP
+# says it is there with (0475): one file for every AP, by the same name in
+# each release, so that releases/latest/download/aeolus-find.apk is the
+# newest.
+#
 # AEOLUS_GO names the go it builds with, for its tests.
 set -eu
 
@@ -166,6 +172,12 @@ EOF
 	[ "$n" -gt 0 ] || die "no target $only: the targets are$names"
 
 	mkdir -p "$dest"
+	if [ -n "${AEOLUS_APK:-}" ] && [ -f "$tmp/src/agent/find/mkapk.sh" ]; then
+		ver=$(printf %s "$tag" | sed -n 's/^v\([0-9][0-9.]*\)$/\1/p')
+		say "making the beacon's package"
+		APK=$AEOLUS_APK SOURCE_DATE_EPOCH=$when sh "$tmp/src/agent/find/mkapk.sh" "${ver:-0.0.0}" "$tmp/out/aeolus-find.apk"
+		mv -f "$tmp/out/aeolus-find.apk" "$dest/"
+	fi
 	for f in "$tmp/out"/*.tar.gz; do
 		mv -f "$f" "$dest/"
 	done
@@ -173,7 +185,8 @@ EOF
 	# as well, in sha256sum's own form, so sha256sum -c reads it.
 	(
 		cd "$dest"
-		for f in aeolus-"$tag"-linux-*.tar.gz; do
+		for f in aeolus-"$tag"-linux-*.tar.gz aeolus-find.apk; do
+			[ -f "$f" ] || continue
 			printf '%s  %s\n' "$(sha256sum <"$f" | cut -d' ' -f1)" "$f"
 		done >SHA256SUMS.new
 		mv -f SHA256SUMS.new SHA256SUMS

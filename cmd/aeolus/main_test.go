@@ -303,7 +303,7 @@ func TestServeKeepsConditionsBesideTheLog(t *testing.T) {
 func TestServeAdvertises(t *testing.T) {
 	p := newPaths(t)
 	runInitOK(t, p)
-	args := []string{"-db", p.db, "-key", p.key, "-cert", p.cert, "-tls-key", p.tlsKey, "-mdns", "off", "-relay-listen", "off", "-knock-listen", "off"}
+	args := []string{"-db", p.db, "-key", p.key, "-cert", p.cert, "-tls-key", p.tlsKey, "-mdns", "off", "-find-aps", "off", "-relay-listen", "off", "-knock-listen", "off"}
 	for _, bad := range []string{"https://wifi.example.net", "wifi.example.net:0", "x'$(reboot)'"} {
 		if _, _, _, err := newServer(append(args, "-advertise", bad), &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "-advertise") {
 			t.Fatalf("-advertise %q: %v", bad, err)
@@ -442,7 +442,7 @@ func TestServeListensForRelaysAndKnocks(t *testing.T) {
 	}
 	relay, knock := free("udp"), free("tcp")
 	_, start, closeAll, err := newServer([]string{"-db", p.db, "-key", p.key, "-cert", p.cert, "-tls-key", p.tlsKey,
-		"-relay-listen", relay, "-knock-listen", knock, "-mdns", "off"}, &bytes.Buffer{})
+		"-relay-listen", relay, "-knock-listen", knock, "-mdns", "off", "-find-aps", "off"}, &bytes.Buffer{})
 	must(t, err)
 	start()
 

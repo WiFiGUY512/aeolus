@@ -77,6 +77,13 @@ esac
 	r.git(r.repo, "commit", "-q", "-m", "before")
 	r.git(r.repo, "tag", "-a", "v0.0.1", "-m", "v0.0.1")
 	r.write(filepath.Join(r.repo, "deploy", "install.sh"), r.installer)
+	mkapk, err := os.ReadFile(filepath.Join("..", "agent", "find", "mkapk.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.write(filepath.Join(r.repo, "agent", "find", "mkapk.sh"), strings.ReplaceAll(string(mkapk), "\r\n", "\n"))
+	r.write(filepath.Join(r.repo, "agent", "find", "files", "etc", "init.d", "aeolus-find"), "#!/bin/sh\n")
+	r.write(filepath.Join(r.repo, "agent", "find", "files", "usr", "sbin", "aeolus-find"), "#!/bin/sh\n")
 	r.git(r.repo, "add", "-A")
 	r.git(r.repo, "commit", "-q", "-m", "release files")
 	r.git(r.repo, "tag", "-a", "v1.2.3", "-m", "v1.2.3")
@@ -221,6 +228,21 @@ func TestRelease(t *testing.T) {
 			t.Errorf("%s differs when made again", name)
 		}
 	}
+	// With an apk to make it with, the beacon's package too (0475), of the
+	// tag's version and time, and its sum.
+	r.write(r.fake+"-apk", "#!/bin/sh\nwhile [ $# -gt 0 ]; do\n\tcase $1 in\n\t--output) out=$2 ;;\n\t--info) case $2 in version:*) v=$2 ;; esac ;;\n\t--files) [ -x \"$2/usr/sbin/aeolus-find\" ] || exit 1 ;;\n\tesac\n\tshift\ndone\necho \"$v\" >\"$out\"\n")
+	os.Chmod(r.fake+"-apk", 0o755)
+	t.Setenv("AEOLUS_APK", slash(r.fake+"-apk"))
+	if msg, err := r.run("--out", slash(out), "v1.2.3"); err != nil {
+		t.Fatalf("with apk: %v\n%s", err, msg)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dest, "aeolus-find.apk")); string(b) != "version:1.2.3\n" {
+		t.Errorf("the beacon's package = %q", b)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dest, "SHA256SUMS")); !strings.HasSuffix(string(b), "  aeolus-find.apk\n") || strings.Count(string(b), "\n") != len(files)+1 {
+		t.Errorf("SHA256SUMS with the beacon = %q", b)
+	}
+	t.Setenv("AEOLUS_APK", "")
 	// One target: its file alone, and its sum.
 	one := filepath.Join(r.root, "one")
 	if msg, err := r.run("--out", slash(one), "--arch", "arm64", "v1.2.3"); err != nil {

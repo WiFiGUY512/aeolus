@@ -29,6 +29,8 @@ Two things were found on 2026-12-23, both by reading Home Assistant's own pages 
 - **Nothing else of it changes.** Entity names come from the manager's and the access points' names, so they are as before. The blueprints filter on the new domain.
 - **It has a repository of its own, `WiFiGUY512/aeolus-homeassistant-integration`:** the integration, its guide, the blueprints, the examples and a workflow that runs the HACS action and hassfest. `make-integration.sh` makes it for a release. The app's repository keeps the app alone, and `make.sh` no longer puts the integration there.
 - **It gets a full GitHub release for each Aeolus release that changes the integration,** with that release's tag, made after the workflow has passed.
+  - Amended 2026-12-29: a fix of the integration alone does not wait for an Aeolus release. It takes the next patch number after the integration's own last one: v0.438.1 follows v0.438.0.
+- **Its manifest's links are its own repository's** (2026-12-29): the documentation and the issue tracker. They named the manager's repository, and the Marketplace's review asked for this on 2026-12-28.
 - **There is no migration from `aeolus`.** A Home Assistant that has the earlier one removes its entry and the integration, restarts, and installs this one; the integration's front page says so. The earlier folder is not written by the new one, and is not removed by it.
 - **`hacs.json` loses `render_readme`,** a key the Marketplace's reference no longer names.
 - **The guides say Marketplace,** with HACS named for Home Assistant 2026.10 or older: both repositories' front pages, the app's Documentation tab, the public front page, `docs/home-assistant.md` and the test matrix.

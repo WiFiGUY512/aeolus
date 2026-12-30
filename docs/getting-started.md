@@ -75,7 +75,9 @@ Each network of yours can be on a VLAN of its own. If you want that, the switch 
 
 ## 5. Join each AP
 
-On each AP, as root (`ssh root@<the AP's address>`), paste the line the installer printed. The manager shows the same line, to copy, under **New APs → Add an AP**:
+**From the manager:** open **New APs**. An AP with the Aeolus beacon on it (`aeolus-find.apk`, in every release) is listed there by itself, whatever network it is on, if your DNS gives the name `aeolus` for the manager. The manager looks by itself on its own networks and on those its APs are on, and lists them under **Found on your network**. Click **Adopt…** beside one, pick its site, and click **Adopt**. (Sites are made in step 6; an AP adopted into your Org can be moved into one later.) Where the site names a firmware release, or the AP's own build has no packages, it is updated first, and restarts once; the page says so before you click. It asks for a user and password only where the AP has a password set; a new OpenWrt has none. An AP on any other network, as the first one may be, is looked for by its address, or by the whole network, as `192.168.5.0/24`, there too.
+
+**Or by hand,** on each AP, as root (`ssh root@<the AP's address>`), paste the line the installer printed. The manager shows the same line, to copy, under **New APs → Or by hand**:
 
 ```sh
 wget -qO- --no-check-certificate https://<manager's address>:8443/install | sh -s -- -f <fingerprint>
@@ -84,7 +86,7 @@ wget -qO- --no-check-certificate https://<manager's address>:8443/install | sh -
 - **Use the manager's IP address, not its name.** OpenWrt's DNS refuses a name that answers with a private address.
 - **"No one uplink port found"** means the AP's bridge has more than one port. Run the line again with `-u <port>` added after `-s --`, naming the port your network is plugged into. `ip link` lists them, such as `lan1` or `eth0`.
 
-The AP installs the agent and joins the manager. It waits there in **New APs**, and nothing changes on it until you adopt it.
+Either way the AP installs the agent and joins the manager. One joined by hand waits in **New APs**, and nothing changes on it until you adopt it.
 
 ## 6. Sites, profiles, and adopting the APs
 
@@ -98,7 +100,7 @@ Make a site for your APs, say `House`:
 1. Open your Org under **Sites**.
 2. Click **New site…**, give the name, then **Review** and **Apply**.
 
-Then adopt each AP into that site:
+Then adopt each AP that waits in New APs into that site. One you adopted from **Found on your network** is in its site already:
 
 1. Open **New APs**. Its list, "Waiting to be adopted", has each AP that joined.
 2. Open an AP, and click **Adopt into a site…**.

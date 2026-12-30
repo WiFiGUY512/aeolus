@@ -290,3 +290,29 @@ func TestParseFeedSources(t *testing.T) {
 		}
 	}
 }
+
+// Whether a build's packages are to be had is said without fetching them
+// (0474).
+func TestOffersFetchesNothing(t *testing.T) {
+	m, rel, _ := fetching(t)
+	archive := pack(t, aFeed("its index"))
+	rel.put(aTag, archive, nil)
+	if ok, err := m.Offers(t.Context(), kernel, aTag); !ok || err != nil {
+		t.Errorf("a published build: %v %v", ok, err)
+	}
+	for _, c := range [][2]string{{kernel, "v1.2.3-4-gabcdef0"}, {"6.1.1~x-r1", aTag}, {kernel, "../" + aTag}, {kernel, ".."}} {
+		if ok, err := m.Offers(t.Context(), c[0], c[1]); ok || err != nil {
+			t.Errorf("%v: %v %v", c, ok, err)
+		}
+	}
+	if n := rel.asks.Load(); n != 3 {
+		t.Errorf("%d requests, want the three index.json alone", n)
+	}
+	if m.feed(kernel+"/"+aTag) != "" {
+		t.Error("it was fetched")
+	}
+	rel.down.Store(true)
+	if ok, err := m.Offers(t.Context(), kernel, aTag); ok || err == nil {
+		t.Errorf("a release that cannot be asked: %v %v", ok, err)
+	}
+}

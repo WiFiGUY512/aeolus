@@ -38,6 +38,7 @@ import { leavingPanel } from './leaving.js';
 import { stickyPanel } from './sticky.js';
 import { healthPanel } from './clienthealth.js';
 import { heardPanel } from './heard.js';
+import { addAPs } from './addaps.js';
 import { clientMapPanel } from './clientmap.js';
 import { appliesAtPanel } from './servicefolders.js';
 
@@ -224,7 +225,9 @@ async function landingZone(ctx, t, id, fleet) {
 			h('td', null, link(`/aps/${encodeURIComponent(n.id)}`, n.name)),
 			h('td', { class: 'sub' }, n.parent ? ctx.name('locations', n.parent) : '')))));
 	const waiting = t.list.some((n) => n.parent === id && n.kind === 'ap');
-	const add = await addAnAP();
+	// The manager that has no line to give has no agent to add an AP with.
+	const byHand = await addAnAP();
+	const add = byHand && [addAPs(ctx), byHand];
 	// With none waiting, how one is added is the page; with some, they are.
 	if (waiting || !add) return [again, await waitingToBeAdopted(ctx, t, id, fleet), add];
 	return [again, add, h('div', { class: 'banner info' }, 'No APs are waiting. An AP that replaces an adopted AP is put in its place from that AP’s page, Replace…')];
@@ -251,7 +254,7 @@ async function addAnAP() {
 		: byNumber ? ' The address is the one this page was opened at: the AP must reach the manager by it too.'
 			: ' The address is the name this page was opened by. Put the manager’s IP address in its place: OpenWrt’s DNS refuses a name that answers with a private address.';
 	return h('section', { class: 'panel' },
-		h('h2', null, 'Add an AP', h('span', { class: 'note' }, 'OpenWrt 24.10 or later: run this on it as root, over SSH')),
+		h('h2', null, 'Or by hand', h('span', { class: 'note' }, 'OpenWrt 24.10 or later: run this on the AP as root, over SSH')),
 		line,
 		h('p', { class: 'sub pad' }, copy, copied,
 			' It checks this manager’s certificate against the fingerprint in the line, installs the agent, and the AP then waits here: nothing on it changes until it is moved into a site.',

@@ -144,3 +144,42 @@ func TestFinderReadsNslookup(t *testing.T) {
 		}
 	}
 }
+
+// The beacon (0475) says to each manager the name leads to, once and by its
+// address, that this AP is there; and says whether one heard it.
+func TestBeaconSaysHello(t *testing.T) {
+	dir := t.TempDir()
+	put := func(name, body string) string {
+		t.Helper()
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return filepath.ToSlash(p)
+	}
+	given := put("resolv", "nameserver 192.168.1.254\nsearch lab.example\n")
+	put("uci", "#!/bin/sh\nexit 1\n")
+	put("logger", "#!/bin/sh\n:\n")
+	put("ubus", "#!/bin/sh\necho '{ \"model\": \"A \\\"B\\\"\" }'\n")
+	put("nslookup", "#!/bin/sh\nprintf 'Server: x\\nAddress: 192.168.1.254:53\\n\\nName: %s\\nAddress: 10.0.0.60\\nAddress: 8.8.8.8\\n' \"$1\"\n")
+	for what, c := range map[string]struct {
+		said string
+		want bool
+	}{
+		"a manager":            {`{"heard":true}`, true},
+		"an older manager":     {`{"error":"404"}`, false},
+		"nothing answers here": {``, false},
+	} {
+		asked := filepath.ToSlash(filepath.Join(dir, "asked"))
+		_ = os.Remove(asked)
+		put("uclient-fetch", "#!/bin/sh\nfor a in \"$@\"; do echo \"$a\" >>'"+asked+"'; done\necho '"+c.said+"'\n")
+		_, err := finder(t, "", []string{"AEOLUS_FIND_RESOLV=" + given, "AEOLUS_FIND_MDNS=/none", "PATH=" + dir + string(os.PathListSeparator) + os.Getenv("PATH")}, "hello")
+		if got := err == nil; got != c.want {
+			t.Errorf("%s: heard %v (%v)", what, got, err)
+		}
+		b, _ := os.ReadFile(asked)
+		if got := string(b); strings.Count(got, "/v1/hello") != 1 || !strings.Contains(got, "https://10.0.0.60:8443/v1/hello\n") || !strings.Contains(got, `{ "model": "A \"B\"" }`) {
+			t.Errorf("%s: asked %q", what, got)
+		}
+	}
+}

@@ -28,6 +28,10 @@ def test_the_marketplace_takes_it(tmp_path: Path) -> None:
     assert [p.name for p in (out / "custom_components").iterdir()] == ["aeolus_wifi_manager"]
     manifest = json.loads((out / "custom_components/aeolus_wifi_manager/manifest.json").read_text())
     assert (manifest["domain"], manifest["version"]) == ("aeolus_wifi_manager", "1.2.3")
+    # The Marketplace's reviewers want the links people are shown to be this
+    # repository's own, not the manager's.
+    url = "https://github.com/WiFiGUY512/aeolus-homeassistant-integration"
+    assert (manifest["documentation"], manifest["issue_tracker"]) == (url, f"{url}/issues")
     assert (out / "custom_components/aeolus_wifi_manager/brand/icon.png").is_file()
     assert json.loads((out / "hacs.json").read_text())["name"]
     for name in ("README.md", "LICENSE", ".github/workflows/validate.yml"):

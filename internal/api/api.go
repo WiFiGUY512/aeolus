@@ -79,6 +79,8 @@ type Server struct {
 	backing   backupBook        // how its backups go
 	certs     *managercert.Book // its TLS certificate, and the one after it (0375); nil where it is not its to renew
 	advertise string            // the host:port APs are told to reach it at (0455); "" for the one each fetched the installer at
+	builds    BuildFeeds        // whether a port build's packages are to be had (0474); nil if it keeps none
+	adds      addBook           // the APs being added from here (0474)
 	container bool              // it runs in a container, which a newer image updates (0456)
 
 	sessions *sessions.Store   // sign-in sessions and the record of sign-ins (0176); nil signs in with tokens only
@@ -260,6 +262,7 @@ func (s *Server) Handler() http.Handler {
 
 	// The routes APs use (0033, 0038).
 	mux.HandleFunc("POST /v1/enroll", s.enroll)
+	mux.HandleFunc("POST /v1/hello", s.hello) // an AP's beacon (0475)
 	mux.Handle("GET /v1/ap/config", s.apAuth(s.apPoll))
 	mux.Handle("GET /v1/ap/agent", s.apAuth(s.agentManifest))
 	mux.Handle("GET /v1/ap/cert/{sha256}", s.apAuth(s.apCert))
@@ -306,6 +309,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /install/manifest", s.installManifest)
 	mux.HandleFunc("GET /install/files/{sha256}", s.installFile)
 	mux.Handle("GET /v1/install/line", s.auth(s.installLine))
+	// Adding APs from here, signing in to each (0474).
+	mux.Handle("POST /v1/add/find", s.auth(s.addFind))
+	mux.Handle("POST /v1/add/look", s.auth(s.addLook))
+	mux.Handle("POST /v1/add/join", s.auth(s.addJoin))
+	mux.Handle("GET /v1/add", s.auth(s.addList))
 	return slowLog(mux)
 }
 

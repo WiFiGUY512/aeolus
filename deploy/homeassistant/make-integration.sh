@@ -6,7 +6,8 @@
 #
 #	sh deploy/homeassistant/make-integration.sh --version <vX.Y.Z> --out <dir> [--repo <owner/name>]
 #
-#	--version <tag>      the Aeolus release it is of, stamped in manifest.json
+#	--version <tag>      the Aeolus release it is of, or a fix of the integration
+#	                     alone after one (0468), stamped in manifest.json
 #	--out <dir>          where it goes: a new or empty directory
 #	--repo <owner/name>  the GitHub repository it will be, for its links; else
 #	                     WiFiGUY512/aeolus-homeassistant-integration

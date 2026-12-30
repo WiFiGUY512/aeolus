@@ -1,11 +1,13 @@
 #!/bin/sh
-# Finds an Aeolus manager by its name and joins this AP to it (0151): for an
-# AP nothing has pointed at a manager, so that no one has to type the
-# manager's installer at it (0083).
+# The Aeolus beacon (0475): finds an Aeolus manager by its name (0151) and
+# says to it that this AP is there, for an AP nothing has pointed at a
+# manager. The manager lists the AP under New APs, and a person adopts it
+# there. The beacon joins nothing and changes nothing on the AP.
 #
-#	aeolus-find look    what answers to the name, one a line; joins nothing
-#	aeolus-find once    look, and join the first that is a manager
-#	aeolus-find run     the service: look until this AP has a manager
+#	aeolus-find look    what answers to the name, one a line
+#	aeolus-find hello   look, and say to each manager that this AP is there
+#	aeolus-find run     the service: hello, until this AP has a manager
+#	aeolus-find once    look, and join the first that is a manager, now
 #
 # It looks only while the AP has no manager (aeolus.agent.url), and for the
 # name aeolus:
@@ -23,9 +25,9 @@
 # taken for the manager, whatever a search list leads to. A domain is tried
 # as DHCP gave it, never its parents.
 #
-# What answers is then asked for the manager's installer, the one a person
-# would fetch with wget, and that is run: it installs this manager's agent
-# and joins the AP, which then waits in Landing Zone for a person to adopt
+# With once, what answers is asked for the manager's installer, the one a
+# person would fetch with wget, and that is run: it installs this manager's
+# agent and joins the AP, which then waits in Landing Zone for a person to adopt
 # it (0033). The manager is trusted as found: whoever answers to the name
 # on this network is taken for it, once, and its certificate pinned from
 # then on, as with the installer fetched by hand.
@@ -237,9 +239,43 @@ once() {
 	return $seen
 }
 
-# run: look until this AP has a manager: each minute for the first ten,
-# then every ten; an hour after a manager was found and could not be
-# joined, which looking again sooner does not mend.
+# hello <address>: say to the manager at address that this AP is there, with
+# what the AP is (ubus call system board): its model and release, and nothing
+# secret, so the manager's certificate is not asked to prove anything. 0 once
+# a manager has heard it.
+hello() {
+	board=$(ubus call system board 2>/dev/null)
+	[ -n "$board" ] || board="{}"
+	uclient-fetch -q -T 10 --no-check-certificate -O - --post-data "$board" "https://$1:$PORT/v1/hello" 2>/dev/null | grep -q '"heard"'
+}
+
+# announce: say so to each manager the name leads to, by its address, which
+# needs nothing of this AP's own resolver. 0 once one has heard it. What it
+# said last is not said again, so that the log is not filled.
+SAID=
+announce() {
+	heard=
+	tried=' '
+	look >/tmp/aeolus-find.found
+	while read -r how n a s <&3; do
+		case $tried in *" $a "*) continue ;; esac
+		tried="$tried$a "
+		if hello "$a"; then heard="$heard $n ($a)"; fi
+	done 3</tmp/aeolus-find.found
+	if [ -n "$heard" ]; then
+		now="heard by$heard: adopt this AP there, under New APs"
+	elif [ "$tried" != ' ' ]; then
+		now="nothing at$tried""heard this AP: no manager, or one from before beacons (0475)"
+	else
+		now="no manager is found by the name $NAME yet"
+	fi
+	[ "$now" = "$SAID" ] || say "$now"
+	SAID=$now
+	[ -n "$heard" ]
+}
+
+# run: the beacon (0475): say that this AP is there until it has a manager,
+# each minute for the first ten, then every ten.
 run() {
 	if from_memory; then
 		say "this system runs from memory: not looking for a manager"
@@ -247,13 +283,7 @@ run() {
 	fi
 	n=0
 	while ! managed; do
-		if ip route show default 2>/dev/null | grep -q .; then
-			once
-			case $? in
-			0) break ;;
-			1) sleep 3600; continue ;;
-			esac
-		fi
+		if ip route show default 2>/dev/null | grep -q .; then announce; fi
 		n=$((n + 1))
 		if [ $n -le 10 ]; then sleep 60; else sleep 600; fi
 	done
@@ -268,6 +298,10 @@ once)
 	once
 	;;
 run) run ;;
+hello)
+	managed && { say "this AP has a manager, $(uci -q get aeolus.agent.url)"; exit 0; }
+	announce
+	;;
 # For the tests: the parts that only read.
 private) private "$2" ;;
 from-memory) from_memory ;;
@@ -275,7 +309,7 @@ names) names ;;
 servers) servers ;;
 answers) answers ;;
 *)
-	echo "usage: aeolus-find look | once | run" >&2
+	echo "usage: aeolus-find look | hello | run | once" >&2
 	exit 2
 	;;
 esac

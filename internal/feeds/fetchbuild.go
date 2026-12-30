@@ -13,6 +13,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -105,6 +106,32 @@ func (m *Modules) FetchFrom(bases []string) {
 		m.client = client(ConnectLimit, AnswerLimit)
 		m.client.Timeout = fetchLimit
 	}
+}
+
+// Offers says whether the packages of build tag for kernel are here, or in a
+// release to be fetched when an AP asks (0474). It fetches none of them.
+func (m *Modules) Offers(ctx context.Context, kernel, tag string) (bool, error) {
+	key := kernel + "/" + tag
+	if strings.Contains(kernel, "/") || strings.Contains(tag, "/") || strings.Contains(key, "..") {
+		return false, nil
+	}
+	if m.feed(key) != "" {
+		return true, nil
+	}
+	m.mu.Lock()
+	bases := m.bases
+	m.mu.Unlock()
+	var failed error
+	for _, base := range bases {
+		_, err := m.findFeed(ctx, base+"/"+url.PathEscape(tag)+"/", kernel)
+		if err == nil {
+			return true, nil
+		}
+		if !errors.Is(err, errNoFeed) {
+			failed = err
+		}
+	}
+	return false, failed
 }
 
 // want has the feed for key, <kernel>/<build tag>, fetched, unless it was

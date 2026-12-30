@@ -101,6 +101,7 @@ func newServer(args []string, stderr io.Writer) (*http.Server, func(), func() er
 	relayListen := fs.String("relay-listen", envOr("AEOLUS_RELAY_LISTEN", ":67"), "UDP address for relays' copies of DHCP requests, or off (0068)")
 	knockListen := fs.String("knock-listen", envOr("AEOLUS_KNOCK_LISTEN", ":15002"), "TCP address for the option 224 listener, or off (0068)")
 	mdnsName := fs.String("mdns", envOr("AEOLUS_MDNS", "aeolus"), "the name under .local the manager answers to by multicast DNS, for APs to find it by, or off (0151)")
+	findAPs := fs.String("find-aps", envOr("AEOLUS_FIND_APS", "5m"), "how often the manager searches its own networks and its APs' for OpenWrt APs that have not joined, or off (0474)")
 	feedDir := fs.String("feed-cache", envOr("AEOLUS_FEED_CACHE", ""), "directory for the cache of OpenWrt's feeds, or off (0069; default: feeds beside the change log)")
 	feedMB := fs.Int("feed-cache-mb", envInt("AEOLUS_FEED_CACHE_MB", 2048), "the feed cache's size in MB (0069)")
 	kmodDir := fs.String("kmod-feeds", envOr("AEOLUS_KMOD_FEEDS", ""), "directory of module feeds for images built with a kernel of their own, or off (0171; default: kmods beside the change log)")
@@ -240,6 +241,14 @@ func newServer(args []string, stderr io.Writer) (*http.Server, func(), func() er
 	apiServer := api.New(log, sch, box, conds).WithWatch(watch).WithPcaps(filepath.Join(filepath.Dir(*db), "pcaps")).WithSessions(signins).WithVersion(version).WithUpdates(filepath.Join(filepath.Dir(*db), "update")).WithFiles(*db, *condsPath)
 	// A site's own switch login moves to the Library's logins (0440).
 	apiServer.MoveSwitchLogins()
+	// How often APs that have not joined are looked for (0474).
+	var findEvery time.Duration
+	if *findAPs != "off" {
+		if findEvery, err = time.ParseDuration(*findAPs); err != nil || findEvery < time.Minute {
+			closeAll()
+			return nil, nil, nil, fmt.Errorf("-find-aps %q: a time such as 5m, a minute at the least, or off", *findAPs)
+		}
+	}
 	// What people ask Aeolus to do is kept here, and sent on where this
 	// says (0323).
 	if _, err := apiServer.WithSuggestTo(*suggestTo); err != nil {
@@ -335,6 +344,14 @@ func newServer(args []string, stderr io.Writer) (*http.Server, func(), func() er
 			defer wg.Done()
 			apiServer.Backups(ctx, 10*time.Minute)
 		}()
+		// APs that have not joined are looked for (0474).
+		if findEvery > 0 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				apiServer.FindAPs(ctx, findEvery)
+			}()
+		}
 		// The switches' ports are read every minute (0357).
 		wg.Add(1)
 		go func() {
@@ -437,6 +454,7 @@ func newServer(args []string, stderr io.Writer) (*http.Server, func(), func() er
 		modules.FetchFrom(bases)
 		slog.Info("module feeds", "dir", *kmodDir, "kernels", modules.Kernels(), "sources", *kmodSources)
 		mux.Handle("/feeds/kmods/", modules)
+		apiServer.WithBuildFeeds(modules)
 	}
 	// The UI answers browsers at / and serves its files; the API gets the rest (0042).
 	mux.Handle("/", ui.Handler(apiHandler))

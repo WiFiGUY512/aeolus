@@ -58,12 +58,64 @@ main() {
 		owned() { opkg status "$1" 2>/dev/null | grep -q '^Status:.* installed'; }
 	fi
 
+	# rebind <host>: its name on dnsmasq's rebind_domain, and on the list of
+	# those Aeolus put there, by which the agent takes it out again (0069).
+	# 1 where it is no name, or is there already: then that is not what is
+	# wrong. unbind takes it back.
+	rebind() {
+		case $1 in \[* | '' | *[!A-Za-z0-9.-]*) return 1 ;; esac
+		case $1 in *[!0-9.]*) ;; *) return 1 ;; esac
+		dns=$(uci -q show dhcp | sed -n 's/^dhcp\.\([^.=]*\)=dnsmasq$/\1/p' | head -n 1)
+		[ -n "$dns" ] || return 1
+		for d in $(uci -q get "dhcp.$dns.rebind_domain"); do
+			[ "$d" != "$1" ] || return 1
+		done
+		uci add_list "dhcp.$dns.rebind_domain=$1"
+		[ -f /etc/config/aeolus ] || touch /etc/config/aeolus
+		uci -q get aeolus.agent >/dev/null || uci set aeolus.agent=agent
+		uci add_list "aeolus.agent.rebind=$1"
+		uci commit dhcp
+		uci commit aeolus
+		/etc/init.d/dnsmasq reload >/dev/null 2>&1 || true
+	}
+	unbind() {
+		uci -q del_list "dhcp.$dns.rebind_domain=$1" || true
+		uci -q del_list "aeolus.agent.rebind=$1" || true
+		uci commit dhcp
+		uci commit aeolus
+		/etc/init.d/dnsmasq reload >/dev/null 2>&1 || true
+	}
+
 	tmp=$(mktemp -d)
 	trap 'rm -rf "$tmp"' EXIT
 
 	# The manager's certificate, which nothing vouches for yet.
-	uclient-fetch -q -T 20 --no-check-certificate -O "$tmp/manager.crt" "$MANAGER/install/manager.crt" ||
-		die "no certificate from $MANAGER"
+	cert() {
+		uclient-fetch -q -T 20 --no-check-certificate -O "$tmp/manager.crt" "$MANAGER/install/manager.crt" 2>/dev/null
+	}
+	if ! cert; then
+		# OpenWrt's dnsmasq drops an answer that is a private address (its
+		# rebind protection, 0040), as a manager's is where it has a name:
+		# let it answer for this one, as joining does.
+		host=${MANAGER#https://}
+		host=${host%:*}
+		rebind "$host" || die "no certificate from $MANAGER"
+		got=
+		# dnsmasq takes a moment to come back after a reload.
+		for try in 1 2 3 4; do
+			sleep 1
+			cert && got=1 && break
+		done
+		if [ -z "$got" ]; then
+			nslookup "$host" >/dev/null 2>&1 || {
+				unbind "$host"
+				die "this AP cannot look up $host: use the manager's address in its place, or mend the AP's DNS"
+			}
+			unbind "$host"
+			die "no certificate from $MANAGER"
+		fi
+		echo "dnsmasq may now answer $host with a private address (rebind_domain)."
+	fi
 	b64=$(sed -n '/-----BEGIN CERTIFICATE-----/,/-----END CERTIFICATE-----/{p;/-----END/q;}' "$tmp/manager.crt" | sed '/-----/d' | tr -d '\r\n')
 	echo "$b64" | grep -Eq '^[A-Za-z0-9+/=]+$' || die "$MANAGER sent no certificate"
 	have=$(ucode -e "print(b64dec('$b64'))" | sha256sum | cut -d' ' -f1)

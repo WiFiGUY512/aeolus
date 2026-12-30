@@ -14,7 +14,8 @@
 # with or without colons. The AP trusts the manager only once it matches:
 # the agent pins that certificate (0033). The uplink is the port carrying
 # the VLANs; without one, the port the default route leaves by (a VLAN
-# device's parent, a bridge's one wired port).
+# device's parent, a bridge's one wired port, or of several the one that has
+# a link).
 #
 # A manager named by DNS must get past dnsmasq's rebind protection, which
 # drops answers that point to private addresses (0040): its name goes on
@@ -115,17 +116,32 @@ fetch_cert() {
 uplink() {
 	dev=$(ip route show default 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -n 1)
 	[ -n "$dev" ] || return 1
-	# a VLAN device's parent: br-lan.20 is on br-lan, eth0.20 on eth0
-	for l in /sys/class/net/$dev/lower_*; do
-		[ -e "$l" ] && dev=${l##*/lower_}
-		break
-	done
+	# a VLAN device's parent: br-lan.20 is on br-lan, eth0.20 on eth0. A
+	# bridge, a bond and a switch's port have lower_* too, and are no VLAN.
+	if grep -q '^DEVTYPE=vlan$' /sys/class/net/$dev/uevent 2>/dev/null; then
+		for l in /sys/class/net/$dev/lower_*; do
+			[ -e "$l" ] && dev=${l##*/lower_}
+			break
+		done
+	fi
 	if [ -d /sys/class/net/$dev/brif ]; then
 		set -- $(ports /sys/class/net/$dev/brif/*)
+		# Of several, the one with a link, where one alone has (0474): an
+		# AP with two ports in its bridge has one cable.
+		[ $# -le 1 ] || set -- $(linked "$@")
 		[ $# -eq 1 ] || return 1
 		dev=$1
 	fi
 	echo "$dev"
+}
+
+# linked <port>...: those of them that have a link. operstate is read
+# without the kernel's network lock (0473).
+linked() {
+	for p in "$@"; do
+		[ "$(cat /sys/class/net/$p/operstate 2>/dev/null)" = up ] && echo "$p"
+	done
+	return 0
 }
 
 # ports [<dir>...]: of those (all), the wired ports and the bonds made of

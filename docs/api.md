@@ -22,7 +22,7 @@ JSON over HTTPS (0026). A browser opening `/` gets the web UI (0042), which uses
 
 Giving a role, or taking it, needs admin there; a manager gives and takes `manager`, `installer` and `viewer`. Only an owner makes an owner.
 
-**Signing in** (0176): every request except `/healthz`, `/v1/enroll`, `POST /v1/session` and an invite's `/v1/register` (0336) carries either `Authorization: Bearer <token>` (an account's token, or on the AP routes an AP's) or the session cookie `aeolus_session`.
+**Signing in** (0176): every request except `/healthz`, `/v1/enroll`, `/v1/hello`, `POST /v1/session` and an invite's `/v1/register` (0336) carries either `Authorization: Bearer <token>` (an account's token, or on the AP routes an AP's) or the session cookie `aeolus_session`.
 - **The cookie** comes from signing in with a password, and is `HttpOnly`, `Secure` and `SameSite=Strict`.
 - **A change made with the cookie** (any method but `GET`, `HEAD` and `OPTIONS`) must also carry the header `X-Aeolus-Session`, or it is refused `403`.
 - **A session ends** after 8 hours unused, or 30 days if kept; and at once when its account is disabled or removed, or its password changed elsewhere.
@@ -298,6 +298,16 @@ What an AP with nothing of Aeolus fetches, with no token, from the manager it wi
 All four answer `404` from a manager that keeps no agent bundles.
 
 **The line a person runs** (0463): `GET /v1/install/line`, for anyone signed in, gives `{url, fingerprint, line, advertised}`. `line` is the one above with the manager's address and `-f` and the fingerprint of the certificate served now, so the installer checks the certificate before it goes on. `url` is the manager's as an AP is given it: the advertised address (0455) where the certificate covers it, `advertised` true; else the Host the request came by, which an AP must be able to reach too. The New APs page shows it. `404` from a manager that hands out no agent.
+
+**Adding an AP from the manager** (0474), for an account with the shell right on the Org; `403` for others, `404` from a manager that hands out no agent. The New APs page uses these. A password given here is not kept.
+
+| Request | Returns |
+|---|---|
+| `POST /v1/hello` | no token; an AP's beacon (0475), with what `ubus call system board` prints for a body, 8 KB at the most. `200 {heard: true}`, from a private address alone (`403` else): the manager asks that address for its SSH host key, as a search does, and lists it in `found` of `GET /v1/add` until it has not called for 25 minutes. `503` where many call at once |
+| `POST /v1/add/find` `{address}` | the devices that may be OpenWrt APs. With no `address` it searches the manager's own private networks, and the /24 of each AP that called in the last 7 days, now, and answers as `GET /v1/add` does; `409` while a search is under way. With a private network for `address`, as `192.168.5.0/24`, a /22 at the widest, it searches that one once; with one address it asks there alone. Both answer `{networks, found: [{address, host_key, fingerprint, server, openwrt, ap, name, says}]}`. `says` is the model and release its beacon gave, or empty (`GET /v1/add` alone). `ap` and `name` are the manager's own AP that last called from there. It signs in to none |
+| `POST /v1/add/look` `{address, host_key, user, password}` | signs in and reads what it is: `{ap: {board, model, release, description, kernel, build, manager, enrolled, no_password, macs, stop}, packages, updates, ready, why}`. `updates` is the release it is brought to before it joins, by the site it would go in, where that is another than it runs. `packages` is `openwrt`, `yes`, `no` or `unknown`: whether what its build needs is to be had. `host_key` is as found; the password is sent only to a device that has it. `502` with why, where it could not sign in |
+| `POST /v1/add/join` `{address, host_key, user, password, uplink, site}` | `202`: the AP is brought to the firmware its site names, where it runs another, and joined; once it has, is moved into the folder `site` in your name, which needs the aps right there. With no `site` it waits in New APs. `uplink` is its port's name, needed only where it cannot tell |
+| `GET /v1/add` | what the last search found, and the joins under way and of the last hour: `{searched, networks, found, adding: [{address, step, log, state, error, ports, by, site, ap, began, ended}]}`. The manager searches every 5 minutes; `AEOLUS_FIND_APS` (or `-find-aps`) says how often, such as `15m`, and `off` leaves it to the page. `searched` is when it last did, or null. `state` is `running`, `done` or `failed`; `ports` are those to pick `uplink` from |
 
 ## The feed cache
 

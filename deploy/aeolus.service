@@ -18,6 +18,9 @@ Group=aeolus
 # :67 (UDP) and :15002 (TCP), or turn either off with "off" (0068).
 # AEOLUS_MDNS is the name under .local the manager answers to by multicast
 # DNS, for APs to find it by: aeolus otherwise, and "off" for none (0151).
+# AEOLUS_FIND_APS is how often the manager looks on its own networks and its
+# APs' for OpenWrt APs that have not joined: 5m otherwise, and "off" for
+# never (0474).
 # AEOLUS_FEED_CACHE and AEOLUS_FEED_CACHE_MB move and size the cache of
 # OpenWrt's feeds that APs fetch packages through, by default
 # /var/lib/aeolus/feeds and 2048 MB; "off" turns it off (0069).

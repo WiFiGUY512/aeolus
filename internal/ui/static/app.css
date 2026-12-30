@@ -284,6 +284,9 @@ table.list tr.sel td { background: var(--accent-bg); }
 /* A client that is not on now, among everyone seen (0392). */
 table.list tr.away td, table.list tr.away td a, table.list tr.away td strong { color: var(--muted); }
 /* A maker that does not get on with a kind of AP (0193). */
+table.list.adding td.addr, table.list.adding td.act { width: 1%; white-space: nowrap; }
+table.list.adding details { border-top: 0; }
+table.list.adding summary { padding: 4px 0 0; }
 table.list.compat td { padding: 6px 20px; }
 table.list.compat td.num { text-align: right; }
 table.list.compat tr.warn td { background: var(--warn-bg); }

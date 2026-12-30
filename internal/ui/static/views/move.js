@@ -32,6 +32,11 @@ export function adoptButton(ctx, node, box) {
 	}, 'Adopt into a site…');
 }
 
+// sitesToAdoptInto lists the sites a new AP can be put in, by their paths.
+export function sitesToAdoptInto(ctx) {
+	return destinations(ctx, 'locations', {});
+}
+
 // destinations lists the folders node can go to in tree, each by its path
 // from the Org: not itself or anything inside it, not where it is now, and
 // not an isolated folder, such as Landing Zone, or anything inside one.

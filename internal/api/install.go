@@ -102,13 +102,7 @@ func (s *Server) installLine(w http.ResponseWriter, r *http.Request, _ call) err
 	if s.install == nil || s.agents == nil || !hostRE.MatchString(r.Host) {
 		return errNotFound
 	}
-	fp := ""
-	if s.certs != nil {
-		fp = s.certs.Current().Fingerprint()
-	} else if block, _ := pem.Decode(s.install.CertPEM); block != nil {
-		sum := sha256.Sum256(block.Bytes)
-		fp = (&managercert.Pair{SHA256: hex.EncodeToString(sum[:])}).Fingerprint()
-	}
+	fp := s.fingerprint()
 	if fp == "" {
 		return errNotFound
 	}
@@ -120,6 +114,20 @@ func (s *Server) installLine(w http.ResponseWriter, r *http.Request, _ call) err
 		"advertised":  s.advertised(),
 	})
 	return nil
+}
+
+// fingerprint is that of the certificate served now, or "" where there is
+// none to hand out.
+func (s *Server) fingerprint() string {
+	if s.certs != nil {
+		return s.certs.Current().Fingerprint()
+	}
+	block, _ := pem.Decode(s.install.CertPEM)
+	if block == nil {
+		return ""
+	}
+	sum := sha256.Sum256(block.Bytes)
+	return (&managercert.Pair{SHA256: hex.EncodeToString(sum[:])}).Fingerprint()
 }
 
 // installManifest answers with what the installer puts on the AP: the

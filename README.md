@@ -50,9 +50,9 @@ sh $F/deploy/proxmox.sh --bridge vmbr0   # Proxmox VE: in a new Debian 13 contai
 
 It asks for a name for your setup (the Org), your account and a password. At the end it prints the manager's address and the line that joins an AP to it.
 
-**2. Join each AP.** As root on the AP (`ssh root@<the AP's address>`), paste the line the installer printed. The AP waits in **New APs**.
+**2. Add your APs.** Open the manager's address, sign in, and make a site. Then open **New APs**. APs running OpenWrt on the manager's network are listed there by themselves: click **Adopt…** beside each and pick its site. For an AP it does not find, as root on the AP (`ssh root@<the AP's address>`), paste the line the installer printed. The AP waits in **New APs**.
 
-**3. Adopt the APs and add a network.** Open the manager's address, sign in, and make a site. Open each AP in New APs and click **Adopt into a site…**, then click **Add a network** on the site's **Networks** tab.
+**3. Add a network.** Adopt any AP still waiting in New APs with **Adopt into a site…**. Then click **Add a network** on the site's **Networks** tab.
 
 [Getting started](docs/getting-started.md) walks through each step, and what to do when something is wrong. From a checkout of this repository, `sh deploy/install.sh` builds the manager first.
 

@@ -41,6 +41,6 @@ Two automations, ready to import:
 
 **This is an early version.** It passes its tests in Home Assistant's test harness, on Home Assistant 2026.2 and 2026.10. Home Assistant's core has also run it against a real manager with one access point and one client: it counted the client, and saw the access point go down and come back. Its author has not yet installed it from the Marketplace into a running Home Assistant. [The test matrix](https://github.com/WiFiGUY512/aeolus/blob/main/docs/home-assistant-tests.md) has the rest.
 
-If you try it, say how it went: [issues](https://github.com/WiFiGUY512/aeolus/issues).
+If you try it, say how it went: [issues](@REPO_URL@/issues).
 
 This repository is made from each Aeolus release by a script; the source, and where to send changes, is [WiFiGUY512/aeolus](https://github.com/WiFiGUY512/aeolus), under `deploy/homeassistant`.
