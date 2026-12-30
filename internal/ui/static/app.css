@@ -849,6 +849,8 @@ table.list tr.under table.list { margin-top: 6px; }
 .bandpanel > .skipnote { margin: -8px 20px 12px; }
 .bandpanel > .uncert { margin: -4px 20px 14px; }
 .bandpanel > .uncert[hidden] { display: none; }
+.panel > .takers { display: flex; gap: 8px; padding: 12px 20px 16px; }
+.panel > .takers[hidden] { display: none; }
 .bandpanel.inherited .chmap, .bandpanel.inherited > .ticks, .bandpanel.inherited > .row, .bandpanel.inherited .bandhead .width, .bandpanel.inherited .bandhead .radio-on .switch { opacity: 0.55; }
 .gis { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 22px; }
 .chrange { display: flex; gap: 6px; }

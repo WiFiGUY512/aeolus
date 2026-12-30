@@ -6,6 +6,7 @@
 // page sits at the right of the tab row. New APs lists the APs waiting in
 // it (0032).
 
+import { gatewayProfilesPanel } from './gatewayprofiles.js';
 import { h, link, icon } from '../dom.js';
 import { get } from '../api.js';
 import { group, value, ago, rule } from '../format.js';
@@ -182,6 +183,8 @@ export async function treePage(ctx, tree, id, tab, sub, view) {
 	// A site's APs, with their state, are on its APs tab, and its sites in
 	// the tree beside it.
 	if (tree !== 'locations') main.push(inside(ctx, tree, t, id, status));
+	// The Gateway profiles (0481), with the others.
+	if (tree !== 'locations' && n.kind === 'org') main.push(await gatewayProfilesPanel());
 	// Moving to another site or AP in the tree keeps the tab, so sites can be
 	// compared side by side.
 	const keep = !n.isolated && tab ? keepPath(tab, tree === 'locations' ? sub : undefined) : '';

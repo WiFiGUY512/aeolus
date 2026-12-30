@@ -188,6 +188,7 @@ func AP(s *change.State, sch *schema.Schema, ap hierarchy.NodeID, reveal Reveal)
 		doc["ap"] = map[string]any{"hostname": h}
 	}
 	doc = jsonShape(doc)
+	problems = append(problems, exits(doc)...)
 	gatewayPorts(doc)
 	sort.Strings(problems)
 	problems = append(problems, sch.Problems(doc)...)

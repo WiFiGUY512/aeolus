@@ -482,7 +482,8 @@ func status(err error) int {
 	case errors.Is(err, access.ErrInviteUsed), errors.Is(err, access.ErrInviteRevoked):
 		return http.StatusConflict
 	case errors.Is(err, access.ErrInviteGives), errors.Is(err, change.ErrNoExpiry), errors.Is(err, change.ErrBadNote), errors.Is(err, change.ErrBadName),
-		errors.Is(err, change.ErrBadHostname), errors.Is(err, change.ErrHostnameAP):
+		errors.Is(err, change.ErrBadHostname), errors.Is(err, change.ErrHostnameAP),
+		errors.Is(err, change.ErrGatewayAP), errors.Is(err, change.ErrExitsAP):
 		return http.StatusBadRequest
 	case errors.Is(err, library.ErrNoConcentrator), errors.Is(err, library.ErrNoVNI), errors.Is(err, keys.ErrNoKey),
 		errors.Is(err, library.ErrNoTemplate), errors.Is(err, library.ErrNoLogin):

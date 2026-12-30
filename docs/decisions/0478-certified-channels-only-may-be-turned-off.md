@@ -4,6 +4,7 @@
 - Date: 2026-12-30
 - Proposed by: Griff. Written up by Claude
 - Refines: 0302 (a model held to its grant), 0477 (a channel a model may not use is skipped)
+- Refined by: 0479 (an AP template may turn it off too)
 
 ## Context
 

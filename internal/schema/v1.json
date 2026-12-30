@@ -191,10 +191,24 @@
       "propertyNames": { "$ref": "#/$defs/networkId" },
       "additionalProperties": { "$ref": "#/$defs/network" }
     },
-    "templates": { "x-aeolus-tree": "locations", "description": "AP templates, by board as OpenWrt names it (arista,c-360): the template the board's APs below take (0085). Not sent to APs: the manager applies the template.", "type": "object", "propertyNames": { "pattern": "^[a-z0-9][a-z0-9,_+-]{0,63}$" }, "additionalProperties": { "$ref": "#/$defs/templateId" } },
+    "templates": { "x-aeolus-tree": "locations", "description": "AP templates, by board as OpenWrt names it (arista,c-360): the template the board's APs below take (0085); false, on an AP alone, leaves it out of the one it would take (0480). Not sent to APs: the manager applies the template.", "type": "object", "propertyNames": { "pattern": "^[a-z0-9][a-z0-9,_+-]{0,63}$" }, "additionalProperties": { "anyOf": [{ "$ref": "#/$defs/templateId" }, { "const": false }] } },
     "boards": { "x-aeolus-tree": "locations", "description": "Settings for one kind of AP, by board as OpenWrt names it (arista,c-360) (0092): its APs take them in place of the plain ones set on the same folder or above it, so one kind's ports don't reach another's of the same name. Not sent to APs as they are: the manager folds them into each AP's own. Ports and the uplink, and the firmware a kind runs (0425).", "type": "object", "propertyNames": { "pattern": "^[a-z0-9][a-z0-9,_+-]{0,63}$" }, "additionalProperties": { "$ref": "#/$defs/boardSettings" } },
     "uplink": { "x-aeolus-tree": "locations", "$ref": "#/$defs/uplink" },
     "gateway": { "x-aeolus-tree": "locations", "$ref": "#/$defs/gateway" },
+    "gateways": {
+      "x-aeolus-tree": "locations",
+      "description": "Gateway profiles, by ID (0481): a way out to the internet, set once and put on an interface with exits.<port>.profile. A site below may set any of a profile's fields its own way. Not sent to APs as they are: the manager works the AP's gateway out of them.",
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/id" },
+      "additionalProperties": { "$ref": "#/$defs/gatewayProfile" }
+    },
+    "exits": {
+      "x-aeolus-tree": "locations",
+      "description": "What each port or modem that can be a way out is, by its name on the AP (0481): the gateway, a backup of it, or neither. Set on an AP or in an AP template, never on a site, whose APs have ports of other names. Not sent to APs as they are: the manager works the AP's gateway out of them.",
+      "type": "object",
+      "propertyNames": { "pattern": "^[a-z][a-z0-9._-]{0,14}$" },
+      "additionalProperties": { "$ref": "#/$defs/exit" }
+    },
     "wired": {"x-aeolus-tree": "locations", "type": "object", "additionalProperties": false, "description": "The APs' own Ethernet ports, together (0383).", "properties": {"radius": {"type": "object", "additionalProperties": false, "description": "The RADIUS server devices sign in against on a port with sign-in (ports.<name>.sign_in).", "properties": {"auth_server": {"$ref": "#/$defs/host", "description": "The server, by IP address or name."}, "auth_port": {"type": "integer", "minimum": 1, "maximum": 65535, "default": 1812}, "auth_secret": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[ -~]+$", "writeOnly": true, "description": "The secret the APs share with it."}, "nas_id": {"type": "string", "minLength": 1, "maxLength": 48, "pattern": "^[ -~]+$", "description": "The NAS-Identifier the APs give the server."}}}}},
     "notify": {
       "x-aeolus-tree": "locations",
@@ -528,6 +542,37 @@
         }
       }
     },
+    "gatewayProfile": {
+      "description": "A Gateway profile (0481).",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 32, "pattern": "^[^\\x00-\\x1f]+$", "description": "What people call it, as Cellular gateway." },
+        "how": { "enum": ["automatic", "pppoe", "fixed", "cellular"], "default": "automatic", "description": "How the provider gives an address: automatic (DHCP), as most do; pppoe, with a user name and a password; fixed, an address of its own; cellular, over a modem. A sign-in, a PIN and a fixed address are one line's, so they are set on the AP's interface." },
+        "apn": { "type": "string", "minLength": 1, "maxLength": 100, "pattern": "^[A-Za-z0-9._-]+$", "description": "The carrier's name for its internet service (APN), over a modem. Unset, the SIM's own, which is right for most." },
+        "go_back": { "oneOf": [{ "const": "manual" }, { "type": "integer", "minimum": 1, "maximum": 1440 }], "default": 5, "description": "How many minutes the gateway must have worked again before the traffic goes back to it from a backup. manual: only when a person says so." },
+        "check": { "type": "array", "items": { "$ref": "#/$defs/ipv4Address" }, "uniqueItems": true, "minItems": 2, "maxItems": 4, "description": "The addresses on the internet each way out is checked against, by ping: it works while any of them answers. 1.1.1.1, 8.8.8.8 and 9.9.9.9, unless set." }
+      }
+    },
+    "exit": {
+      "description": "What one port or modem of an AP is as a way out (0481).",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "use": { "enum": ["gateway", "backup", "none"], "description": "gateway: the AP's way out, of which it has one; backup: used while the gateway does not work; none: neither, where the AP's template says otherwise. Unset, it is left as it is." },
+        "profile": { "$ref": "#/$defs/id", "description": "The Gateway profile it has, by ID. The gateway needs one; a backup may have one." },
+        "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,15}$", "description": "What the AP itself calls the connection. Unset, it is made from the interface's name." },
+        "name": { "type": "string", "minLength": 1, "maxLength": 32, "pattern": "^[^\\x00-\\x1f]+$", "description": "What people call it, as Starlink. Unset, its profile's name." },
+        "order": { "type": "integer", "minimum": 1, "maximum": 99, "description": "A backup's place among the backups, the lowest first." },
+        "how": { "enum": ["automatic", "pppoe", "fixed", "cellular"], "description": "How the provider gives an address, where it is not as its profile says." },
+        "apn": { "type": "string", "minLength": 1, "maxLength": 100, "pattern": "^[A-Za-z0-9._-]+$", "description": "The APN, where it is not as its profile says." },
+        "pin": { "type": "string", "pattern": "^[0-9]{4,8}$", "writeOnly": true, "description": "The SIM's PIN, where it asks for one." },
+        "user": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[ -~]+$", "description": "The PPPoE user name." },
+        "password": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[ -~]+$", "writeOnly": true, "description": "The PPPoE password." },
+        "address": { "type": "string", "pattern": "^[0-9]{1,3}(\\.[0-9]{1,3}){3}/([1-9]|[12][0-9]|3[0-2])$", "description": "A fixed address and its prefix length, as 203.0.113.10/29." },
+        "router": { "$ref": "#/$defs/ipv4Address", "description": "The provider's router, with a fixed address." }
+      }
+    },
     "connection": {
       "description": "One of a gateway's internet connections (0470).",
       "type": "object",
@@ -577,7 +622,7 @@
         "channels": { "type": "array", "items": { "enum": [36, 40, 44, 48, 52, 56, 60, 64, 100, 104, 108, 112, 116, 120, 124, 128, 132, 136, 140, 144, 149, 153, 157, 161, 165, 169, 173, 177] }, "uniqueItems": true, "minItems": 1, "maxItems": 28, "description": "The channels an automatic channel may be, chosen in whole blocks of the width, each block's lowest as its primary (0075, 0243). Unset, any; DFS avoided still keeps it off 52–144." },
         "width": { "enum": [20, 40, 80, 160], "description": "MHz." },
         "power": { "$ref": "#/$defs/power" },
-        "certified": { "type": "boolean", "default": true, "description": "Certified channels only (0478): on (the default), the radio keeps to the channels and widths the AP model's regulatory approval covers (0302). Off, set on one AP alone, it may use whatever its radio and its country's rules allow: transmitting outside the approval may be unlawful where the AP is, and is on whoever turns it off. Country, power limits and radar detection are as they were. The manager's own: no AP is sent it." },
+        "certified": { "type": "boolean", "default": true, "description": "Certified channels only (0478): on (the default), the radio keeps to the channels and widths the AP model's regulatory approval covers (0302). Off, set on one AP or in an AP template (0479), it may use whatever its radio and its country's rules allow: transmitting outside the approval may be unlawful where the AP is, and is on whoever turns it off. Country, power limits and radar detection are as they were. The manager's own: no AP is sent it." },
         "compatible": { "type": "boolean", "default": true, "description": "Channel compatibility (0232): on (the default), no 5 GHz radio uses the upper channels, 165 to 177: 165, which some clients mishandle, and U-NII-4, 169 to 177, which is passive-scan only, where many clients send at reduced power and some cannot go at all. An automatic channel and a channel set leave them out, and a channel set to one by hand is refused. Off, they are channels like any other." },
         "dfs": { "enum": ["allow", "avoid", "look-first"], "default": "allow", "description": "The DFS channels, 52–144, shared with radar (0328). avoid keeps an automatic channel off them; a channel or width that needs them is refused (0071). allow (the default) starts an automatic channel outside them where radio resource management moves radios, and RRM moves the radio to one that is clearly the best once it has looked, soon after the radio starts or in the window for moves; the move costs a minute off the air while the radio listens for radar (0120). At 160 MHz, where every 5 GHz block holds them, such a radio starts at 80 MHz outside them, and RRM widens it to 160 MHz in the window for moves (0329). Where RRM moves no radios, or the radio has no whole block outside them among its channels, the AP picks its channel at its start, and may pick one of them. look-first, from before 0328, is allow." },
         "modes": { "type": "array", "items": { "enum": ["a", "n", "ac", "ax", "be"] }, "uniqueItems": true, "minItems": 1, "description": "The 802.11 generations clients may use, one unbroken run (0089): the oldest is the least a client must support (OpenWrt's require_mode), the newest caps the mode the radio runs. Unset, every one the radio can do." },

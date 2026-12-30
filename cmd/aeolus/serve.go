@@ -241,6 +241,8 @@ func newServer(args []string, stderr io.Writer) (*http.Server, func(), func() er
 	apiServer := api.New(log, sch, box, conds).WithWatch(watch).WithPcaps(filepath.Join(filepath.Dir(*db), "pcaps")).WithSessions(signins).WithVersion(version).WithUpdates(filepath.Join(filepath.Dir(*db), "update")).WithFiles(*db, *condsPath)
 	// A site's own switch login moves to the Library's logins (0440).
 	apiServer.MoveSwitchLogins()
+	// A gateway of 0470 becomes a Gateway profile and its interfaces (0481).
+	apiServer.MoveGateways()
 	// How often APs that have not joined are looked for (0474).
 	var findEvery time.Duration
 	if *findAPs != "off" {

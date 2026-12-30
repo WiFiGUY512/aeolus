@@ -335,6 +335,8 @@ const ASSURANCE = { 'tests.every': 'A client test', 'tests.over': 'Which tests',
 
 // GATEWAY and CONNECTION name an internet gateway's settings (0470).
 const GATEWAY = { enabled: 'Internet gateway', go_back: 'Goes back to a better connection', check: 'Checked against' };
+const PROFILE = { name: 'Name', how: 'Address from the provider', apn: 'APN', go_back: 'Returns from a backup', check: 'Checked against' };
+const EXIT = { use: 'used as', profile: 'Gateway profile', id: 'ID on the AP', apn: 'APN', pin: 'SIM PIN' };
 const CONNECTION = { name: 'name', order: 'place in the order', port: 'port', how: 'address from the provider', user: 'user name', password: 'password', address: 'address', router: 'provider’s router' };
 
 // group says which panel a field belongs in, and its label there.
@@ -360,6 +362,8 @@ export function group(path) {
 	if (p[0] === 'assurance') return { key: 'assurance', title: 'Assurance', order: 2.8, label: ASSURANCE[p.slice(1).join('.')] || p.slice(1).join('.') };
 	if (p[0] === 'gateway' && p[1] === 'connections') return { key: 'gateway', title: 'Internet gateway', order: 3.8, label: `${p[2]}: ${CONNECTION[p[3]] || p[3]}` };
 	if (p[0] === 'gateway') return { key: 'gateway', title: 'Internet gateway', order: 3.8, label: GATEWAY[p[1]] || p[1] };
+	if (p[0] === 'gateways') return { key: 'gateways.' + p[1], title: 'Gateway profile ' + p[1], order: 3.7, label: PROFILE[p[2]] || p[2] };
+	if (p[0] === 'exits') return { key: 'exits', title: 'Gateway interfaces', order: 3.75, label: `${p[1]}: ${EXIT[p[2]] || CONNECTION[p[2]] || p[2]}` };
 	if (p[0] === 'uplink') return { key: 'uplink', title: 'Uplink', order: 3.9, label: UPLINK[p[1]] || p[1] };
 	if (p[0] === 'wired') return { key: 'wired', title: 'Sign-in on ports', order: 3.95, label: WIRED[p.slice(1).join('.')] || p.slice(1).join('.') };
 	if (p[0] === 'concentrators' && p[2] === 'bridged')
@@ -446,8 +450,9 @@ export function value(path, v, names) {
 	// What power control does for clients only one AP reaches (0206).
 	if (path === 'apc.clients') return v === 'guard' ? 'guard: keep them in reach' : v === 'ignore' ? 'ignore: neighbours alone' : 'ask: warn me';
 	if (path === 'apc.hold') return `${v} h`;
-	if (path === 'gateway.go_back') return v === 'manual' ? 'only when a person says so' : `once it has worked for ${v} minute${v === 1 ? '' : 's'}`;
-	if (/^gateway\..*\.how$/.test(path)) return v === 'pppoe' ? 'PPPoE' : v === 'fixed' ? 'a fixed address' : 'automatic';
+	if (/^exits\..*\.use$/.test(path)) return { gateway: 'gateway', backup: 'backup', none: 'off' }[v] || v;
+	if (path === 'gateway.go_back' || /^gateways\..*\.go_back$/.test(path)) return v === 'manual' ? 'only when a person says so' : `once it has worked for ${v} minute${v === 1 ? '' : 's'}`;
+	if (/^(gateway|gateways|exits)\..*\.how$/.test(path)) return { pppoe: 'PPPoE', fixed: 'a fixed address', cellular: 'cellular' }[v] || 'automatic';
 	if (last === 'poll' || last === 'holddown' || last === 'probe_interval') return v + ' s';
 	if (last.endsWith('_kbps')) return v === 0 ? 'no limit' : v + ' kbps';
 	if (last === 'type' && path.includes('.transport.')) return v === 'vxlan' ? 'VXLAN' : 'VLAN';
@@ -521,6 +526,7 @@ export function whence(tree, here, r, names) {
 // some of the template's settings replaced closer to it, or takes none.
 export function templateSays(t) {
 	if (!t) return '';
+	if (t.left_out) return `Left out of ${t.left_out.name}`;
 	if (!t.id) return t.board ? `No template for ${t.board}` : 'No template: it reported no board';
 	if (t.follows) return `Follows ${t.name}`;
 	const n = t.replaced.length;

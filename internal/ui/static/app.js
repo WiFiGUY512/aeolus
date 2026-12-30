@@ -16,6 +16,7 @@ import { registerPage } from './views/register.js';
 import { treePage } from './views/tree.js';
 import { apPage } from './views/ap.js';
 import { libraryPage } from './views/library.js';
+import { gatewayProfilePage } from './views/gatewayprofiles.js';
 import { templatePage } from './views/templates.js';
 import { changesPage } from './views/changes.js';
 import { advisorPage, seesLocations } from './views/advisor.js';
@@ -39,6 +40,7 @@ const routes = [
 	}],
 	[/^\/aps\/([^/]+)(?:\/([^/]+))?(?:\/([^/]+))?(?:\/([^/]+))?$/, (ctx, m) => apPage(ctx, decodeURIComponent(m[1]), m[2], m[3], m[4])],
 	[/^\/library$/, (ctx) => libraryPage(ctx)],
+	[/^\/gateway-profiles\/([^/]+)$/, (ctx, m) => gatewayProfilePage(ctx, decodeURIComponent(m[1]))],
 	[/^\/library\/([^/]+)$/, (ctx, m) => templatePage(ctx, decodeURIComponent(m[1]))],
 	[/^\/changes$/, (ctx) => changesPage(ctx)],
 	// What the advisor found (0205).

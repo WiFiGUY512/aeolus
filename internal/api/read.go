@@ -106,6 +106,9 @@ var originNames = map[hierarchy.Origin]string{
 func templateView(state *change.State, ap hierarchy.NodeID, use *hierarchy.TemplateUse) map[string]any {
 	out := map[string]any{"board": state.Board(ap), "model": state.Model(ap), "id": nil}
 	if use == nil {
+		if tm, ok := state.LeftOut(ap); ok {
+			out["left_out"] = map[string]any{"id": tm.ID, "name": tm.Name}
+		}
 		return out
 	}
 	out["id"], out["name"], out["at"] = use.ID, use.Name, use.At
@@ -507,11 +510,16 @@ func (s *Server) library(w http.ResponseWriter, r *http.Request, c call) error {
 		if !may(c, change.Locations, t, ap, access.View) {
 			continue
 		}
+		edit := may(c, change.Locations, t, ap, access.Configure)
+		if tm, ok := st.LeftOut(ap); ok {
+			takes[tm.ID] = append(takes[tm.ID], map[string]any{"ap": ap, "board": st.Board(ap), "left_out": true, "follows": false, "can_edit": edit})
+			continue
+		}
 		cfg, err := st.ResolveAP(ap)
 		if err != nil || cfg.Template == nil {
 			continue
 		}
-		takes[cfg.Template.ID] = append(takes[cfg.Template.ID], map[string]any{"ap": ap, "follows": len(cfg.Template.Replaced) == 0})
+		takes[cfg.Template.ID] = append(takes[cfg.Template.ID], map[string]any{"ap": ap, "board": st.Board(ap), "follows": len(cfg.Template.Replaced) == 0, "can_edit": edit})
 	}
 	out := make([]map[string]any, 0, len(list))
 	for _, tm := range list {
@@ -527,7 +535,8 @@ func (s *Server) library(w http.ResponseWriter, r *http.Request, c call) error {
 			"can_edit": may(c, change.Locations, t, tm.At, access.Configure)})
 	}
 	t0 := st.Org.Locations
-	writeJSON(w, http.StatusOK, map[string]any{"templates": out, "switch_logins": switchLoginsOf(c, st),
+	writeJSON(w, http.StatusOK, map[string]any{"templates": out, "gateways": gatewayProfilesOf(c, st), "exits": exitsOf(c, st),
+		"gateways_edit": may(c, change.Locations, t0, t0.Root(), access.Configure), "switch_logins": switchLoginsOf(c, st),
 		"switch_logins_edit": may(c, change.Locations, t0, t0.Root(), access.Administer)})
 	return nil
 }

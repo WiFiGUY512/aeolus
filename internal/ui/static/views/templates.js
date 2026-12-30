@@ -25,6 +25,12 @@ const SECTIONS = [
 const MORE = 'Management';
 const MANAGEMENT = (p) => p.startsWith('system.management.');
 
+// A template may let its model past its certification (0479): it says so on
+// its page, and before it is applied.
+const CERTIFIED = 'radio.5g.certified';
+const uncertified = () => [h('strong', null, 'Certified channels only is off'),
+	' Every AP that takes this template, ones adopted later too, may transmit outside its model’s regulatory approval on 5 GHz. That may be illegal where they are, and you are responsible for it. Meant for shielded or licensed testing, or a country where the model is approved for it. Country, power limits and radar detection do not change.'];
+
 const slug = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64) || 'template';
 // Boards are written as OpenWrt names them, with a comma inside
 // (arista,c-360), so a list of them is split at spaces and semicolons, and
@@ -115,30 +121,76 @@ export async function templatePage(ctx, id) {
 						' · offered there and below')),
 				h('div', { class: 'below', style: { display: 'flex', gap: '8px' } },
 					t.can_edit && h('button', { type: 'button', class: 'button primary', onclick: () => templateEditor(ctx, d, t, fields, box) }, 'Edit settings'),
-					t.can_edit && h('button', { type: 'button', class: 'button', onclick: () => aboutEditor(ctx, t, box) }, 'Name and boards'),
+					t.can_edit && h('button', { type: 'button', class: 'button', onclick: () => renameTemplate(ctx, t, box) }, 'Rename'),
 					h('button', { type: 'button', class: 'button', title: 'Save it as a file, to keep, share or import elsewhere', onclick: () => download(t, note) }, 'Download'),
 					t.can_edit && h('button', { type: 'button', class: 'button', onclick: () => removeTemplate(ctx, t, box) }, 'Remove'))),
+			t.values[CERTIFIED] === false && h('div', { class: 'banner problems' }, uncertified()),
 			note,
 			box,
 			h('section', { class: 'panel' },
 				h('h2', null, 'Its settings', h('span', { class: 'note' }, 'counted as set where it is picked, ahead of that site’s own')),
 				paths.length === 0
-					? h('div', { class: 'sub' }, 'None yet: its APs take what their sites set.')
+					? h('div', { class: 'empty' }, 'None yet: its APs take what their sites set.')
 					: paths.map((p) => h('div', { class: 'row' },
 						h('div', { class: 'label' }, `${group(p).title} · ${group(p).label}`),
 						h('div', { class: 'value' }, value(p, t.values[p])),
 						t.can_edit && clear(p)))),
-			h('section', { class: 'panel' },
-				h('h2', null, 'APs that take it'),
-				t.aps.length === 0
-					? h('div', { class: 'sub' }, 'None: no site above an AP of its boards picks it.')
-					: h('table', { class: 'list' },
-						h('tr', null, ['AP', 'Follows it?'].map((c) => h('th', null, c))),
-						t.aps.map((a) => h('tr', null,
-							h('td', null, link(`/aps/${encodeURIComponent(a.ap)}`, names.get(a.ap)?.name || a.ap)),
-							h('td', null, a.follows ? 'Yes' : h('span', { class: 'chip warn' }, templateSays(names.get(a.ap)?.template)) ))))),
+			takersPanel(ctx, t, names),
 		],
 	};
+}
+
+// takersPanel lists the APs of a template's boards that it is picked for, a
+// switch on each: off, the AP is left out of it, and takes its site's
+// settings alone (0480). What is switched is a draft, made as one change.
+function takersPanel(ctx, t, names) {
+	const nameOf = (a) => names.get(a.ap)?.name || a.ap;
+	const aps = [...t.aps].sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
+	const out = h('div', { class: 'edit flush' });
+	const boxes = new Map();
+	const changed = () => aps.filter((a) => boxes.get(a)?.checked === !!a.left_out);
+	const review = h('button', { type: 'button', class: 'button primary' }, 'Review');
+	const undo = h('button', { type: 'button', class: 'button' }, 'Undo');
+	const bar = h('div', { class: 'actions takers', hidden: true }, review, undo);
+	const draw = () => {
+		out.replaceChildren();
+		bar.hidden = changed().length === 0;
+	};
+	undo.addEventListener('click', () => {
+		for (const [a, box] of boxes) box.checked = !a.left_out;
+		draw();
+	});
+	review.addEventListener('click', async () => {
+		const list = changed();
+		const ops = list.map((a) => (a.left_out
+			? { kind: 'unset', tree: 'locations', node: a.ap, path: `templates.${a.board}` }
+			: { kind: 'set', tree: 'locations', node: a.ap, path: `templates.${a.board}`, value: false }));
+		const op = ops.length === 1 ? ops[0] : { kind: 'batch', ops };
+		const p = await ask(out, op);
+		if (!p) return;
+		const said = (which) => list.filter((a) => !!a.left_out === which).map(nameOf).join(', ');
+		confirm(ctx, out, op, p, [
+			said(false) && h('div', null, h('strong', null, `Left out of ${t.name}: `), said(false)),
+			said(true) && h('div', null, h('strong', null, `Takes ${t.name} again: `), said(true)),
+			said(false) && h('div', { class: 'sub' }, 'An AP left out takes none of this template’s settings, those added later too: only its site’s and its own. To change one setting on one AP, set it on the AP instead.'),
+		], [h('div', { class: 'sub warn' }, 'Where a radio or country setting changes, the Wi-Fi on the AP restarts; clients drop for a few seconds and reconnect.')]);
+	});
+	return h('section', { class: 'panel' },
+		h('h2', null, 'APs', h('span', { class: 'note' }, 'off: the AP is left out of this template')),
+		aps.length === 0
+			? h('div', { class: 'empty' }, 'None: no site above an AP of its boards picks it.')
+			: h('table', { class: 'list' },
+				h('tr', null, ['AP', 'Takes it', 'Its settings'].map((c) => h('th', null, c))),
+				aps.map((a) => {
+					const box = h('input', { type: 'checkbox', class: 'switch', checked: !a.left_out, disabled: !a.can_edit, 'aria-label': `${nameOf(a)} takes ${t.name}`, onchange: draw });
+					boxes.set(a, box);
+					return h('tr', null,
+						h('td', null, link(`/aps/${encodeURIComponent(a.ap)}`, nameOf(a))),
+						h('td', null, box),
+						h('td', null, a.left_out ? h('span', { class: 'sub' }, 'its site’s and its own')
+							: a.follows ? 'As the template' : h('span', { class: 'chip warn' }, templateSays(names.get(a.ap)?.template))));
+				})),
+		bar, out);
 }
 
 // templateEditor edits a template's settings, built from the schema like
@@ -174,6 +226,7 @@ function templateEditor(ctx, d, t, fields, box) {
 				`${group(path).title} · ${group(path).label}: `,
 				secret(path) ? 'a new one' : [fields[path] ? [value(path, fields[path].value), ' → '] : '', value(path, values[path])]))),
 			h('div', { class: 'sub' }, 'Its APs take these unless a site below where it is picked, or the AP itself, sets its own.'),
+			values[CERTIFIED] === false && h('div', { class: 'banner problems' }, uncertified()),
 		], [h('div', { class: 'sub warn' }, 'Applying a radio or country setting restarts the Wi-Fi on each AP listed; clients drop for a few seconds and reconnect.')]);
 	};
 	box.replaceChildren(h('section', { class: 'panel', 'data-editing': true },
@@ -187,27 +240,26 @@ function templateEditor(ctx, d, t, fields, box) {
 			out)));
 }
 
-// aboutEditor renames a template and sets the boards it is for.
-function aboutEditor(ctx, t, box) {
+// renameTemplate renames a template. The boards it is for stay as they are:
+// they say which APs take it, and a slip there leaves them without it.
+function renameTemplate(ctx, t, box) {
 	const name = h('input', { type: 'text', value: t.name, maxlength: 64 });
-	const boards = h('input', { type: 'text', class: 'mono', value: t.boards.join(', ') });
 	const out = h('div', { class: 'edit flush' });
 	const review = async () => {
-		const op = { kind: 'edit-template', template: t.id, name: name.value.trim(), boards: boardsOf(boards.value) };
+		const op = { kind: 'edit-template', template: t.id, name: name.value.trim(), boards: t.boards };
 		const p = await ask(out, op, box);
-		if (p) confirm(ctx, out, op, p, [h('div', null, h('strong', null, `${op.name}, for ${op.boards.join(', ')}`))]);
+		if (p) confirm(ctx, out, op, p, [h('div', null, `Template ${t.name} becomes `, h('strong', null, op.name))]);
 	};
 	box.replaceChildren(h('section', { class: 'panel', 'data-editing': true },
-		h('h2', null, 'Name and boards'),
+		h('h2', null, 'Rename template'),
 		h('div', { class: 'fieldform' },
 			h('div', { class: 'fields' },
-				h('label', { class: 'field' }, h('span', { class: 'label' }, 'Name'), name),
-				h('label', { class: 'field' }, h('span', { class: 'label' }, 'Boards'), boards,
-					h('span', { class: 'sub' }, 'As OpenWrt names them, such as arista,c-360; an AP shows its board under Enrollment.'))),
+				h('label', { class: 'field' }, h('span', { class: 'label' }, 'Template name'), name)),
 			h('div', { class: 'actions' },
 				h('button', { type: 'button', class: 'button primary', onclick: review }, 'Review'),
 				cancelButton(box)),
 			out)));
+	name.focus();
 }
 
 // removeTemplate previews removing a template, and asks before it is done.
@@ -251,6 +303,7 @@ export async function templatesTab(ctx, here, page, edit, shared) {
 		const r = page.fields?.[`templates.${b}`];
 		const aps = below.filter((a) => a.template.board === b);
 		const own = aps.filter((a) => a.template.id && !a.template.follows);
+		const out = aps.filter((a) => a.template.left_out);
 		const offered = templates.filter((t) => t.boards.includes(b));
 		const takes = r && templates.find((t) => t.id === r.value);
 		return h('tr', null,
@@ -258,7 +311,8 @@ export async function templatesTab(ctx, here, page, edit, shared) {
 			h('td', null, r
 				? [takes ? link(`/library/${encodeURIComponent(r.value)}`, takes.name) : r.value, ' ', origin('locations', here, r, nodeName)]
 				: h('span', { class: 'sub' }, 'none picked')),
-			h('td', null, `${aps.length} AP${aps.length === 1 ? '' : 's'}`, own.length > 0 && h('div', { class: 'sub' }, `${own.length} with settings of their own`)),
+			h('td', null, `${aps.length} AP${aps.length === 1 ? '' : 's'}`, own.length > 0 && h('div', { class: 'sub' }, `${own.length} with settings of their own`),
+				out.length > 0 && h('div', { class: 'sub' }, `${out.length} left out`)),
 			h('td', null, edit && pickControl(ctx, here, page.node.name, b, r, offered, box, save)));
 	});
 	return [
@@ -266,14 +320,14 @@ export async function templatesTab(ctx, here, page, edit, shared) {
 		h('section', { class: 'panel' },
 			h('h2', null, 'Kinds of AP here', h('span', { class: 'note' }, 'each takes the template picked nearest above it')),
 			rows.length === 0
-				? h('div', { class: 'sub' }, 'No adopted AP below here has reported its board yet.')
+				? h('div', { class: 'empty' }, 'No adopted AP below here has reported its board yet.')
 				: h('table', { class: 'list' },
 					h('tr', null, ['Board', 'Template', 'APs below', ''].map((c) => h('th', null, c))),
 					rows)),
 		h('section', { class: 'panel' },
 			h('h2', null, 'Templates offered here', h('span', { class: 'note' }, 'made here or above, nearest first')),
 			templates.length === 0
-				? h('div', { class: 'sub' }, 'None yet.')
+				? h('div', { class: 'empty' }, 'None yet.')
 				: h('table', { class: 'list' },
 					h('tr', null, ['Template', 'Boards', 'Made at', 'Settings'].map((c) => h('th', null, c))),
 					templates.map((t) => h('tr', null,
@@ -324,7 +378,8 @@ function importForm(ctx, here, nodeName, f, taken, box) {
 			boards: boardsOf(boards.value), default: pick.checked, values: f.values };
 		const p = await ask(out, op, box);
 		if (p) confirm(ctx, out, op, p, [h('div', null, h('strong', null, `Import ${op.name} at ${nodeName}`)),
-			h('div', { class: 'sub' }, `For ${op.boards.join(', ')}, offered at ${nodeName} and below${op.default ? ', and picked here for those boards nothing is picked for here yet' : ''}, with ${paths.length} setting${paths.length === 1 ? '' : 's'}.`)],
+			h('div', { class: 'sub' }, `For ${op.boards.join(', ')}, offered at ${nodeName} and below${op.default ? ', and picked here for those boards nothing is picked for here yet' : ''}, with ${paths.length} setting${paths.length === 1 ? '' : 's'}.`),
+			f.values[CERTIFIED] === false && h('div', { class: 'banner problems' }, uncertified())],
 		[h('div', { class: 'sub warn' }, 'Where it is picked, its radio and country settings restart the Wi-Fi on the APs it reaches; clients drop for a few seconds and reconnect.')]);
 	};
 	box.replaceChildren(h('section', { class: 'panel', 'data-editing': true },
@@ -332,7 +387,7 @@ function importForm(ctx, here, nodeName, f, taken, box) {
 		f.about && h('div', { class: 'sub' }, f.about),
 		h('div', { class: 'fieldform' },
 			h('div', { class: 'fields' },
-				h('label', { class: 'field' }, h('span', { class: 'label' }, 'Name'), name),
+				h('label', { class: 'field' }, h('span', { class: 'label' }, 'Template name'), name),
 				h('label', { class: 'field' }, h('span', { class: 'label' }, 'Boards'), boards),
 				h('label', { class: 'field' }, h('span', { class: 'label' }, 'Pick it here'), pick)),
 			h('div', { class: 'sub' }, `Its settings (${paths.length}):`),
@@ -378,7 +433,7 @@ function newTemplate(ctx, here, nodeName, seen, box) {
 		h('h2', null, `New template at ${nodeName}`),
 		h('div', { class: 'fieldform' },
 			h('div', { class: 'fields' },
-				h('label', { class: 'field' }, h('span', { class: 'label' }, 'Name'), name),
+				h('label', { class: 'field' }, h('span', { class: 'label' }, 'Template name'), name),
 				h('label', { class: 'field' }, h('span', { class: 'label' }, 'Boards'), boards,
 					h('span', { class: 'sub' }, 'As OpenWrt names them, such as arista,c-360.')),
 				h('label', { class: 'field' }, h('span', { class: 'label' }, 'Pick it here'), pick)),

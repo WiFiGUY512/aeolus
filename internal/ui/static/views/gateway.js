@@ -4,9 +4,12 @@
 // used, a strip of the way out on its Overview, and its Wired tab is
 // Interfaces, where each port says what it is for.
 //
-// Its connections are one draft, saved with the page's one Save (0202). On
-// an AP that is no gateway, the tab opens from its ⋯, and saving gives it
-// the job.
+// Since 0481 the way out is a Gateway profile, put on one of its interfaces,
+// and the rest are its backups: exits.<port> says what each is, on the AP or
+// in its template. The AP is sent the connections it always was.
+//
+// They are one draft, saved with the page's one Save (0202). On an AP that
+// is no gateway, the tab opens from its ⋯, and saving gives it the job.
 
 import { h, heading } from '../dom.js';
 import { post } from '../api.js';
@@ -29,7 +32,11 @@ const RETURN = [['5', 'Once it has worked for 5 minutes'], ['30', 'Once it has w
 const NEEDS = { pppoe: ['user', 'password'], fixed: ['address', 'router'], [CELLULAR]: ['apn', 'pin'] };
 // SEALED are those that are never read back: not typed, they are as they were.
 const SEALED = ['password', 'pin'];
-const FIELDS = ['name', 'port', 'how', 'user', 'password', 'address', 'router', 'apn', 'pin'];
+// What an interface has of its own, besides what it is used as.
+const FIELDS = ['name', 'how', 'user', 'password', 'address', 'router', 'apn', 'pin'];
+// FROM are those its profile gives where it has none of its own.
+const FROM = ['name', 'how', 'apn'];
+const NEW = '';
 
 const list = (names) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
 
@@ -125,91 +132,149 @@ const field = (label, title, input, note) => h('label', { class: 'field' },
 const pickFrom = (choices, value, set, off = () => null) => h('select', { onchange: (e) => set(e.target.value) },
 	choices.map(([v, words]) => h('option', { value: v, selected: v === value, disabled: !!off(v) }, off(v) ? `${words}: ${off(v)}` : words)));
 
-// draftOf is what the page edits: the connections as they are set, a
-// password only where a new one is typed, and when to go back.
-const draftOf = (gw) => ({
-	conns: setOf(gw).map((c) => ({ id: c.id, ...Object.fromEntries(FIELDS.map((f) => [f, SEALED.includes(f) ? '' : c[f] ?? ''])), sealed: { password: !!c.password, pin: !!c.pin } })),
-	back: String(gw?.go_back ?? 5),
-	check: (gw?.check || []).join(', '),
-});
+// profilesOf are the Gateway profiles an AP may have, by ID, each as it is
+// there: the Org's, with what its site or the AP itself sets of it.
+export function profilesOf(page) {
+	const out = {};
+	for (const [p, f] of Object.entries(page.fields || {})) {
+		const [top, id, field] = p.split('.');
+		if (top === 'gateways' && field) (out[id] ||= {})[field] = f.value;
+	}
+	return out;
+}
+const profileName = (id, profiles) => profiles[id]?.name || id;
+// howOf is how a connection gets its address: its own way, or its profile's.
+const howOf = (c, profiles) => c.how || profiles[c.profile]?.how || 'automatic';
+const nameOf = (c, profiles) => c.name || (c.profile && profileName(c.profile, profiles)) || c.port;
+
+// exitsOf is what each interface is, by its name: its fields as they are in
+// effect, its own or its template's.
+function exitsOf(page) {
+	const out = {};
+	for (const [p, f] of Object.entries(page.fields || {})) {
+		if (!p.startsWith('exits.')) continue;
+		const at = p.lastIndexOf('.');
+		(out[p.slice(6, at)] ||= {})[p.slice(at + 1)] = f.value;
+	}
+	return out;
+}
+
+// draftOf is what the page edits: the gateway first, then its backups, a
+// password only where a new one is typed. A gateway the manager could not
+// move to a profile (0481) is read as it is set, and saving moves it.
+function draftOf(page, gw) {
+	const all = exitsOf(page);
+	const row = (port, e) => ({ port, id: e.id || '', profile: e.profile || NEW, was: port, ...Object.fromEntries(FIELDS.map((f) => [f, SEALED.includes(f) ? '' : e[f] ?? ''])) });
+	const ports = Object.keys(all);
+	const place = (p) => (all[p].use === 'gateway' ? 0 : all[p].order || 100);
+	const used = ports.filter((p) => all[p].use === 'gateway' || all[p].use === 'backup').sort((a, b) => place(a) - place(b) || (a < b ? -1 : 1));
+	if (used.length || gw?.enabled !== true) return { conns: used.map((p) => row(p, all[p])) };
+	return { conns: setOf(gw).map((c) => row(c.port, c)) };
+}
 const json = JSON.stringify;
 
-// idFor makes a new connection's ID from its name, one that none has.
-function idFor(name, taken) {
-	const s = name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^[^a-z]+|-+$/g, '').slice(0, 13).replace(/-+$/, '') || 'link';
+// idFor makes a new profile's ID from its name, one that none has.
+export function idFor(name, taken) {
+	const s = name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+/, '').slice(0, 28).replace(/-+$/, '') || 'gateway';
 	for (let i = 1; ; i++) {
 		const id = i === 1 ? s : `${s}-${i}`;
 		if (!taken.has(id)) return id;
 	}
 }
 
-// changesOf is what saves the draft d over what gw has: each field that
-// differs, one that is gone unset, and the job itself where it is new.
-function changesOf(gw, d) {
+// makes is the profile saving the draft d makes: the gateway's, where it has
+// none yet, of what is typed for it. Its ID, and its settings.
+function makes(d, taken) {
+	const c = d.conns[0];
+	if (!c || c.profile !== NEW) return null;
+	return { id: idFor(c.name, taken), name: c.name, how: c.how || 'automatic', ...(c.how === CELLULAR && c.apn ? { apn: c.apn } : {}) };
+}
+
+// changesOf is what saves the draft d over what the AP's fields are: each
+// field of an interface that differs, one that is gone unset, and an
+// interface that is no way out any more off.
+function changesOf(page, d, taken) {
 	const out = {};
-	const was = gw?.connections || {};
-	const taken = new Set([...Object.keys(was), ...d.conns.map((c) => c.id).filter(Boolean)]);
-	const put = (path, v, old) => {
+	const fields = page.fields || {}, all = exitsOf(page), profiles = profilesOf(page);
+	const put = (path, v) => {
+		const f = fields[path];
 		if (v === '' || v == null) {
-			if (old != null) out[path] = UNSET;
-		} else if (json(v) !== json(old)) out[path] = v;
+			if (f?.origin === 'self') out[path] = UNSET;
+		} else if (json(v) !== json(f?.value)) out[path] = v;
 	};
-	const kept = new Set();
+	const made = makes(d, taken);
+	const on = new Set();
 	d.conns.forEach((c, i) => {
-		const id = c.id || idFor(c.name, taken);
-		taken.add(id);
-		kept.add(id);
-		const old = was[id] || {}, at = `gateway.connections.${id}.`;
-		put(`${at}name`, c.name, old.name);
-		put(`${at}order`, i + 1, old.order);
-		put(`${at}port`, c.port, old.port);
-		put(`${at}how`, c.how === 'automatic' && old.how == null ? '' : c.how, old.how);
-		for (const [how, needs] of Object.entries(NEEDS))
+		on.add(c.port);
+		const at = `exits.${c.port}.`;
+		const profile = i === 0 && made ? made.id : c.profile;
+		const how = howOf(c, profiles);
+		put(`${at}use`, i === 0 ? 'gateway' : 'backup');
+		put(`${at}profile`, profile);
+		put(`${at}order`, i === 0 ? '' : i);
+		put(`${at}id`, c.id);
+		for (const f of FROM) put(at + f, i === 0 && made ? '' : f === 'how' && !profile && c.how === 'automatic' ? '' : f === 'apn' && how !== CELLULAR ? '' : c[f]);
+		for (const [way, needs] of Object.entries(NEEDS))
 			for (const f of needs) {
-				if (SEALED.includes(f) && c.how === how && !c[f]) continue;
-				put(at + f, c.how === how ? c[f] : '', old[f]);
+				if (FROM.includes(f) || (SEALED.includes(f) && way === how && !c[f])) continue;
+				put(at + f, way === how ? c[f] : '');
 			}
 	});
-	for (const [id, old] of Object.entries(was))
-		if (!kept.has(id)) for (const f of Object.keys(old)) out[`gateway.connections.${id}.${f}`] = UNSET;
-	put('gateway.go_back', d.back === '5' && gw?.go_back == null ? '' : d.back === 'manual' ? 'manual' : Number(d.back), gw?.go_back);
-	const check = d.check.split(/[\s,]+/).filter(Boolean);
-	put('gateway.check', check.length ? check : '', gw?.check);
-	if (gw?.enabled !== true && d.conns.length) out['gateway.enabled'] = true;
+	for (const [port, e] of Object.entries(all)) {
+		if (on.has(port) || (e.use !== 'gateway' && e.use !== 'backup')) continue;
+		put(`exits.${port}.use`, 'none');
+		for (const f of ['profile', 'order', 'id', ...FIELDS]) put(`exits.${port}.${f}`, '');
+	}
+	// One of 0470 the manager could not move goes to the new form whole.
+	for (const p of Object.keys(fields)) if (p.startsWith('gateway.') && fields[p].origin === 'self') out[p] = UNSET;
 	return out;
 }
 
+// sealedAt says whether an interface has a secret set, which only it can say.
+const sealedAt = (page, c, f) => !!page.fields?.[`exits.${c.port}.${f}`];
+
 // wrong is what keeps the draft from being saved.
-function wrong(d) {
+function wrong(page, d) {
+	const profiles = profilesOf(page);
 	if (!d.conns.length) return 'Add a connection first.';
-	if (d.conns.some((c) => !c.name)) return 'Give each connection a name.';
-	const names = d.conns.map((c) => c.name.toLowerCase());
-	const twice = d.conns.find((c, i) => names.indexOf(c.name.toLowerCase()) !== i);
-	if (twice) return `Two connections are named ${twice.name}.`;
+	if (d.conns.some((c) => !c.name && !c.profile)) return 'Give each connection a name.';
+	const names = d.conns.map((c) => nameOf(c, profiles).toLowerCase());
+	const twice = names.findIndex((n, i) => names.indexOf(n) !== i);
+	if (twice >= 0) return `Two connections are named ${nameOf(d.conns[twice], profiles)}.`;
 	const c = d.conns.find((x) => !x.port);
-	if (c) return `Say what ${c.name} comes in on.`;
-	const p = d.conns.find((x) => x.how === 'pppoe' && !(x.user && (x.password || x.sealed?.password)));
-	if (p) return `${p.name} needs the user name and password the provider gave you.`;
-	const f = d.conns.find((x) => x.how === 'fixed' && !(x.address && x.router));
-	return f ? `${f.name} needs its address and the provider’s router.` : '';
+	if (c) return `Pick the interface of ${nameOf(c, profiles)}.`;
+	const p = d.conns.find((x) => howOf(x, profiles) === 'pppoe' && !(x.user && (x.password || sealedAt(page, x, 'password'))));
+	if (p) return `${nameOf(p, profiles)} needs the PPPoE user name and password.`;
+	const f = d.conns.find((x) => howOf(x, profiles) === 'fixed' && !(x.address && x.router));
+	return f ? `${nameOf(f, profiles)} needs its address and the provider’s router.` : '';
 }
 
 // becomes is what saving would change, in words.
-function becomes(gw, d) {
-	const was = draftOf(gw), out = [];
-	const order = (s) => s.conns.map((c) => c.name).join(', then ');
+function becomes(page, gw, d) {
+	const profiles = profilesOf(page);
+	const was = draftOf(page, gw), out = [];
+	const called = (c) => nameOf(c, profiles);
+	const order = (s) => s.conns.map(called).join(', then ');
 	if (gw?.enabled !== true) out.push('This AP becomes the internet gateway');
-	if (order(was) !== order(d)) out.push(`Connections: ${was.conns.length && gw?.enabled ? `${order(was)} → ` : ''}${order(d)}`);
+	if (order(was) !== order(d)) out.push(`Connections: ${was.conns.length ? `${order(was)} → ` : ''}${order(d)}`);
+	const [a, b] = [was.conns[0], d.conns[0]];
+	if (b && (a?.port !== b.port || a?.profile !== b.profile || b.profile === NEW)) out.push(`Gateway: ${b.port}, profile ${b.profile === NEW ? `${b.name} (new)` : profileName(b.profile, profiles)}`);
 	for (const c of d.conns) {
-		const o = was.conns.find((x) => x.id && x.id === c.id);
-		if (!o || o.port !== c.port) out.push(c.how === CELLULAR ? `${c.name} is the modem, ${c.port}` : `${c.name} comes in on ${c.port}, which leaves your network`);
-		else if (json({ ...o, name: '' }) !== json({ ...c, name: '' })) out.push(`${c.name}: its settings`);
+		const o = was.conns.find((x) => x.port === c.port);
+		if (!o) out.push(howOf(c, profiles) === CELLULAR ? `${called(c)}: the modem, ${c.port}` : `${called(c)}: ${c.port}, which leaves your network`);
+		else if (json({ ...o, name: '', profile: '' }) !== json({ ...c, name: '', profile: '' })) out.push(`${called(c)}: its settings`);
 	}
-	for (const o of was.conns) if (!d.conns.some((c) => c.id === o.id)) out.push(`${o.name} is taken away: ${o.how === CELLULAR ? 'the modem is not used' : `${o.port} is a spare port, on nothing`}`);
-	if (was.back !== d.back && d.conns.length > 1) out.push(`Go back to ${d.conns[0].name}: ${(RETURN.find(([k]) => k === d.back)?.[1] || `after ${d.back} minutes`).toLowerCase()}`);
-	if (was.check !== d.check) out.push(`Checked against ${d.check || 'the usual addresses'}`);
+	for (const o of was.conns) if (!d.conns.some((c) => c.port === o.port)) out.push(`${o.port}: off`);
 	return out;
 }
+
+// others are the APs of the same site that are its gateway already.
+export function others(ctx, id, lib) {
+	const nodes = ctx.trees.locations.nodes;
+	const site = nodes.get(id)?.parent;
+	return (lib?.exits || []).filter((e) => e.use === 'gateway' && e.ap !== id && nodes.get(e.ap)?.parent === site).map((e) => nodes.get(e.ap)?.name || e.ap);
+}
+const twoGateways = (names) => names.length > 0 && h('div', { class: 'sub warn' }, `This site already has a gateway: ${list(names)}. That is right only where they serve different networks.`);
 
 // portsOf is every port of the AP: those a connection could be on, as the
 // AP says them, and the cable to the network.
@@ -248,8 +313,9 @@ function lately(now) {
 			h('div', { class: 'gwwhat' }, `To ${name(m.to)}: ${m.why === 'better' ? 'it works again' : m.why === 'asked' ? 'someone asked for it' : `${name(m.from)} ${WHY[m.why] || 'stopped working'}`}`))));
 }
 
-// internetTab is the tab only a gateway has, or an AP being made one.
-export function internetTab(ctx, id, page, cfg, edit, acts, base) {
+// internetTab is the tab only a gateway has, or an AP being made one. lib is
+// GET /v1/library, for the profiles and who may make one.
+export function internetTab(ctx, id, page, cfg, edit, acts, base, lib) {
 	const now = nowOf(cfg);
 	const gw = cfg.document?.gateway;
 	const on = isGateway(cfg);
@@ -260,91 +326,121 @@ export function internetTab(ctx, id, page, cfg, edit, acts, base) {
 			: 'This AP has not said what it has for this. Its agent is older than the feature, or it has not reported: once its agent is up to date and it reports, come back here.'), on && listed(now)].filter(Boolean);
 	if (!on)
 		out.push(h('div', { class: 'banner info' }, h('div', null, h('strong', null, `Make ${page.node.name} the internet gateway. `),
-			'Plug the provider’s cable into one of its ports, and add it here. Its radios, networks and settings stay as they are, and nothing changes until you save.')));
+			'Pick the interface and a Gateway profile, or make a new one here. Radios and networks stay as they are, and nothing changes until you save.')));
 	if (!now.could.firewall)
 		out.push(h('div', { class: 'banner problems' }, h('strong', null, 'This AP’s firewall is off'),
 			h('div', null, 'Without it nothing would keep the internet out, so it cannot be the gateway yet. On the AP, run ', h('span', { class: 'mono' }, '/etc/init.d/firewall enable'), ' and then ', h('span', { class: 'mono' }, '/etc/init.d/firewall start'), '.')));
 
 	const ports = portsOf(now).filter((p) => p.free);
-	let d = draftOf(gw), start = json(d), open = null;
-	const blank = () => ({ id: '', name: '', port: '', how: 'automatic', user: '', password: '', address: '', router: '', apn: '', pin: '' });
+	const profiles = profilesOf(page);
+	const taken = new Set([...Object.keys(profiles), ...(lib?.gateways || []).map((g) => g.id)]);
+	const modem = (name) => ports.some((p) => p.modem && p.name === name);
+	let d = draftOf(page, gw), start = json(d), open = null;
+	const blank = () => ({ port: '', id: '', profile: NEW, was: '', ...Object.fromEntries(FIELDS.map((f) => [f, ''])) });
 	if (!d.conns.length) {
 		d.conns.push(blank());
 		start = json(d);
 		open = d.conns[0];
 	}
+	const called = (c) => nameOf(c, profiles);
 	const save = pageSave(ctx, 'locations', id);
 	const msg = h('div', { class: 'error gwerror' });
 	const body = h('div', { class: 'gwpart' });
 	const part = {
 		changes: () => {
-			const why = wrong(d);
+			const why = wrong(page, d);
 			if (why) throw new Error(why);
-			return changesOf(gw, d);
+			return changesOf(page, d, taken);
 		},
-		// An AP that had the job before has its connections still: giving it
-		// the job again is a change by itself.
-		dirty: () => json(d) !== start || (!on && setOf(gw).length > 0),
-		blocked: () => !!wrong(d),
+		dirty: () => json(d) !== start,
+		blocked: () => !!wrong(page, d),
 		open: () => !on,
-		summary: () => [h('strong', null, 'This will change'), h('ul', { class: 'becomes' }, becomes(gw, d).map((x) => h('li', null, x)))],
+		summary: () => [h('strong', null, 'This will change'), h('ul', { class: 'becomes' }, becomes(page, gw, d).map((x) => h('li', null, x)))],
 		notes: () => [h('div', { class: 'sub warn' }, on ? 'Internet may stop for some seconds. If none of the connections works 90 seconds on, and one did before, the AP puts the old settings back by itself.'
-			: 'The AP’s network restarts for some seconds. If it cannot reach the manager 90 seconds on, it puts the old settings back by itself.')],
+			: 'The AP’s network restarts for some seconds. If it cannot reach the manager 90 seconds on, it puts the old settings back by itself.'), !on && twoGateways(others(ctx, id, lib))],
 		undo: () => {
 			d = JSON.parse(start);
 			open = on ? null : d.conns[0];
 			draw();
 		},
 	};
+	// A new profile is the Org's, for any AP to have; the AP's own for one
+	// who may not change the Org.
+	const profilePart = {
+		node: lib?.gateways_edit ? ctx.trees.locations.root : id,
+		changes: () => {
+			const m = json(d) !== start && !wrong(page, d) && makes(d, taken);
+			return m ? Object.fromEntries(Object.entries(m).filter(([k]) => k !== 'id').map(([k, v]) => [`gateways.${m.id}.${k}`, v])) : {};
+		},
+		dirty: () => Object.keys(profilePart.changes()).length > 0,
+		summary: () => [h('div', { class: 'sub' }, `New Gateway profile: ${d.conns[0].name}`)],
+		undo: () => {},
+	};
 	const told = () => {
-		msg.replaceChildren(json(d) !== start ? wrong(d) : '');
+		msg.replaceChildren(json(d) !== start ? wrong(page, d) : '');
 		save.changed(part);
+		save.changed(profilePart);
 	};
 	const changed = () => { draw(); told(); };
 	const text = (c, k, placeholder, type = 'text') => h('input', { type, value: c[k] || '', placeholder, autocomplete: type === 'password' ? 'new-password' : 'off', oninput: (e) => { c[k] = SEALED.includes(k) ? e.target.value : e.target.value.trim(); told(); } });
-	const taken = (name, c) => {
+	const inUse = (name, c) => {
 		const other = d.conns.find((x) => x !== c && x.port === name);
-		return other ? `${other.name || 'another connection'} is on it` : null;
+		return other ? `${called(other) || 'another connection'} is on it` : null;
 	};
-	const portSays = (p) => p.modem ? `The modem (${p.name})` : `${p.name}, ${p.says}${p.hosts ? ` (${p.hosts} device${p.hosts === 1 ? '' : 's'} of your network on it now)` : ''}`;
-	const connForm = (c) => h('div', { class: 'fieldform gwform', 'data-editing': true }, h('div', { class: 'fields' },
-		field('Name', 'What you call it: Starlink, Fiber', text(c, 'name', 'Starlink')),
-		field('Comes in on', 'The modem, or the port its cable is in. A port leaves your network and carries nothing else', pickFrom([...(c.port ? [] : [['', ports.some((p) => p.modem) ? 'Pick the modem or a port' : 'Pick a port']]), ...ports.map((p) => [p.name, portSays(p)]), ...(c.port && !ports.some((p) => p.name === c.port) ? [[c.port, `${c.port}, not there now`]] : [])], c.port, (v) => {
-			const cell = ports.some((p) => p.modem && p.name === v);
-			if (cell !== (c.how === CELLULAR)) c.how = cell ? CELLULAR : 'automatic';
-			c.port = v;
-			changed();
-		}, (name) => name && taken(name, c))),
-		c.how !== CELLULAR && field('Address from the provider', 'How the provider gives this box its address', pickFrom(HOW, c.how, (v) => { c.how = v; changed(); }, (v) => v === 'pppoe' && !now.could.pppoe && 'ppp-mod-pppoe is not installed on this AP')),
-		c.how === 'pppoe' && [field('User name', 'The provider gave it to you, with a password', text(c, 'user')),
-			field('Password', null, text(c, 'password', c.sealed?.password ? 'set; type a new one to change it' : '', 'password'))],
-		c.how === CELLULAR && [field('APN', 'The carrier’s name for its internet service. Leave it empty to use the SIM’s own: change it only if the carrier says so', text(c, 'apn', 'the SIM’s own')),
-			field('SIM PIN', 'Only for a SIM that asks for one. A wrong PIN can lock the SIM', text(c, 'pin', c.sealed?.pin ? 'set; type a new one to change it' : 'none', 'password'))],
-		c.how === 'fixed' && [field('Address', 'With its prefix', text(c, 'address', '203.0.113.10/29')), field('Provider’s router', 'The provider may call it the gateway', text(c, 'router', '203.0.113.9'))]),
-	h('div', { class: 'actions' }, h('button', { type: 'button', class: 'button', onclick: () => { open = null; draw(); } }, 'Done')));
+	const portSays = (p) => p.modem ? `Modem (${p.name})` : `${p.name}, ${p.says}${p.hosts ? ` (${p.hosts} device${p.hosts === 1 ? '' : 's'} of your network on it now)` : ''}`;
+	// A profile is for a modem or for a port, by how it gets its address.
+	const unfit = (c) => (pid) => pid && c.port && (profiles[pid].how === CELLULAR) !== modem(c.port) ? (modem(c.port) ? 'not for a modem' : 'for a modem') : null;
+	const connForm = (c, i) => {
+		const how = howOf(c, profiles);
+		return h('div', { class: 'fieldform gwform', 'data-editing': true }, h('div', { class: 'fields' },
+			field('Interface', 'The modem, or the port the provider’s cable is in. A port leaves your network and carries nothing else', pickFrom([...(c.port ? [] : [['', ports.some((p) => p.modem) ? 'Pick the modem or a port' : 'Pick a port']]), ...ports.map((p) => [p.name, portSays(p)]), ...(c.port && !ports.some((p) => p.name === c.port) ? [[c.port, `${c.port}, not there now`]] : [])], c.port, (v) => {
+				if (modem(v) !== (how === CELLULAR)) {
+					c.profile = NEW;
+					c.how = modem(v) ? CELLULAR : 'automatic';
+				}
+				c.port = v;
+				changed();
+			}, (name) => name && inUse(name, c))),
+			field('Gateway profile', 'How it reaches the internet and how it is checked, kept once and used on any AP', pickFrom([[NEW, i === 0 ? 'New profile' : 'None'], ...Object.keys(profiles).map((p) => [p, profileName(p, profiles)])], c.profile, (v) => {
+				c.profile = v;
+				for (const f of FROM) c[f] = '';
+				if (v === NEW) c.how = modem(c.port) ? CELLULAR : 'automatic';
+				changed();
+			}, unfit(c)), c.profile && h('a', { href: `#/gateway-profiles/${encodeURIComponent(c.profile)}` }, 'Open the profile')),
+			c.profile === NEW && field(i === 0 ? 'Profile name' : 'Name', 'Such as Starlink or Fiber', text(c, 'name', 'Starlink')),
+			c.profile === NEW && how !== CELLULAR && field('Address from the provider', 'How the provider gives this box its address', pickFrom(HOW, how, (v) => { c.how = v; changed(); }, (v) => v === 'pppoe' && !now.could.pppoe && 'ppp-mod-pppoe is not installed on this AP')),
+			c.profile === NEW && how === CELLULAR && field('APN', 'The carrier’s name for its internet service. Leave it empty to use the SIM’s own', text(c, 'apn', 'the SIM’s own')),
+			how === 'pppoe' && [field('User name', 'From the provider', text(c, 'user')),
+				field('Password', null, text(c, 'password', sealedAt(page, c, 'password') ? 'set; type a new one to change it' : '', 'password'))],
+			how === CELLULAR && field('SIM PIN', 'Only for a SIM that asks for one. A wrong PIN can lock the SIM', text(c, 'pin', sealedAt(page, c, 'pin') ? 'set; type a new one to change it' : 'none', 'password')),
+			how === 'fixed' && [field('Address', 'With its prefix', text(c, 'address', '203.0.113.10/29')), field('Provider’s router', 'The provider may call it the gateway', text(c, 'router', '203.0.113.9'))]),
+		h('div', { class: 'actions' }, h('button', { type: 'button', class: 'button', onclick: () => { open = null; draw(); } }, 'Done')));
+	};
 	const small = (label, title, onclick, off) => h('button', { type: 'button', class: 'button small', title, 'aria-label': title, onclick, disabled: off }, label);
 	const move = (i, by) => () => { [d.conns[i], d.conns[i + by]] = [d.conns[i + by], d.conns[i]]; changed(); };
 	const draw = () => {
-		const spare = ports.filter((p) => !taken(p.name));
+		const spare = ports.filter((p) => !inUse(p.name));
+		const named = d.conns.map((c) => ({ name: called(c) }));
+		const first = profiles[d.conns[0].profile];
 		body.replaceChildren(h('section', { class: 'panel' },
 			h('h2', null, 'Internet connections', h('span', { class: 'note' }, 'used from the top down')),
 			d.conns.map((c, i) => {
-				const known = c.id && now.conns.find((x) => x.id === c.id);
-				const same = known && on && known.port === c.port;
-				const [cls, words, says] = same ? stands(known, now.active) : ['idle', 'Not saved yet', ''];
+				const same = on && now.conns.find((x) => x.port === c.port);
+				const [cls, words, says] = same ? stands(same, now.active) : ['idle', 'Not saved yet', ''];
+				const it = called(c) || 'it';
 				return [h('div', { class: 'row gwconn' },
-					h('div', { class: 'label described', title: hint(d.conns, i) }, rank(i)),
-					h('div', { class: 'gwwhat' }, h('strong', null, c.name || 'New connection'), h('span', { class: `chip ${cls}` }, words),
-						h('div', { class: 'sub' }, [c.port || 'no port picked', says, same && known.now?.state === 'up' && known.now.address?.split('/')[0]].filter(Boolean).join(' · '))),
+					h('div', { class: 'label described', title: hint(named, i) }, i ? rank(i) : 'Gateway'),
+					h('div', { class: 'gwwhat' }, h('strong', null, called(c) || 'New connection'), h('span', { class: `chip ${cls}` }, words),
+						h('div', { class: 'sub' }, [c.port || 'no interface picked', c.profile && `profile ${profileName(c.profile, profiles)}`, page.fields?.[`exits.${c.port}.use`]?.origin === 'template' && 'from its template', says, same && same.now?.state === 'up' && same.now.address?.split('/')[0]].filter(Boolean).join(' · '))),
 					h('div', { class: 'gwbuttons' },
-						small('↑', `Use ${c.name || 'it'} sooner`, move(i, -1), i === 0),
-						small('↓', `Use ${c.name || 'it'} later`, move(i, 1), i === d.conns.length - 1),
-						small('Edit', `Edit ${c.name || 'it'}`, () => { open = open === c ? null : c; draw(); }),
-						small('Remove', d.conns.length === 1 ? 'A gateway needs a connection' : `Remove ${c.name || 'it'}`, () => { d.conns.splice(i, 1); open = null; changed(); }, d.conns.length === 1))),
-				open === c && connForm(c)];
+						small('↑', `Use ${it} sooner`, move(i, -1), i === 0),
+						small('↓', `Use ${it} later`, move(i, 1), i === d.conns.length - 1),
+						small('Edit', `Edit ${it}`, () => { open = open === c ? null : c; draw(); }),
+						small('Remove', d.conns.length === 1 ? 'A gateway needs a connection' : `Remove ${it}`, () => { d.conns.splice(i, 1); open = null; changed(); }, d.conns.length === 1))),
+				open === c && connForm(c, i)];
 			}),
 			h('div', { class: 'row gwbuttons' },
-				spare.length && d.conns.length < 8 ? h('button', { type: 'button', class: 'button', title: hint([...d.conns, {}], d.conns.length), onclick: () => {
+				spare.length && d.conns.length < 8 ? h('button', { type: 'button', class: 'button', title: hint([...named, {}], d.conns.length), onclick: () => {
 					open = blank();
 					d.conns.push(open);
 					changed();
@@ -359,18 +455,24 @@ export function internetTab(ctx, id, page, cfg, edit, acts, base) {
 						msg.replaceChildren(err.message);
 					}
 				} }, `Go back to ${now.conns[0].name} now`)),
-			d.conns.length > 1 && h('div', { class: 'row' },
-				h('div', { class: 'label described', title: `When ${d.conns[0].name || 'the primary'} works again after going down` }, `Go back to ${d.conns[0].name || 'the primary'}`),
-				pickFrom(RETURN.some(([k]) => k === d.back) ? RETURN : [...RETURN, [d.back, `Once it has worked for ${d.back} minutes`]], d.back, (v) => { d.back = v; told(); })),
+			first && d.conns.length > 1 && h('div', { class: 'row' },
+				h('div', { class: 'label described', title: `When ${called(d.conns[0])} works again after going down` }, `Return to ${called(d.conns[0])}`),
+				h('div', null, returns(first.go_back), h('div', { class: 'sub' }, 'Set in its ', h('a', { href: `#/gateway-profiles/${encodeURIComponent(d.conns[0].profile)}` }, 'Gateway profile')))),
 			h('details', { class: 'fold' }, h('summary', null, 'When is a connection down?'),
-				h('p', { class: 'sub gwsays' }, 'When its cable is out, or when nothing on the internet has answered over it for about 15 seconds, even with its light on. Backups are checked too, so you hear of one that has failed before you need it. Calls and downloads under way start again after a move.'),
-				h('div', { class: 'fieldform gwform' }, field('Checked against', 'Addresses on the internet that answer a ping. One that answers is enough', text(d, 'check', '1.1.1.1, 8.8.8.8, 9.9.9.9'), 'Two to four, with commas between. Leave it empty unless one of these is blocked where you are.'))),
+				h('p', { class: 'sub gwsays' }, 'When its cable is out, or when nothing on the internet has answered over it for about 15 seconds, even with its light on. Backups are checked too, so you hear of one that has failed before you need it. Calls and downloads under way start again after a move.')),
 			msg));
 	};
 	draw();
 	save.register(part);
+	save.register(profilePart);
 	return [...out, body, on && routerNote(now), lately(now), save.bar].filter(Boolean);
 }
+
+// RETURN is offered, and returns says one, that is not among them too.
+export const returnChoices = (v) => (RETURN.some(([k]) => k === v) ? RETURN : [...RETURN, [v, `Once it has worked for ${v} minutes`]]);
+export const returns = (v) => returnChoices(String(v ?? 5)).find(([k]) => k === String(v ?? 5))[1];
+export const HOW_PROFILE = [...HOW, [CELLULAR, 'Cellular (a modem)']];
+export { field, pickFrom };
 
 // listed is the connections for one who may not change them.
 function listed(now) {
@@ -382,39 +484,99 @@ function listed(now) {
 		}));
 }
 
-// interfacesPanel is every port of a gateway and what it is for, above its
-// ports' own settings.
-export function interfacesPanel(cfg, base) {
+// interfacesPanel is every port and modem of an AP and what each is used as
+// (0481), above its ports' own settings. One is the gateway: with it on one,
+// it is grey on all the others. edit lets it be picked, as one draft.
+export function interfacesPanel(ctx, id, page, cfg, base, edit, lib) {
 	const now = nowOf(cfg);
-	return h('section', { class: 'panel' }, h('h2', null, 'All interfaces'),
-		h('div', { class: 'widetable' }, h('table', { class: 'list' },
-			h('tr', null, ['Interface', 'Link', 'Used for'].map((c) => heading(c))),
-			portsOf(now).map((p) => {
-				const i = now.conns.findIndex((c) => c.port === p.name);
-				const c = now.conns[i];
-				const s = c && stands(c, now.active);
-				return h('tr', null,
-					h('td', null, p.modem ? ['Modem ', h('span', { class: 'mono sub' }, p.name)] : h('strong', { class: 'mono' }, p.name)),
-					h('td', null, p.says),
-					h('td', null, p.network ? ['Your network', h('div', { class: 'sub' }, 'the cable to your switch or router')]
-						: c ? [h('a', { href: `#${base}/internet`, title: hint(now.conns, i) }, `${rank(i)}: ${c.name}`), ' ', h('span', { class: `chip ${s[0]}`, title: s[2] }, s[1])]
-							: p.bridged ? 'Your network' : h('span', { class: 'sub' }, 'Nothing')));
-			}))));
+	const profiles = profilesOf(page);
+	const all = exitsOf(page);
+	const ports = portsOf(now);
+	const at = (port) => (!all[port]?.use ? '' : all[port].use === 'gateway' ? `gateway:${all[port].profile || ''}` : all[port].use);
+	const was = Object.fromEntries(ports.map((p) => [p.name, at(p.name)]));
+	let d = { ...was };
+	const save = edit && now.could && pageSave(ctx, 'locations', id);
+	const isGw = (v) => v?.startsWith('gateway:');
+	const holder = () => ports.find((p) => isGw(d[p.name]))?.name;
+	const words = (v) => (isGw(v) ? `Gateway: ${profileName(v.slice(8), profiles)}` : { backup: 'Backup', none: 'Off', '': 'Not set' }[v]);
+	const part = {
+		changes: () => {
+			const out = {};
+			for (const p of ports) {
+				const v = d[p.name];
+				if (v === was[p.name]) continue;
+				const f = `exits.${p.name}.`;
+				const own = (k) => page.fields?.[f + k]?.origin === 'self';
+				if (v === '') {
+					for (const k of Object.keys(all[p.name] || {})) if (own(k)) out[f + k] = UNSET;
+					continue;
+				}
+				out[`${f}use`] = isGw(v) ? 'gateway' : v;
+				if (isGw(v)) {
+					out[`${f}profile`] = v.slice(8);
+					// The profile says these now.
+					for (const k of [...FROM, 'order']) if (own(k)) out[f + k] = UNSET;
+				}
+				if (v === 'backup' && p.modem && !all[p.name]?.how && !all[p.name]?.profile) out[`${f}how`] = CELLULAR;
+			}
+			return out;
+		},
+		dirty: () => json(d) !== json(was),
+		summary: () => [h('strong', null, 'This will change'), h('ul', { class: 'becomes' }, ports.filter((p) => d[p.name] !== was[p.name]).map((p) => h('li', null, `${p.name}: ${words(was[p.name])} → ${words(d[p.name])}`)))],
+		notes: () => [h('div', { class: 'sub warn' }, 'The internet, or the AP’s network, may stop for some seconds. If it cannot reach the manager 90 seconds on, the AP puts the old settings back by itself.'),
+			holder() && !Object.values(was).some(isGw) && twoGateways(others(ctx, id, lib))],
+		undo: () => { d = { ...was }; draw(); },
+	};
+	const body = h('div', { class: 'widetable' });
+	const pick = (p) => {
+		const v = d[p.name];
+		const other = holder() !== p.name && holder();
+		const mine = Object.keys(profiles).filter((k) => (profiles[k].how === CELLULAR) === !!p.modem);
+		if (isGw(v) && !mine.includes(v.slice(8))) mine.push(v.slice(8));
+		const none = !now.could.firewall ? 'the AP’s firewall is off' : other ? `on ${other}` : null;
+		const own = page.fields?.[`exits.${p.name}.use`]?.origin;
+		return [h('select', { 'aria-label': `${p.name} is used as`, onchange: (e) => { d[p.name] = e.target.value; draw(); save.changed(part); } },
+			// Not set is offered where nothing above sets it.
+			(own !== 'template' || v === '') && h('option', { value: '', selected: v === '' }, 'Not set'),
+			mine.length ? mine.map((k) => h('option', { value: `gateway:${k}`, selected: v === `gateway:${k}`, disabled: !isGw(v) && !!none }, `Gateway: ${profileName(k, profiles)}${!isGw(v) && none ? ` (${none})` : ''}`))
+				: h('option', { value: 'gateway:', disabled: true }, `Gateway (${none || 'no profile yet'})`),
+			h('option', { value: 'backup', selected: v === 'backup', disabled: !holder() && v !== 'backup' }, holder() || v === 'backup' ? 'Backup' : 'Backup (no gateway yet)'),
+			h('option', { value: 'none', selected: v === 'none' }, 'Off')),
+		own === 'template' && h('div', { class: 'sub' }, 'from its template')];
+	};
+	const draw = () => body.replaceChildren(h('table', { class: 'list' },
+		h('tr', null, ['Interface', 'Link', 'Used for'].map((c) => heading(c))),
+		ports.map((p) => {
+			const i = now.conns.findIndex((c) => c.port === p.name);
+			const c = now.conns[i];
+			const s = c && stands(c, now.active);
+			return h('tr', null,
+				h('td', null, p.modem ? ['Modem ', h('span', { class: 'mono sub' }, p.name)] : h('strong', { class: 'mono' }, p.name)),
+				h('td', null, p.says),
+				h('td', null, p.network ? ['Your network', h('div', { class: 'sub' }, 'the cable to your switch or router')]
+					: save && p.free ? [pick(p), c && d[p.name] === was[p.name] && [' ', h('span', { class: `chip ${s[0]}`, title: s[2] }, s[1]), i > 0 && h('div', { class: 'sub' }, h('a', { href: `#${base}/internet`, title: hint(now.conns, i) }, `${rank(i)}: ${c.name}`))]]
+						: c ? [h('a', { href: `#${base}/internet`, title: hint(now.conns, i) }, `${i ? rank(i) : 'Gateway'}: ${c.name}`), ' ', h('span', { class: `chip ${s[0]}`, title: s[2] }, s[1])]
+							: p.bridged ? 'Your network' : h('span', { class: 'sub' }, words(was[p.name]))));
+		})));
+	draw();
+	if (save) save.register(part);
+	return [h('section', { class: 'panel' }, h('h2', null, 'All interfaces', h('span', { class: 'note' }, 'one is the gateway; the others can back it up')), body,
+		save && h('div', { class: 'row sub' }, h('a', { href: '#/profiles' }, 'Gateway profiles'))), save && save.bar];
 }
 
 // gatewayButton is the ⋯ item that gives an AP the job, or takes it away.
-export function gatewayButton(ctx, id, name, cfg, box, base, cls) {
+export function gatewayButton(ctx, id, name, page, cfg, box, base, cls) {
 	if (!isGateway(cfg))
 		return h('a', { class: `button small ${cls}`, href: `#${base}/internet/new`, title: 'Have your network reach the internet through this AP, with backup connections' }, 'Make it the internet gateway…');
 	return h('button', { type: 'button', class: `button small ${cls}`, title: 'It is an AP like any other again', onclick: async () => {
-		const op = { kind: 'set', tree: 'locations', node: id, path: 'gateway.enabled', value: false };
+		const all = exitsOf(page);
+		const used = Object.keys(all).filter((p) => all[p].use === 'gateway' || all[p].use === 'backup');
+		const op = { kind: 'set', tree: 'locations', node: id, ...(used.length ? { values: Object.fromEntries(used.map((p) => [`exits.${p}.use`, 'none'])) } : { path: 'gateway.enabled', value: false }) };
 		const p = await ask(box, op);
 		if (!p) return;
-		const conns = setOf(cfg.document.gateway);
-		const ports = conns.filter((c) => c.how !== CELLULAR).map((c) => c.port);
 		confirm(ctx, box, op, p,
 			[h('strong', null, `${name} stops being the internet gateway`),
-				h('ul', { class: 'becomes' }, conns.length > ports.length && h('li', null, 'The modem is not used'), ports.length > 0 && h('li', null, `${list(ports)} ${ports.length === 1 ? 'is a spare port' : 'are spare ports'}, on nothing`), h('li', null, 'Its connections are kept here, for if you give it the job again'))],
+				h('ul', { class: 'becomes' }, setOf(cfg.document.gateway).map((c) => h('li', null, `${c.port}: off`)), h('li', null, 'Its Gateway profile is kept'))],
 			[h('div', { class: 'sub warn' }, 'Point your router’s internet route somewhere else first: your network has no internet through this AP from the moment you apply.')],
 			() => { location.hash = `#${base}/overview`; });
 	} }, 'Stop being the internet gateway…');

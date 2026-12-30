@@ -306,8 +306,8 @@ func TestRenameKeepsTheHostname(t *testing.T) {
 	if TemplateFieldOK(HostnamePath) {
 		t.Error("a template may set a hostname")
 	}
-	if TemplateFieldOK(CertifiedPath) {
-		t.Error("a template may let APs past their certification")
+	if !TemplateFieldOK(CertifiedPath) {
+		t.Error("a template may not let its model past its certification (0479)")
 	}
 }
 

@@ -383,10 +383,18 @@ func seed(m *manager) error {
 		if !a.gateway() {
 			continue
 		}
-		v := map[string]any{"gateway.enabled": true}
+		// The first is the gateway, by a profile (0481); the rest back it up.
+		v := map[string]any{}
 		for i, c := range connections {
-			at := "gateway.connections." + c.id + "."
-			v[at+"name"], v[at+"order"], v[at+"port"] = c.name, i+1, c.port
+			at := "exits." + c.port + "."
+			v[at+"id"] = c.id
+			if i == 0 {
+				v[at+"use"], v[at+"profile"] = "gateway", c.id
+				s.change("A gateway profile", map[string]any{"kind": "set", "tree": "locations", "node": orgNode, "values": map[string]any{
+					"gateways." + c.id + ".name": c.name, "gateways.modem.name": "Cellular modem", "gateways.modem.how": "cellular"}})
+				continue
+			}
+			v[at+"use"], v[at+"order"], v[at+"name"] = "backup", i, c.name
 			if c.how != "" {
 				v[at+"how"] = c.how
 			}

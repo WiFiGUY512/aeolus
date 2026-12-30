@@ -771,6 +771,11 @@ func set(t *hierarchy.Tree, op Op) (Effect, error) {
 				return Effect{}, ErrGatewayAP
 			}
 		}
+		if op.Tree == Locations && strings.HasPrefix(string(f.Path), ExitsPrefix) {
+			if n, ok := t.Node(op.Node); ok && n.Kind != hierarchy.KindAP {
+				return Effect{}, ErrExitsAP
+			}
+		}
 		if op.Tree == Locations && f.Path == HostnamePath {
 			if n, ok := t.Node(op.Node); ok && n.Kind != hierarchy.KindAP {
 				return Effect{}, ErrHostnameAP

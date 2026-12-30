@@ -422,11 +422,17 @@ func (s *Server) apRadios(state *change.State, t *hierarchy.Tree, ref apRef, abo
 		}
 	}
 	r.board = facts.Board
+	// Its settings with its template's, which may let it past its model's
+	// certification (0479). An AP that cannot be resolved is held to it.
+	cfg, err := state.ResolveAP(ref.ID)
+	if err != nil {
+		cfg = hierarchy.APConfig{}
+	}
 	for _, fr := range facts.Radios {
 		// No wider than the model's grant (0302), unless the AP is let past
 		// it (0478).
 		can := radio.CanOn(facts.Board, fr.Band, fr.HTModes)
-		if v, ok := t.Resolve(ref.ID, hierarchy.Path("radio."+fr.Band+".certified")); ok && v.Value == false {
+		if v, ok := cfg.Location[hierarchy.Path("radio."+fr.Band+".certified")]; ok && v.Value == false {
 			r.lifted[fr.Band] = true
 			can = radio.Can(fr.HTModes)
 		}

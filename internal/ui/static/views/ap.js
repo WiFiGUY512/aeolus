@@ -100,7 +100,7 @@ export async function apPage(ctx, id, tab, sub, view) {
 	// Everything the AP sets for itself can go back to its folder in one
 	// change (0046). An internet gateway's connections are no other's to
 	// give (0470), nor is its hostname (0476), so they stay.
-	const own = Object.keys(page.fields || {}).filter((p) => page.fields[p].origin === 'self' && !p.startsWith('gateway.') && p !== 'system.hostname').sort();
+	const own = Object.keys(page.fields || {}).filter((p) => page.fields[p].origin === 'self' && !p.startsWith('gateway.') && !p.startsWith('exits.') && p !== 'system.hostname').sort();
 	const revertBox = h('div', { class: 'edit flush' });
 	// Renamed, or moved to another folder, by someone
 	// who may change it (0076).
@@ -164,7 +164,7 @@ export async function apPage(ctx, id, tab, sub, view) {
 					acts && rebootButton(id, page.node.name, nameBox, 'menuitem'),
 					...(acts ? actionButtons(id, page.node.name, nameBox, 'menuitem') : []),
 					edit && testWindowButton(ctx, id, page.node.name, cfg, page, nameBox, 'menuitem'),
-					edit && !waiting && gatewayButton(ctx, id, page.node.name, cfg, nameBox, base, 'menuitem'),
+					edit && !waiting && gatewayButton(ctx, id, page.node.name, page, cfg, nameBox, base, 'menuitem'),
 					askButton(`About the AP ${page.node.name} (${id}): `, 'button small menuitem'),
 					lifecycle && replaceAPButton(ctx, { id, name: page.node.name }, nameBox, 'menuitem'),
 					lifecycle && removeAPButton(ctx, { id, name: page.node.name }, nameBox, 'menuitem danger'),
@@ -205,10 +205,12 @@ export async function apPage(ctx, id, tab, sub, view) {
 		// (0121); any whose agent says so can over the wire (0128).
 		main.push(await clientTestPanel(ctx, id, page, cfg, acts));
 	} else if (tab === 'radios') main.push(...await radiosTab(ctx, base, id, page, sub, thisAP, editing(ctx, 'locations', page, 'ports')));
-	else if (tab === 'internet') main.push(...internetTab(ctx, id, page, cfg, edit, acts, base));
+	else if (tab === 'internet') main.push(...internetTab(ctx, id, page, cfg, edit, acts, base, edit && await get('/v1/library').catch(() => null)));
 	else if (tab === 'wired') {
 		const [bar, ...rest] = await wiredTab(ctx, base, id, page, sub, thisAP, editing(ctx, 'locations', page, 'ports'));
-		main.push(bar, gateway && (!sub || sub === 'ethernet') && interfacesPanel(cfg, base), ...rest);
+		// What each interface is as a way out (0481), on an AP that says what it has.
+		const exits = (gateway || cond.state?.report?.could_gateway) && (!sub || sub === 'ethernet');
+		main.push(bar, exits && interfacesPanel(ctx, id, page, cfg, base, !waiting && edit, edit && await get('/v1/library').catch(() => null)), ...rest);
 	}
 	else if (tab === 'networks') main.push(await networksTab(ctx, id, page));
 	// Its clients; how they roam (0136) and why they left (0255), a part

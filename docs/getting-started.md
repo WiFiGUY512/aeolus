@@ -157,8 +157,10 @@ Only if you want one. The AP needs its firewall on and a free Ethernet port for 
 
 1. Plug the provider's box into a free port of the AP. Keep the AP's cable to your network where it is.
 2. On the AP's page open **⋯**, then **Make it the internet gateway…**
-3. Name the connection, pick its port, and say how the provider gives the address: Automatic for most. Add a backup if you have one. Save.
+3. Pick the interface: a port, or the modem. Pick a Gateway profile, or make a new one there: a name, and how the provider gives the address, Automatic for most. Add a backup if you have one. Save.
 4. When the Internet tab says **Working**, set your router's route to the internet to the address that tab gives. Until you do, your network keeps the internet it has.
+
+A Gateway profile is kept under **Profiles** and can be used on any AP. An AP has one gateway: to move it, set what each port is under **Interfaces** and save once.
 
 If the change cuts the AP off from the manager, it puts its old settings back after 90 seconds. To undo it by hand, point your router back first, then choose **Stop being the internet gateway…** in **⋯**.
 

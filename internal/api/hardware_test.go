@@ -202,6 +202,63 @@ func TestSkippedChannelsAreNamed(t *testing.T) {
 	if band("house")["skipped"] != nil || band(old)["skipped"] != nil || band(old)["limits"] == nil {
 		t.Fatalf("lifted: %v, %v", band("house")["skipped"], band(old))
 	}
+	// Lifted in the model's template (0479), it is lifted on an AP of the
+	// model adopted later, and not on another model.
+	if code, b := f.change("griff", map[string]any{"kind": "set-template", "template": "arista-w-118", "path": "radio.5g.certified", "value": false}); code != 200 {
+		t.Fatalf("set-template: %d %v", code, b)
+	}
+	later := enroll("Later", "02:00:00:00:77:03", "arista,w-118")
+	sets := map[string]any{"radio.5g.enabled": true, "radio.5g.width": 40, "radio.5g.channel": 144}
+	if code, b := f.change("griff", map[string]any{"kind": "set", "tree": "locations", "node": later, "values": sets}); code != 200 {
+		t.Fatalf("144 on an AP its template lets there: %d %v", code, b)
+	}
+	if band(later)["skipped"] != nil || band(later)["limits"] == nil {
+		t.Fatalf("adopted later: %v", band(later))
+	}
+	_, p = f.do("POST", "/v1/preview", "griff", map[string]any{"op": map[string]any{"kind": "set", "tree": "locations", "node": later, "path": "radio.5g.certified", "value": true}})
+	if !strings.Contains(fmt.Sprint(p["checks"]), "not certified for channel 144") {
+		t.Fatalf("kept to its approval on the AP itself: %v", p["checks"])
+	}
+	// Left out of its template (0480), an AP has none of its settings, and
+	// the template still names it; a site cannot be left out; unset, the AP
+	// takes the template again.
+	pick := map[string]any{"kind": "set", "tree": "locations", "node": "house", "path": "templates.arista,w-118", "value": false}
+	if code, b := f.change("griff", pick); code != 400 || !strings.Contains(fmt.Sprint(b["error"]), "only an AP may be left out") {
+		t.Fatalf("a site left out: %d %v", code, b)
+	}
+	if code, b := f.change("griff", map[string]any{"kind": "set", "tree": "locations", "node": later, "path": "radio.5g.channel", "value": 36}); code != 200 {
+		t.Fatalf("%d %v", code, b)
+	}
+	takes := func(want string) {
+		t.Helper()
+		_, lib := f.do("GET", "/v1/library", "griff", nil)
+		for _, x := range lib["templates"].([]any) {
+			if tm := x.(map[string]any); tm["id"] == "arista-w-118" {
+				for _, a := range tm["aps"].([]any) {
+					if a := a.(map[string]any); a["ap"] == later {
+						if got := fmt.Sprint(a["left_out"], " ", a["follows"], " ", a["can_edit"]); got != want {
+							t.Fatalf("the template lists it as %s, not %s", got, want)
+						}
+						return
+					}
+				}
+			}
+		}
+		t.Fatal("the template does not list it")
+	}
+	takes("<nil> true true")
+	pick["node"] = later
+	if code, b := f.change("griff", pick); code != 200 {
+		t.Fatalf("leave it out: %d %v", code, b)
+	}
+	takes("true false true")
+	if band(later)["skipped"] == nil {
+		t.Fatal("left out, it is still let past its certification")
+	}
+	if code, b := f.change("griff", map[string]any{"kind": "unset", "tree": "locations", "node": later, "path": "templates.arista,w-118"}); code != 200 {
+		t.Fatalf("put it back: %d %v", code, b)
+	}
+	takes("<nil> true true")
 }
 
 func TestAllowOffers160(t *testing.T) {

@@ -365,7 +365,7 @@ func authorizeSystem(s *State, op Op) error {
 	case Set, Unset:
 		// And, in one batch, that site's addresses named for it in place of
 		// its own three; a batch is judged a change at a time.
-		if movesSwitchLogin(op) {
+		if movesSwitchLogin(op) || movesGateway(s, op) {
 			return nil
 		}
 	case UseInvite:
@@ -377,7 +377,7 @@ func authorizeSystem(s *State, op Op) error {
 		}
 		return nil
 	}
-	return fmt.Errorf("%w: the manager itself may only add built-in sites, enroll APs into New APs, record what an AP says it is, make a new kind of AP's template, make the account of one who registered with an invite, and move a site's own switch login to the Library", ErrForbidden)
+	return fmt.Errorf("%w: the manager itself may only add built-in sites, enroll APs into New APs, record what an AP says it is, make a new kind of AP's template, make the account of one who registered with an invite, move a site's own switch login to the Library, and make a gateway's connections a profile and its interfaces", ErrForbidden)
 }
 
 // movesSwitchLogin says whether a change is one the manager makes in moving

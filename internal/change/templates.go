@@ -49,7 +49,7 @@ func TemplatePath(board string) hierarchy.Path { return hierarchy.Path(Templates
 // templateFields are what a template may set: Locations settings, but not
 // tunnels (0055), names, the service folders, templates, or the agent's
 // release (0079).
-var templateFields = []string{"radio.", "ports.", "uplink.", "system.", "rrm.", "apc."}
+var templateFields = []string{"radio.", "ports.", "uplink.", "system.", "rrm.", "apc.", ExitsPrefix}
 
 // TemplateFieldOK says whether a template may set p.
 func TemplateFieldOK(p hierarchy.Path) bool {
@@ -57,10 +57,17 @@ func TemplateFieldOK(p hierarchy.Path) bool {
 	if s == "system.agent" || strings.HasPrefix(s, "system.agent.") {
 		return false
 	}
-	// Nor a hostname (0476), nor whether it keeps to what its model is
-	// certified for (0478): each is one AP's own.
-	if p == HostnamePath || p == CertifiedPath {
+	// Nor a hostname, one AP's own (0476).
+	if p == HostnamePath {
 		return false
+	}
+	// Nor what is one line's own of a way out (0481).
+	if strings.HasPrefix(s, ExitsPrefix) {
+		for _, own := range oneLines {
+			if strings.HasSuffix(s, own) {
+				return false
+			}
+		}
 	}
 	// Nor the firmware the manager flashes (0367): a folder's releases
 	// already go to each AP by its board.
@@ -84,7 +91,7 @@ func TemplateFieldOK(p hierarchy.Path) bool {
 var (
 	ErrNoTemplateID    = errors.New("change needs a template")
 	ErrTemplateLevel   = errors.New("a template is made at the Org or a site, outside New APs")
-	ErrTemplateField   = errors.New("a template sets radios, ports, the uplink, system settings, radio resource management and power control, not tunnels, names, profiles, templates or the agent's release")
+	ErrTemplateField   = errors.New("a template sets radios, ports, the uplink, system settings, radio resource management, power control and which interface is the gateway, not tunnels, names, profiles, templates or the agent's release")
 	ErrTemplateName    = errors.New("a template's name is 1 to 64 characters, none of them control characters")
 	ErrDefaultTemplate = errors.New("the manager makes a template only for a kind of AP no template is for, at the Org, picked there")
 )
@@ -299,7 +306,12 @@ func checkTemplates(s *State) error {
 		}
 		id, _ := v.(string)
 		tm, ok := s.Library.Template(id)
+		node, _ := t.Node(n)
 		switch {
+		case v == false && node.Kind == hierarchy.KindAP:
+			// An AP left out of its board's template (0480).
+		case v == false:
+			errs = append(errs, &TemplatePickError{Node: n, Board: board, Template: v, Why: "only an AP may be left out of its template"})
 		case !ok:
 			errs = append(errs, &TemplatePickError{Node: n, Board: board, Template: v, Why: "no such template"})
 		case !tm.ForBoard(board):
@@ -353,6 +365,25 @@ func (s *State) TemplateFor(ap hierarchy.NodeID) (library.Template, hierarchy.No
 	id, _ := r.Value.(string)
 	tm, ok := s.Library.Template(id)
 	return tm, r.From, ok
+}
+
+// LeftOut returns the template an AP would take but for being left out of it
+// itself (0480), its own templates.<board> false.
+func (s *State) LeftOut(ap hierarchy.NodeID) (library.Template, bool) {
+	board := s.Board(ap)
+	if !library.BoardOK(board) {
+		return library.Template{}, false
+	}
+	t, p := s.Org.Locations, TemplatePath(board)
+	if r, ok := t.Resolve(ap, p); !ok || r.Value != false {
+		return library.Template{}, false
+	}
+	r, ok := t.Inherited(ap, p)
+	if !ok {
+		return library.Template{}, false
+	}
+	id, _ := r.Value.(string)
+	return s.Library.Template(id)
 }
 
 // ResolveAP resolves an AP as the Org does, with its template (0085). A
