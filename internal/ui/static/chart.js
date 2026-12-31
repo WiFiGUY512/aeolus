@@ -8,6 +8,7 @@
 // own people named (APs, networks): never a client's or a device's name.
 
 import { h, svg } from './dom.js';
+import { managerPath } from './api.js';
 
 const SRC = '/ui/vendor/plotly/plotly-basic.min.js';
 // Plotly's own style rules, as a stylesheet: the page's Content-Security-
@@ -19,9 +20,9 @@ let loading = null;
 function plotly() {
 	if (window.Plotly) return Promise.resolve(window.Plotly);
 	loading ??= new Promise((resolve, reject) => {
-		if (!document.querySelector(`link[href="${CSS}"]`)) document.head.append(h('link', { rel: 'stylesheet', href: CSS }));
+		if (!document.querySelector(`link[href="${managerPath(CSS)}"]`)) document.head.append(h('link', { rel: 'stylesheet', href: managerPath(CSS) }));
 		const s = document.createElement('script');
-		s.src = SRC;
+		s.src = managerPath(SRC);
 		// logging 0: Plotly would warn on every draw that the policy keeps
 		// it from adding a chart's own style rules, where plotly.css has
 		// what every chart needs. It reads that from its global config.

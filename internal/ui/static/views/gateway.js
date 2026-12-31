@@ -285,7 +285,7 @@ function portsOf(now) {
 		const o = seen.get(p.name) || { name: p.name };
 		seen.set(p.name, { ...o, link: p.link, free: true, says: p.link ? speedOf(p.speed) : p.on ? 'nothing plugged in' : 'off until it is used' });
 	}
-	for (const m of now.could?.modems || []) seen.set(m.name, { name: m.name, modem: true, free: true, link: true, says: 'built in or on USB' });
+	for (const m of now.could?.modems || []) seen.set(m.name, { name: m.name, modem: true, free: true, link: true, says: 'built in or on USB', canOff: m.can_off, radio: m.radio, why: m.why });
 	const hosts = now.report.wired || [];
 	// The modem first: it is not found on the box, as a port is.
 	return [...seen.values()].sort((a, b) => !!b.modem - !!a.modem).map((p) => ({ ...p, hosts: hosts.filter((x) => x.port === p.name).length }));
@@ -489,6 +489,14 @@ function listed(now) {
 const isGw = (v) => !!v?.startsWith('gateway:');
 const useWords = (v, profiles) => (isGw(v) ? `Gateway: ${profileName(v.slice(8), profiles)}` : { backup: 'Backup', none: 'Off', '': 'Not set' }[v]);
 
+// radioIs is how the radio of a modem that is Off is (0481): the AP's OpenWrt
+// turns it off, where it can, and says so.
+function radioIs(p) {
+	if (!p.canOff) return h('div', { class: 'sub', title: 'It is not used for the internet. Turning its radio off needs OpenWrt’s modem-power package' }, 'radio stays on: no modem-power on this AP');
+	const [cls, words] = { off: ['ok', 'Radio off'], failed: ['bad', 'Radio not off'], absent: ['idle', 'Modem not there'] }[p.radio] || ['idle', 'Turning off'];
+	return [' ', h('span', { class: `chip ${cls}`, title: p.why || '' }, words), p.radio === 'failed' && p.why && h('div', { class: 'sub' }, p.why)];
+}
+
 // useSelect picks it for interface p, now v. The gateway is on one interface,
 // holder: it is grey on all the others, as it is where bar says why none may
 // have it. A modem takes the profiles for a modem, a port the rest.
@@ -615,6 +623,7 @@ export function interfacesPanel(ctx, id, page, cfg, base, edit, lib) {
 		dirty: () => json(d) !== json(was),
 		summary: () => [h('strong', null, 'This will change'), h('ul', { class: 'becomes' }, ports.filter((p) => d[p.name] !== was[p.name]).map((p) => h('li', null, `${p.name}: ${words(was[p.name])} → ${words(d[p.name])}`)))],
 		notes: () => [h('div', { class: 'sub warn' }, 'The internet, or the AP’s network, may stop for some seconds. If it cannot reach the manager 90 seconds on, the AP puts the old settings back by itself.'),
+			ports.some((p) => p.modem && d[p.name] === 'none' && was[p.name] !== 'none') && h('div', { class: 'sub' }, ports.some((p) => p.modem && !p.canOff && d[p.name] === 'none') ? 'The modem is not used for the internet. Its radio stays on: this AP has no modem-power package.' : 'The modem’s radio is turned off, and stays off through restarts.'),
 			holder() && !Object.values(was).some(isGw) && twoGateways(others(ctx, id, lib))],
 		undo: () => { d = { ...was }; draw(); },
 	};
@@ -625,6 +634,7 @@ export function interfacesPanel(ctx, id, page, cfg, base, edit, lib) {
 		return [useSelect(p, v, profiles, holder(), now.could.firewall ? null : 'the AP’s firewall is off',
 			// Not set is offered where nothing above sets it.
 			own !== 'template' || v === '', (x) => { d[p.name] = x; draw(); save.changed(part); }),
+		p.modem && v === 'none' && was[p.name] === 'none' && radioIs(p),
 		own === 'template' && h('div', { class: 'sub' }, 'from its template')];
 	};
 	const draw = () => body.replaceChildren(h('table', { class: 'list' },

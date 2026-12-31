@@ -21,7 +21,7 @@ Then give Home Assistant a fixed address, by a DHCP reservation on your router o
 ## The first start
 
 1. Start the app, and look at the **Log** tab. It says the Org is made, and which address APs are told to use.
-2. Select **Open Web UI**. Your browser warns about the certificate, because the manager makes its own and no public authority signed it. See "Checking the certificate" below, then go on.
+2. Select **Open Web UI**, then **Open the manager** at the top of the page it shows. The manager opens in a new tab. Your browser warns about the certificate, because the manager makes its own and no public authority signed it. See "Checking the certificate" below, then go on.
 3. Sign in with the admin account and the password you set.
 4. Change your password in Aeolus, from the account menu. The one in **Configuration** was read once, to make your account, and is not read again: after you change it in Aeolus it is only a leftover there.
 
@@ -80,7 +80,7 @@ Uninstalling this app does not touch your APs. They keep serving Wi-Fi with what
 
 The manager listens on TCP 8443, for the pages and for the APs alike. To use another port, change it under **Network** in the app's configuration and restart the app. APs that join afterwards are told the new port. APs that joined before keep the old one, so choose the port before you add APs.
 
-Nothing may sit between the APs and the manager that ends TLS, such as a reverse proxy: an AP checks the manager's own certificate. So **Open Web UI** goes straight to the manager, on its own port, with its own sign-in.
+Nothing may sit between the APs and the manager that ends TLS, such as a reverse proxy: an AP checks the manager's own certificate. So **Open the manager** goes straight to it, on its own port, with its own sign-in.
 
 ## Backups
 
@@ -98,11 +98,17 @@ Update the app as any other, from its page. The manager's own updater is off her
 
 Another owner can give you a temporary password, under **Admin**. If there is none, restore a backup of the app from when you could sign in. Starting the app with other values under **Configuration** does not reset an account: once the Org is made, those are not read.
 
-## Why it is not in the sidebar
+## In the sidebar: viewing only
 
-Pages that Home Assistant shows inside its own are served from Home Assistant's address, together with every other app's and every custom card's. A script in any of them could then act as whoever is signed in to the manager, and the manager holds every Wi-Fi passphrase you have. So the manager keeps a page of its own.
+Turn on **Show in sidebar** on the app's page, and **Aeolus** is in Home Assistant's sidebar: your access points, clients and alerts, as the manager shows them. Those pages only show. Nothing can be changed from them, and nobody signs in.
 
-To see your Wi-Fi inside Home Assistant, add the **Aeolus Wi-Fi Manager integration**: your access points and alerts as entities, for dashboards and automations. It can only read. It installs from Home Assistant's Marketplace (HACS, before Home Assistant 2026.11), from [a repository of its own](https://github.com/WiFiGUY512/aeolus-homeassistant-integration).
+- **To change anything,** use **Open the manager** at the top of those pages. It opens the manager itself in a new tab, on its own port, where you sign in with your Aeolus account. That is the manager's address on your own network: it opens where that address can be reached.
+- **Open Web UI opens these viewing pages too.** Home Assistant gives an app one button.
+- **Who sees it:** Home Assistant's administrators, with no Aeolus account. They see what an Aeolus viewer sees: who is on the Wi-Fi, alerts, settings. Never a passphrase.
+
+Why it only shows: pages that Home Assistant shows inside its own are served from Home Assistant's address, together with every other app's and every custom card's. A script in any of them could act as whoever was signed in to the manager there, and the manager holds every Wi-Fi passphrase you have. So managing keeps a page of its own.
+
+For dashboards and automations, add the **Aeolus Wi-Fi Manager integration**: your access points and alerts as entities. It can only read. It installs from Home Assistant's Marketplace (HACS, before Home Assistant 2026.11), from [a repository of its own](https://github.com/WiFiGUY512/aeolus-homeassistant-integration).
 
 ## What this app leaves out
 

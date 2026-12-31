@@ -1,9 +1,11 @@
 // The Aeolus UI (0042): a hash-routed page over the API. Part 1 reads only.
 
 import { h, icon } from './dom.js';
-import { get, signOut, APIError } from './api.js';
-import { setRedraw, isEditing, interval, currentFlash, flashKind, redrawNow, flash, typedSince } from './refresh.js';
+import { get, signOut, APIError, managerPath } from './api.js';
+import { openManager } from './viewing.js';
+import { setRedraw, isEditing, interval, currentFlash, flashKind, redrawNow, flash, typedSince, isReading } from './refresh.js';
 import { begin as beginReads, banner as readsBanner } from './coverage.js';
+import { foldsOf, putFolds } from './folds.js';
 import { watchTables } from './tables.js';
 import { watchDown, noBand, dropMenu, watchMenus, showSelected } from './layout.js';
 import { treeOfPath, treePath, treeHref, shownName } from './words.js';
@@ -55,7 +57,7 @@ const routes = [
 	// one from before the tabs, by its ID alone.
 	[/^\/clients\/([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})(?:\/(overview|activity|stays))?(?:\/(\d+))?$/, (ctx, m) => clientPage(ctx, m[1], m[2], m[3])],
 	// The admin section, and one's own account (0176).
-	[/^\/admin(?:\/(people|signins|suggestions))?$/, (ctx, m) => adminPage(ctx, m[1])],
+	[/^\/admin(?:\/(people|signins|suggestions|manager))?$/, (ctx, m) => adminPage(ctx, m[1])],
 	[/^\/admin\/accounts\/([^/]+)$/, (ctx, m) => accountPage(ctx, decodeURIComponent(m[1]))],
 	[/^\/me$/, (ctx) => accountPage(ctx, ctx.who.account, true)],
 	// One's own password, set or changed (0176).
@@ -182,7 +184,7 @@ async function render(quiet) {
 		page = { main: [h('div', { class: 'error' }, e.message || String(e), ' ', h('button', { type: 'button', class: 'button small', onclick: () => render() }, 'Retry'))] };
 	}
 	if (mine !== rendering || !page) return; // a newer render took over
-	if (quiet && old?.isConnected && !old.inert && ((drafted() && !draftAtBegin) || (typedSince(began) && isEditing()))) {
+	if (quiet && old?.isConnected && !old.inert && ((drafted() && !draftAtBegin) || (typedSince(began) && isEditing()) || isReading(began))) {
 		schedule(interval(page.refresh) || 30, page.refresh);
 		return;
 	}
@@ -191,10 +193,13 @@ async function render(quiet) {
 	const treeAt = app.querySelector('aside.tree')?.scrollTop || 0;
 	const note = currentFlash();
 	const main = h('main', null, note && h('div', { class: `banner ${flashKind()}` }, note), ctx && updateBanner(ctx, ctx.update), readsBanner(reads, () => redrawNow()), page.main);
+	// What a person opened on it stays open, where it is the same page.
+	const folds = quiet ? foldsOf(old) : new Map();
 	app.replaceChildren(
 		rail(ctx, r),
 		h('div', { class: 'frame' }, header(ctx), h('div', { class: 'body' }, page.aside || null, main)),
 	);
+	putFolds(main, folds);
 	main.scrollTop = scroll;
 	const side = app.querySelector('aside.tree');
 	if (side) {
@@ -214,11 +219,11 @@ function leaving(main) {
 }
 
 // schedule redraws the page after a while, but not while someone is
-// editing on it.
+// editing on it, or has a menu open or text marked on it.
 function schedule(seconds, own) {
 	if (!seconds) return;
 	timer = setTimeout(() => {
-		if (isEditing()) schedule(interval(own), own);
+		if (isEditing() || isReading()) schedule(interval(own), own);
 		else render(true);
 	}, seconds * 1000);
 }
@@ -231,7 +236,7 @@ function rail(ctx, r) {
 		// The mark (0437), and the name under it: it opens About Aeolus,
 		// its release and where its code is kept (0441).
 		h('button', { type: 'button', class: 'home', title: 'About Aeolus: its release, and where its code is kept', onclick: () => about(ctx) },
-			h('img', { class: 'mark', src: '/ui/mark-head.svg', alt: '' }), h('span', null, 'AEOLUS')),
+			h('img', { class: 'mark', src: managerPath('/ui/mark-head.svg'), alt: '' }), h('span', null, 'AEOLUS')),
 		// Admin, for those who run people; a site's advisor's findings, for
 		// those who see the site (0212).
 		ctx && SECTIONS.filter(([path]) => (path !== '/admin' || runsPeople()) && (path !== '/advisor' || seesLocations(ctx)))
@@ -246,22 +251,36 @@ function header(ctx) {
 		ctx?.org && h('div', { class: 'org' }, ctx.org),
 		ctx && findBox(ctx),
 		h('div', { class: 'spacer' }),
+		ctx?.who.viewing ? viewingLine(ctx.who.viewing) : null,
 		ctx && whoMenu(ctx),
 	);
 }
 
-// whoMenu is the signed-in person's menu, at the top bar's right.
+// viewingLine is what the top bar says on the viewing listener's pages
+// (0464), which another site shows inside its own, as Home Assistant's
+// sidebar does: that they only show, and the link to the manager's own
+// pages, where things are changed.
+function viewingLine(v) {
+	return h('div', { class: 'viewing', title: 'These pages only show. Changes are made in the manager\'s own pages, with your Aeolus account.' },
+		h('span', { class: 'chip idle' }, 'Viewing'),
+		openManager(v));
+}
+
+// whoMenu is the signed-in person's menu, at the top bar's right. On the
+// viewing listener's pages nobody is signed in: it holds what is the
+// browser's own, the theme and the look, and the release.
 function whoMenu(ctx) {
 	const name = ctx.who.name || ctx.who.account;
+	const viewing = Boolean(ctx.who.viewing);
 	return dropMenu({ class: 'whobtn', title: 'Theme, Suggest a feature, your account, signing out', label: [h('span', { class: 'avatar', 'aria-hidden': 'true' }, (name || '?').slice(0, 1).toUpperCase()), h('span', { class: 'whoname' }, name), icon('chevron')] }, [
-		h('div', { class: 'menuhead' }, h('b', null, name), name !== ctx.who.account && h('div', { class: 'sub' }, ctx.who.account)),
+		h('div', { class: 'menuhead' }, h('b', null, name), viewing ? h('div', { class: 'sub' }, 'viewing only') : null, !viewing && name !== ctx.who.account ? h('div', { class: 'sub' }, ctx.who.account) : null),
 		h('label', { class: 'menurow' }, h('span', null, 'Theme'), themePick(restyle)),
 		// The look: R4, the default (0449), or the classic one (0448).
 		h('label', { class: 'menurow' }, h('span', null, 'Look'), lookPick(restyle)),
 		// Suggest a feature, from the page one is on (0323).
-		suggestButton(ctx),
-		h('a', { href: '#/me', title: 'Your password, API tokens and where you are signed in' }, 'My account'),
-		h('button', { type: 'button', onclick: () => leave(() => { signOut(); location.hash = '#/signin'; render(); }) }, 'Sign out'),
+		viewing ? null : suggestButton(ctx),
+		viewing ? null : h('a', { href: '#/me', title: 'Your password, API tokens and where you are signed in' }, 'My account'),
+		viewing ? null : h('button', { type: 'button', onclick: () => leave(() => { signOut(); location.hash = '#/signin'; render(); }) }, 'Sign out'),
 		// The manager's own release, which a problem report names.
 		ctx.who.version && h('div', { class: 'release', title: 'This manager\'s release' }, `Aeolus ${ctx.who.version}`),
 	], 'who');

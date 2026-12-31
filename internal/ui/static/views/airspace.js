@@ -7,7 +7,7 @@
 // suspect broadcasts one of Aeolus's SSIDs from a BSSID no AP names as its
 // own, and was not seen on your wire: an evil twin, or a same-named AP
 // Aeolus does not manage. Marked known, by rogues.known, either raises no
-// alert. Only APs with Neighbours on, or a scan radio, listen.
+// alert. Only APs with AP coordination on, or a scan radio, listen.
 
 import { h, link } from '../dom.js';
 import { get } from '../api.js';
@@ -70,14 +70,14 @@ export async function airspaceSection(ctx, at, band) {
 	};
 	draw();
 	return h('section', { class: 'panel' },
-		h('h2', null, 'Networks heard', h('span', { class: 'note' }, 'only APs with Neighbours on, or a scan radio, listen')),
+		h('h2', null, 'Networks heard', h('span', { class: 'note' }, 'only APs with AP coordination on, or a scan radio, listen')),
 		every.length > 0 && h('div', { class: 'sub' }, pick,
 			band && h('span', null, ` on every band; below, ${bandName(band)}.`),
 			elsewhere.length > 0 && h('div', null, kindChips(Object.fromEntries(['rogue', 'suspect'].map((k) => [k, elsewhere.filter((n) => n.kind === k).length])), ['rogue', 'suspect']),
 				`on ${[...new Set(elsewhere.map((n) => bandName(n.band)))].join(' and ')}: choose that band above.`)),
 		out,
 		every.length ? list
-			: h('div', { class: 'sub' }, 'Nothing heard yet. Each AP with Neighbours on lists the networks it hears within a few minutes; turn it on under Radios › Neighbours.'));
+			: h('div', { class: 'sub' }, 'Nothing heard yet. Each AP with AP coordination on lists the networks it hears within a few minutes; turn it on under Radios › AP coordination.'));
 }
 
 // networksTable is networks heard, as a table, one a line; on band alone

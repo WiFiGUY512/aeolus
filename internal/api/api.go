@@ -48,6 +48,7 @@ type Server struct {
 	started   time.Time         // when this manager began: what was done before it was counted by none (0141)
 	watch     *dhcpwatch.Book   // what the manager's DHCP listeners hear (0068); nil if none
 	psks      pskCache          // per-user keys' PSKs, worked out (0070)
+	viewer    viewCache         // the Org as the viewing listener's caller sees it (0464)
 	portalGen atomic.Uint64     // counts each client a portal let on or a person ended (0371): what an AP's held request waits on
 	agents    *bundle.Store     // the agent bundles it offers its APs (0079); nil if none
 	agent     bundle.Bundle     // its own release's bundle
@@ -115,6 +116,11 @@ func Check(sch *schema.Schema) func(*change.State, string, change.Op) error {
 		}
 		if err := checkInvite(state, op, time.Now()); err != nil {
 			return err
+		}
+		// The viewing listener's Viewer is no account, and none is made
+		// with its ID (0464).
+		if op.Kind == change.AddAccount && op.Account == Viewer {
+			return badRequest("%s is the manager's own name for who views it through another site: an account takes another ID", Viewer)
 		}
 		return sch.CheckOp(op)
 	}

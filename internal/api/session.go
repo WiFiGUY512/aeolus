@@ -2,6 +2,7 @@ package api
 
 import (
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"strings"
@@ -64,6 +65,16 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (c call, c
 	state := s.log.Snapshot()
 	if state == nil {
 		return call{}, http.StatusUnauthorized, "missing or invalid token"
+	}
+	// What came in on the viewing listener is the Viewer, whatever token or
+	// cookie it carries (0464).
+	if viewing(r) {
+		seen, err := s.viewed(state)
+		if err != nil {
+			slog.Error("the viewing listener", "err", err)
+			return call{}, http.StatusServiceUnavailable, "viewing is not to be had just now"
+		}
+		return call{actor: Viewer, state: seen}, 0, ""
 	}
 	// The manager's own request of itself, as one of its accounts (0205).
 	if who, ok := asAccount(r); ok {

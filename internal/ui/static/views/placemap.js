@@ -8,7 +8,7 @@
 // tab's one save (0202). The page drawn again keeps the map as it was left.
 
 import { h } from '../dom.js';
-import { get, requestHeaders } from '../api.js';
+import { get, requestHeaders, managerPath } from '../api.js';
 import { fleetMap } from '../layout.js';
 
 const TILE = 256, MIN_Z = 2, MAX_Z = 19, HEIGHT = 380;
@@ -59,7 +59,7 @@ function tile(z, x, y, ready) {
 		tiles.delete(k);
 	}
 	const tell = () => { const w = t.waiting; t.waiting = null; for (const f of w) f(); };
-	fetch(`/v1/map/tiles/${key}`, { headers: requestHeaders() })
+	fetch(managerPath(`/v1/map/tiles/${key}`), { headers: requestHeaders() })
 		.then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status)))))
 		.then((b) => createImageBitmap(b))
 		.then((bm) => {

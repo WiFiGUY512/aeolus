@@ -83,6 +83,9 @@ type Input struct {
 	// RadioMinutesWindow (0408), by radio, the oldest first; nil where they
 	// were not looked up, or none came.
 	RadioMinutes []conditions.RadioMinute
+	// Shared is its radios on a channel another of the Org's APs in reach is
+	// on, with nothing to move them apart (0483).
+	Shared []SharedChannel
 }
 
 // AirMinute is what an AP's Wi-Fi clients were sent (In) and sent (Out)

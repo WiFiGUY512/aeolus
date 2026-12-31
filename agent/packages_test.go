@@ -1931,3 +1931,48 @@ func TestPackagesABIGuard(t *testing.T) {
 		t.Errorf("usteer said left out, though a build of it fits: %s", log)
 	}
 }
+
+// A package a setting asks for (0485): add waits for another run to end, in
+// place of giving up; and where it will not go in, why is left for the agent,
+// until it does.
+func TestPackagesAddSaysWhy(t *testing.T) {
+	image := append([]string{"wpad-mbedtls", "libubox20260721"}, required...)
+	root, run := packagesRig(t, "apk", image, []string{"ustp"})
+	touch(t, root+"/net")
+	os.WriteFile(root+"/etc/init.d/ustpd", []byte(fakeCalls), 0o755)
+	os.WriteFile(root+"/brings-ustp", []byte("libubox20261103\n"), 0o644)
+	why := root + "/var/run/aeolus-packages.why/ustp"
+	if out, err := run("add", "ustp"); err == nil {
+		t.Fatalf("ustp of another libubox went in: %s", out)
+	}
+	if b, _ := os.ReadFile(why); !strings.Contains(string(b), "ustp is left out: the feeds' builds of it would put in libubox20261103") {
+		t.Fatalf("why it would not go in = %q", b)
+	}
+	os.Remove(root + "/brings-ustp")
+	if out, err := run("add", "ustp"); err != nil || !fileHas(root+"/installed", "ustp") {
+		t.Fatalf("ustp did not go in: %v %s", err, out)
+	}
+	if _, err := os.Stat(why); err == nil {
+		t.Error("why it would not go in is still there once it is in")
+	}
+}
+
+func TestPackagesAddWaitsItsTurn(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs the lock holder's /proc entry, which Windows doesn't give sh")
+	}
+	root, run := packagesRig(t, "apk", append([]string{"wpad-mbedtls"}, required...), []string{"ustp"})
+	touch(t, root+"/net")
+	os.WriteFile(root+"/etc/init.d/ustpd", []byte(fakeCalls), 0o755)
+	lock := root + "/var/run/aeolus-packages.lock"
+	os.MkdirAll(lock, 0o755)
+	live := exec.Command("sh", "-c", "sleep 3; :", "aeolus-packages")
+	if err := live.Start(); err != nil {
+		t.Fatal(err)
+	}
+	go live.Wait()
+	os.WriteFile(lock+"/pid", []byte(strconv.Itoa(live.Process.Pid)+"\n"), 0o644)
+	if out, err := run("add", "ustp"); err != nil || !fileHas(root+"/installed", "ustp") {
+		t.Fatalf("add did not wait for the run under way: %v\n%s", err, out)
+	}
+}

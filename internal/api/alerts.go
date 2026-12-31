@@ -94,6 +94,8 @@ type fleetWide struct {
 	// The APs' own test clients, by MAC (0393): what they ask a DHCP
 	// server is no client's request.
 	testers map[string]hierarchy.NodeID
+	// Its radios on a channel another of the APs is on (0483).
+	shared map[hierarchy.NodeID][]alerts.SharedChannel
 }
 
 // fleetWide works out, once for all the APs, what their alerts take from
@@ -103,7 +105,7 @@ type fleetWide struct {
 func (s *Server) fleetWide(state *change.State, now time.Time) fleetWide {
 	return fleetWide{tests: s.failingTests(state, now), joins: s.failingJoins(state, now), rejoins: s.rejoining(state, now), stuck: s.stuckClients(state, now), attacks: s.attacks(state, now),
 		struggles: s.struggling(state, now), slow: s.slowRadios(state, now), onRogue: s.onRogues(state, now), bleSilent: s.bleSilent(now),
-		firmware: s.firmwareStandings(state, now), testers: testClients(state)}
+		firmware: s.firmwareStandings(state, now), testers: testClients(state), shared: s.sharedChannels(state, now)}
 }
 
 // bleSilent is, by the AP that heard each last, the Bluetooth devices
@@ -349,7 +351,7 @@ func (s *Server) alertsOf(state *change.State, id hierarchy.NodeID, now time.Tim
 		AP: id, Name: n.Name, Now: now, Poll: poll, Unassigned: res.Unassigned,
 		Version: version, Since: s.log.VersionSince(id), WantsAgent: wants, Problems: res.Problems, Latest: l, Fleet: fleet,
 		Known: knownRogues(state, id, now), Tests: w.tests[id], Joins: w.joins[id], Rejoins: w.rejoins[id], Stuck: w.stuck[id], Struggles: w.struggles[id], SlowRadios: w.slow[id], OnRogue: w.onRogue[id], Attacks: w.attacks[id], BLESilent: w.bleSilent[id],
-		DHCPServers: dhcpServers(state, id), Again: againFrom(state, id), Reports: s.reports.of(id, now), Firmware: w.firmware[id],
+		DHCPServers: dhcpServers(state, id), Again: againFrom(state, id), Reports: s.reports.of(id, now), Firmware: w.firmware[id], Shared: w.shared[id],
 		Testers: func(mac string) bool { _, is := w.testers[mac]; return is },
 	}
 	for _, c := range compose.Connections(res.Doc) {
@@ -561,7 +563,7 @@ type localWindow struct {
 var localWindows = []localWindow{
 	{what: "RRM's planned moves", window: "rrm.window", byDefault: true, onClock: true,
 		on: func(get func(hierarchy.Path) any) bool {
-			return get("rrm.enabled") == true && get("rrm.moves") != false
+			return get("rrm.enabled") != false && get("rrm.moves") != false
 		}},
 	{what: "the client tests on a schedule", window: "assurance.tests.window", windows: "assurance.tests.windows",
 		on: func(get func(hierarchy.Path) any) bool {

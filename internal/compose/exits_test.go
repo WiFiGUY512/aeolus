@@ -84,9 +84,14 @@ func TestGatewayProfile(t *testing.T) {
 	must(t, do(change.Op{Kind: change.SetTemplate, Template: "fx"}, m{"exits.wwan0.use": "none"}))
 	if res := compose(); res.Doc["gateway"] != nil || len(res.Problems) != 0 {
 		t.Fatalf("none in the template: %v, %v", res.Doc["gateway"], res.Problems)
+	} else if !reflect.DeepEqual(res.Doc[ExitsOff], any([]any{"wwan0"})) {
+		t.Fatalf("off: %v", res.Doc[ExitsOff])
 	}
 	set("office-ap", m{"exits.wwan0.use": "gateway"})
 	gateway(m{"enabled": true, "go_back": float64(30), "connections": m{"wwan0": cell}})
+	if off := compose().Doc[ExitsOff]; off != nil {
+		t.Fatalf("the AP's own gateway is off: %v", off)
+	}
 
 	// Backups follow it in their order, those with none last; what is a
 	// line's own is on the interface, and a port leaves the network.

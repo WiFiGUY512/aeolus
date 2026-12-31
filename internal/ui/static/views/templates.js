@@ -21,7 +21,7 @@ const SECTIONS = [
 	['5 GHz radio', (p) => p.startsWith('radio.5g.')],
 	['6 GHz radio', (p) => p.startsWith('radio.6g.')],
 	['System', (p) => p.startsWith('system.') && p !== 'system.agent' && p !== 'system.hostname' && !p.startsWith('system.management.')],
-	['Radio resource management', (p) => p.startsWith('rrm.')],
+	['AP coordination', (p) => p.startsWith('rrm.')],
 	['Power control', (p) => p.startsWith('apc.')],
 ];
 const MORE = 'Management';

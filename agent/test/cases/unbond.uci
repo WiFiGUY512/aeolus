@@ -410,3 +410,5 @@ config odhcpd 'odhcpd'
 	option hostsdir '/tmp/hosts'
 
 package iot-radio
+
+package modem

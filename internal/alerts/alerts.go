@@ -117,6 +117,7 @@ func For(in Input) []Alert {
 	}
 	if st := l.State; st != nil && in.Now.Sub(st.At) <= 3*StateEvery {
 		out = append(out, fromReport(in, st)...)
+		out = append(out, sharedAlerts(in)...)
 	} else if s := l.Seen; st != nil && s != nil && in.Now.Sub(s.At) <= Offline(in.Poll) {
 		// It calls and its reports stopped (0315): what is shown of it is
 		// from its last, and nothing its reports would say is said. On

@@ -51,7 +51,7 @@
 		}
 	},
 	"errors": [
-		"uplink.stp: spanning tree needs ustp, for RSTP, which the agent is installing; the bridge stays as it is until then"
+		"uplink.stp: spanning tree needs ustp, for RSTP, which the agent installs; the bridge stays as it is until then"
 	],
 	"refused": true
 }

@@ -238,6 +238,77 @@ func TestServeOverTLS(t *testing.T) {
 	}
 }
 
+// The viewing listener (0464): plain HTTP beside the manager's own, every
+// caller it answers a viewer; told who may call it, or the manager does
+// not start.
+func TestServeTheViewingListener(t *testing.T) {
+	p := newPaths(t)
+	adminToken := runInitOK(t, p)
+	args := []string{"-db", p.db, "-key", p.key, "-cert", p.cert, "-tls-key", p.tlsKey, "-relay-listen", "off", "-knock-listen", "off", "-mdns", "off"}
+	free := func() string {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		must(t, err)
+		defer ln.Close()
+		return ln.Addr().String()
+	}
+	for _, bad := range [][]string{{"-viewing", free()}, {"-viewing", free(), "-viewing-from", "the supervisor"}, {"-viewing-from", "172.30.32.2"}} {
+		if _, _, _, err := newServer(append(append([]string{}, args...), bad...), &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "-viewing") {
+			t.Fatalf("%v: %v", bad, err)
+		}
+	}
+	ask := func(addr, method, path string) (int, map[string]any, http.Header) {
+		t.Helper()
+		req, err := http.NewRequest(method, "http://"+addr+path, strings.NewReader("{}"))
+		must(t, err)
+		req.Header.Set("Authorization", "Bearer "+adminToken)
+		var resp *http.Response
+		for i := 0; i < 50; i++ {
+			if resp, err = (&http.Client{Timeout: 5 * time.Second}).Do(req); err == nil {
+				break
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		must(t, err)
+		defer resp.Body.Close()
+		var body map[string]any
+		json.NewDecoder(resp.Body).Decode(&body)
+		return resp.StatusCode, body, resp.Header
+	}
+	for from, want := range map[string]int{"127.0.0.1": 200, "172.30.32.2": 403} {
+		addr := free()
+		_, start, closeAll, err := newServer(append(append([]string{}, args...), "-viewing", addr, "-viewing-from", from), &bytes.Buffer{})
+		must(t, err)
+		start()
+		code, who, _ := ask(addr, "GET", "/v1/whoami")
+		if code != want || (want == 200 && (who["account"] != "(viewing)" || who["viewing"] == nil)) {
+			t.Fatalf("from %s: whoami = %d %v", from, code, who)
+		}
+		if want == 200 {
+			if code, _, _ := ask(addr, "POST", "/v1/changes"); code != 405 {
+				t.Fatalf("a change through it: %d", code)
+			}
+			if code, _, _ := ask(addr, "GET", "/install"); code != 404 {
+				t.Fatalf("the installer through it: %d", code)
+			}
+			req, _ := http.NewRequest("GET", "http://"+addr+"/", nil)
+			req.Header.Set("Accept", "text/html")
+			resp, err := http.DefaultClient.Do(req)
+			must(t, err)
+			page, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			if !strings.Contains(string(page), `src="ui/app.js"`) || !strings.Contains(resp.Header.Get("Content-Security-Policy"), "frame-ancestors 'self'") {
+				t.Fatalf("its page: %q\n%s", resp.Header.Get("Content-Security-Policy"), page)
+			}
+		}
+		must(t, closeAll())
+		// Closed with the manager: nothing answers there any more.
+		if conn, err := net.DialTimeout("tcp", addr, time.Second); err == nil {
+			conn.Close()
+			t.Fatalf("the viewing listener at %s outlived the manager", addr)
+		}
+	}
+}
+
 func TestServeAddsBuiltInFoldersOnce(t *testing.T) {
 	p := newPaths(t)
 	runInitOK(t, p)

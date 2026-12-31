@@ -414,3 +414,5 @@ config iot-radio 'main'
 	list allowed '192.0.2.75'
 	list allowed '2001:db8::75'
 	option backbone 'br-lan.30'
+
+package modem

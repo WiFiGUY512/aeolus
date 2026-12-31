@@ -35,6 +35,9 @@ type timeState struct {
 	Servers []string `json:"servers"`
 	Zone    *string  `json:"zone"`
 	Rule    *string  `json:"rule"`
+	// Now is what its clock read as it made the report, in Unix seconds
+	// (0483). An older agent leaves it out.
+	Now *int64 `json:"now,omitempty"`
 }
 
 // check holds what an AP says of its clock to what the agent writes.
@@ -44,6 +47,9 @@ func (t *timeState) check() error {
 	}
 	if (t.Stratum != nil && (*t.Stratum < 0 || *t.Stratum > 16)) || (t.Ago != nil && *t.Ago < 0) || len(t.Servers) > 8 {
 		return badRequest("time: stratum is 0 to 16, ago cannot be negative, at most 8 servers")
+	}
+	if t.Now != nil && *t.Now < 0 {
+		return badRequest("time: now is in Unix seconds, not negative")
 	}
 	for _, sv := range t.Servers {
 		if err := plainText("time server", sv, 253); err != nil {

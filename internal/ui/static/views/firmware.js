@@ -91,7 +91,7 @@ export async function firmwarePanel() {
 	}));
 	const elsewhere = (f.running_only || []).sort((a, b) => b.aps - a.aps);
 	return h('section', { class: 'panel' },
-		h('h2', { class: 'withcontrols' }, 'Firmware', h('span', { class: 'note' }, 'Images the manager keeps: added here, or fetched from a kind’s list under Firmware by kind of AP. An AP is flashed with one from its own page, under About.'),
+		h('h2', { class: 'withcontrols' }, 'Images', h('span', { class: 'note' }, 'Images the manager keeps: added here, or fetched from a kind’s list under Firmware by kind of AP. An AP is flashed with one from its own page, under About.'),
 			f.may_add && h('span', { class: 'controls' }, add, pick)),
 		rows.length ? h('table', { class: 'list' },
 			h('tr', null, ['Release', 'For', 'Size', 'Added', 'APs on it', ''].map((c, n) => h('th', { class: n === 2 || n === 4 ? 'num' : null }, c))),

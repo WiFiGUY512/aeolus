@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -111,12 +112,25 @@ func newServer(args []string, stderr io.Writer) (*http.Server, func(), func() er
 	backupDir := fs.String("backups", envOr("AEOLUS_BACKUPS", ""), "directory the manager keeps backups of itself in, or off (0374; default: backups beside the change log)")
 	firmwareDir := fs.String("firmware", envOr("AEOLUS_FIRMWARE", ""), "directory for the sysupgrade images the manager keeps for its APs, or off (0361; default: firmware beside the change log)")
 	firmwareSources := fs.String("firmware-sources", envOr("AEOLUS_FIRMWARE_SOURCES", firmware.DefaultSources), "where the manager may fetch sysupgrade images from for its kinds of AP, when an admin asks: openwrt, openwrt=<base URL>, github:<owner>/<repo>, comma between; or off (0426)")
+	viewListen := fs.String("viewing", envOr("AEOLUS_VIEWING", ""), "address of the viewing listener (0464): plain HTTP, every caller a viewer of the whole Org with no sign-in, nothing changed through it; for Home Assistant's sidebar. Empty for none")
+	viewFrom := fs.String("viewing-from", envOr("AEOLUS_VIEWING_FROM", ""), "the addresses and prefixes the viewing listener answers, comma-separated (0464); it has no default")
 	suggestTo := fs.String("suggest-to", envOr("AEOLUS_SUGGEST_TO", ""), "an http or https URL that suggestions made on the pages are sent on to, as JSON; empty or off keeps them on this manager (0323)")
 	if err := fs.Parse(args); err != nil {
 		return nil, nil, nil, err
 	}
 	if *keepDays < 1 {
 		return nil, nil, nil, errors.New("-keep-state-days must be at least 1")
+	}
+	// The viewing listener asks nobody to sign in (0464): it is told
+	// exactly who may call it, or the manager does not start.
+	var viewers []netip.Prefix
+	if *viewListen != "" {
+		var err error
+		if viewers, err = api.ParseViewingFrom(*viewFrom); err != nil {
+			return nil, nil, nil, fmt.Errorf("-viewing-from: %w", err)
+		}
+	} else if *viewFrom != "" {
+		return nil, nil, nil, errors.New("-viewing-from is set and -viewing is not")
 	}
 	if *keepConns < 1 {
 		return nil, nil, nil, errors.New("-keep-connection-days must be at least 1")
@@ -465,6 +479,45 @@ func newServer(args []string, stderr io.Writer) (*http.Server, func(), func() er
 	}
 	// The UI answers browsers at / and serves its files; the API gets the rest (0042).
 	mux.Handle("/", ui.Handler(apiHandler))
+	// The viewing listener (0464): the same pages and the API's reads,
+	// over plain HTTP, for the callers it was told of and no other. It has
+	// no /mcp and no feeds. Where it cannot listen, the manager serves
+	// without it and says so.
+	if *viewListen != "" {
+		view := &http.Server{
+			Handler:           apiServer.Viewing(ui.Viewing(apiHandler), viewers),
+			BaseContext:       func(net.Listener) context.Context { return ctx },
+			ConnContext:       api.WithConn,
+			ReadHeaderTimeout: 10 * time.Second,
+			ReadTimeout:       30 * time.Second,
+			WriteTimeout:      60 * time.Second,
+			IdleTimeout:       120 * time.Second,
+		}
+		addr, startBefore := *viewListen, start
+		start = func() {
+			startBefore()
+			ln, err := net.Listen("tcp", addr)
+			if err != nil {
+				slog.Error("the viewing listener cannot start", "listen", addr, "err", err)
+				return
+			}
+			slog.Info("viewing listener", "listen", addr, "from", *viewFrom)
+			wg.Add(2)
+			go func() {
+				defer wg.Done()
+				if err := view.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+					slog.Error("the viewing listener stopped", "err", err)
+				}
+			}()
+			go func() {
+				defer wg.Done()
+				<-ctx.Done()
+				end, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				view.Shutdown(end)
+			}()
+		}
+	}
 	return &http.Server{
 		Addr:              *listen,
 		Handler:           mux,

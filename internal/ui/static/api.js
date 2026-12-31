@@ -5,6 +5,27 @@
 
 const KEY = 'aeolus.token';
 
+// Where the pages are served from (0464). The manager serves them at its
+// own top, and they name what they ask for from there. The viewing
+// listener's page is shown by another site under a path of that site's,
+// and says so in its head: there every address is under the page's own.
+let under;
+function base() {
+	if (under === undefined) {
+		const marked = typeof document !== 'undefined' && document.querySelector('meta[name="aeolus-viewing"]');
+		under = marked ? new URL('.', location.href).pathname : '';
+	}
+	return under;
+}
+
+// managerPath is an address of the manager's, as a /path from its top, where the
+// page can ask for it: as it is, but under the page's own path where the
+// page is the viewing listener's.
+export function managerPath(path) {
+	const b = base();
+	return b && path.startsWith('/') ? b + path.slice(1) : path;
+}
+
 // stores is where a token may be kept: the tab's storage, then the
 // browser's, those of them the browser allows.
 function stores() {
@@ -42,7 +63,7 @@ function forget() {
 // signOut drops a kept token and ends the session, if there is one.
 export function signOut() {
 	forget();
-	fetch('/v1/session', { method: 'DELETE', keepalive: true }).catch(() => {});
+	fetch(managerPath('/v1/session'), { method: 'DELETE', keepalive: true }).catch(() => {});
 }
 
 // headers are what every request carries: the token, where one is kept,
@@ -67,7 +88,7 @@ export class APIError extends Error {
 // error that says so where the manager cannot be reached at all.
 async function reach(path, init) {
 	try {
-		return await fetch(path, init);
+		return await fetch(managerPath(path), init);
 	} catch {
 		throw new APIError(0, 'Cannot reach the manager.');
 	}
@@ -193,7 +214,7 @@ export async function download(path) {
 
 // health reads /healthz, which needs no token.
 export async function health() {
-	const res = await fetch('/healthz', { headers: { Accept: 'application/json' } });
+	const res = await fetch(managerPath('/healthz'), { headers: { Accept: 'application/json' } });
 	return res.json();
 }
 
@@ -241,7 +262,7 @@ export async function del(path) {
 export async function lines(path, each, signal) {
 	let res;
 	try {
-		res = await fetch(path, { headers: requestHeaders({ Accept: 'application/x-ndjson' }), signal });
+		res = await fetch(managerPath(path), { headers: requestHeaders({ Accept: 'application/x-ndjson' }), signal });
 	} catch {
 		if (signal?.aborted) return;
 		throw new APIError(0, 'Cannot reach the manager.');

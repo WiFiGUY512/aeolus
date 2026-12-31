@@ -86,7 +86,7 @@ main() {
 
 	# The packages of /etc/config the agent's renderer writes, but its own:
 	# what -r puts back. The agent's tests hold it to the renderer's list.
-	RENDERED="wireless network system usteer snmpd firewall dhcp iot-radio"
+	RENDERED="wireless network system usteer snmpd firewall dhcp iot-radio modem"
 
 	# The services of packages the join installs, package:service. With -r,
 	# one whose package was not there before the join is stopped and

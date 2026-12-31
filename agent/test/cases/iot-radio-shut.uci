@@ -394,3 +394,5 @@ config iot-radio 'main'
 	option zigbee_tcp '0'
 	option zigbee_tcp_port '6638'
 	option backbone 'br-lan.1'
+
+package modem

@@ -19,6 +19,25 @@ var (
 	ofGateway = []string{"go_back", "check"}
 )
 
+// ExitsOff is what an AP's config calls the interfaces that are Off: the
+// names of those set to be no way out. A modem among them has OpenWrt turn
+// its radio off; a port is left as it is. It is worked out, not a setting,
+// so it is added after the schema's check. A name the AP has no modem of is
+// nothing to it: a template may say it for APs that lack the modem.
+const ExitsOff = "exits_off"
+
+// offs are doc's interfaces that are Off, before exits takes them out of it.
+func offs(doc map[string]any) []any {
+	var out []any
+	all := obj(doc, "exits")
+	for _, port := range sortedKeys(all) {
+		if obj(all, port)["use"] == "none" {
+			out = append(out, port)
+		}
+	}
+	return out
+}
+
 // exits turns doc's profiles and interfaces into its gateway, and takes both
 // out of it. It returns why they cannot be, if they cannot: no gateway is
 // made then.

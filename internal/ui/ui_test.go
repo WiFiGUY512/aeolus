@@ -241,3 +241,78 @@ func clean(p string) string {
 	}
 	return strings.Join(out, "/")
 }
+
+// The viewing listener's pages (0464) are shown by another site inside its
+// own, under a path of that site's: the page names its files from where it
+// is, says it is for viewing, and may be framed by the site it comes from
+// and no other. The manager's own pages are as they were.
+func TestTheViewingPageIsRelativeAndFramedByItsOwnSite(t *testing.T) {
+	api := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "api") })
+	get := func(path, accept string) *http.Response {
+		req := httptest.NewRequest("GET", path, nil)
+		req.Header.Set("Accept", accept)
+		rec := httptest.NewRecorder()
+		Viewing(api).ServeHTTP(rec, req)
+		return rec.Result()
+	}
+	r := get("/", "text/html")
+	page := body(t, r)
+	if r.StatusCode != 200 || !strings.Contains(page, `src="ui/app.js"`) || !strings.Contains(page, `href="ui/app.css"`) || !strings.Contains(page, viewingMark) {
+		t.Fatalf("page: %d\n%s", r.StatusCode, page)
+	}
+	if strings.Contains(page, `"/`) {
+		t.Fatalf("the viewing page names something from the top of its site:\n%s", page)
+	}
+	if n := strings.Count(page, `rel="modulepreload" href="ui/`); n < 20 {
+		t.Fatalf("%d modules preloaded from beside the page", n)
+	}
+	for _, res := range []*http.Response{r, get("/ui/app.js", "*/*")} {
+		csp := res.Header.Get("Content-Security-Policy")
+		if !strings.Contains(csp, "frame-ancestors 'self'") || strings.Contains(csp, "'none'; base-uri") || !strings.Contains(csp, "script-src 'self'") || !strings.Contains(csp, "default-src 'none'") {
+			t.Fatalf("CSP = %q", csp)
+		}
+		if got := res.Header.Get("X-Frame-Options"); got != "SAMEORIGIN" {
+			t.Fatalf("X-Frame-Options = %q", got)
+		}
+	}
+	if got := body(t, get("/v1/whoami", "application/json")); got != "api" {
+		t.Fatalf("the API's reads went to the UI: %q", got)
+	}
+	// The same files as the manager's own pages have, the page apart.
+	own, seen := body(t, serveUI(t, "GET", "/ui/api.js", "")), body(t, get("/ui/api.js", ""))
+	if own != seen || own == "" {
+		t.Fatal("the viewing listener serves another api.js")
+	}
+	// The manager's own page is as it was: named from its top, framed by none.
+	mine := serveUI(t, "GET", "/", "text/html")
+	if p := body(t, mine); strings.Contains(p, "aeolus-viewing") || !strings.Contains(p, `src="/ui/app.js"`) {
+		t.Fatal("the manager's own page changed")
+	}
+	if !strings.Contains(mine.Header.Get("Content-Security-Policy"), "frame-ancestors 'none'") || mine.Header.Get("X-Frame-Options") != "DENY" {
+		t.Fatalf("the manager's own page may be framed: %q, %q", mine.Header.Get("Content-Security-Policy"), mine.Header.Get("X-Frame-Options"))
+	}
+}
+
+// A file of the UI named from the top of the manager would be asked of the
+// other site under the viewing listener (0464): the stylesheet names its
+// pictures from beside itself, and a script names a file or a read through
+// managerPath, or through api.js's own calls, which use it.
+func TestNothingIsNamedFromTheTopBehindManagerPath(t *testing.T) {
+	files, err := fs.Sub(static, "static")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Not a viewer's: a terminal's own window, and what opens it.
+	skip := map[string]bool{"terminal.html": true, "terminal.js": true, "views/actions.js": true}
+	bare := regexp.MustCompile("(?:src|href)\\s*[:=]\\s*['\"`]/(?:ui|v1)/|url\\(/|fetch\\(\\s*['\"`]/")
+	fs.WalkDir(files, ".", func(name string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || strings.HasPrefix(name, "vendor/") || skip[name] || name == "index.html" {
+			return err
+		}
+		b, _ := fs.ReadFile(files, name)
+		for _, m := range bare.FindAllString(string(b), -1) {
+			t.Errorf("%s: %q is named from the top of the site", name, m)
+		}
+		return nil
+	})
+}

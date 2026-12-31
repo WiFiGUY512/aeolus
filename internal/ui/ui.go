@@ -32,6 +32,16 @@ const csp = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 's
 const cspTerminal = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; " +
 	"connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 
+// framedBy is who may show a page of the viewing listener in a frame
+// (0464): the site it is served from, which there is Home Assistant's own,
+// and no other.
+const framedBy = "frame-ancestors 'self'"
+
+// viewingMark is what the viewing listener's page carries, for the page's
+// script to know it is served under another site's path, and for viewing
+// only (0464).
+const viewingMark = `<meta name="aeolus-viewing" content="1">`
+
 // types are the only kinds of file the UI ships. A fixed table, because
 // mime.TypeByExtension reads the host's settings, and some map .js to
 // text/plain, which browsers refuse to run as a module.
@@ -45,24 +55,43 @@ var types = map[string]string{
 // Handler serves the UI: the page at / to browsers, its files under /ui/.
 // Every other request, and / asked for as JSON, goes to next.
 func Handler(next http.Handler) http.Handler {
+	return handler(next, false)
+}
+
+// Viewing serves the UI for the viewing listener (0464), where another
+// site shows it inside its own pages, under a path of its own: the page
+// names its files relative to itself, says it is for viewing, and may be
+// framed by the site it is served from.
+func Viewing(next http.Handler) http.Handler {
+	return handler(next, true)
+}
+
+func handler(next http.Handler, viewing bool) http.Handler {
 	files, err := fs.Sub(static, "static")
 	if err != nil {
 		panic(err) // the embedded directory is part of the build
 	}
-	assets, err := load(files)
+	assets, err := load(files, viewing)
 	if err != nil {
 		panic(err) // so are its files
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/" && wantsHTML(r):
-			serve(w, r, assets, "index.html")
+			serve(w, r, assets, "index.html", viewing)
 		case strings.HasPrefix(r.URL.Path, "/ui/"):
-			serve(w, r, assets, strings.TrimPrefix(r.URL.Path, "/ui/"))
+			serve(w, r, assets, strings.TrimPrefix(r.URL.Path, "/ui/"), viewing)
 		default:
 			next.ServeHTTP(w, r)
 		}
 	})
+}
+
+// relative is the page with each file it names from the top of the manager
+// (/ui/…) named from where the page itself is, and viewingMark in its head.
+func relative(page []byte) []byte {
+	page = bytes.ReplaceAll(page, []byte(`"/ui/`), []byte(`"ui/`))
+	return bytes.Replace(page, []byte("<title>"), []byte(viewingMark+"\n<title>"), 1)
 }
 
 // asset is one of the UI's files as it is sent (0211): its body, the same
@@ -78,7 +107,7 @@ type asset struct {
 // modulepreload links, every module app.js imports however deep, so the
 // browser asks for them all at once, not each only once the module that
 // imports it has come.
-func load(files fs.FS) (map[string]*asset, error) {
+func load(files fs.FS, viewing bool) (map[string]*asset, error) {
 	out := map[string]*asset{}
 	err := fs.WalkDir(files, ".", func(name string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
@@ -96,6 +125,9 @@ func load(files fs.FS) (map[string]*asset, error) {
 	}
 	if page := out["index.html"]; page != nil {
 		page.body = preload(page.body, imports(out, "app.js"))
+		if viewing {
+			page.body = relative(page.body)
+		}
 	}
 	for _, a := range out {
 		sum := sha256.Sum256(a.body)
@@ -168,7 +200,7 @@ func wantsHTML(r *http.Request) bool {
 // by its ETag, is told so in a few bytes (304), not sent it again; a new
 // release is new files, so nothing old is ever kept. Gzipped where the
 // browser takes it (0211).
-func serve(w http.ResponseWriter, r *http.Request, assets map[string]*asset, name string) {
+func serve(w http.ResponseWriter, r *http.Request, assets map[string]*asset, name string, viewing bool) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
@@ -180,14 +212,17 @@ func serve(w http.ResponseWriter, r *http.Request, assets map[string]*asset, nam
 		return
 	}
 	h := w.Header()
+	policy, frame := csp, "DENY"
 	if name == "terminal.html" {
-		h.Set("Content-Security-Policy", cspTerminal)
-	} else {
-		h.Set("Content-Security-Policy", csp)
+		policy = cspTerminal
 	}
+	if viewing {
+		policy, frame = strings.Replace(policy, "frame-ancestors 'none'", framedBy, 1), "SAMEORIGIN"
+	}
+	h.Set("Content-Security-Policy", policy)
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Referrer-Policy", "no-referrer")
-	h.Set("X-Frame-Options", "DENY")
+	h.Set("X-Frame-Options", frame)
 	h.Set("Cache-Control", "no-cache")
 	h.Set("ETag", a.etag)
 	h.Set("Vary", "Accept-Encoding")

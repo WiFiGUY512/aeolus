@@ -12,6 +12,10 @@ let fastUntil = 0;
 // watching for fields people fill in, too.
 export function setRedraw(fn) {
 	redraw = fn;
+	document.addEventListener('selectionchange', () => { marked = Date.now(); });
+	document.addEventListener('pointerdown', opens, true);
+	document.addEventListener('keydown', opens, true);
+	document.addEventListener('change', () => { listOpened = 0; }, true);
 	document.addEventListener('input', (e) => {
 		if (!e.target?.matches?.('input, textarea, select')) return;
 		lastInput = Date.now();
@@ -134,6 +138,39 @@ export function changedFields(skip) {
 // preview open for editing, or a field they are filling in.
 export function isEditing() {
 	return document.querySelector('[data-editing]') !== null || typing();
+}
+
+// A list (select) whose choices may be open, such as a filter, and since
+// when: the page is not told that one is, only that it was pressed.
+let listOpened = 0;
+let list = null;
+function opens(e) {
+	if (e.type === 'keydown' && !['ArrowDown', 'ArrowUp', ' ', 'Enter'].includes(e.key)) {
+		if (e.key === 'Escape' || e.key === 'Tab') listOpened = 0;
+		return;
+	}
+	list = e.target?.closest?.('select') || null;
+	listOpened = list ? Date.now() : 0;
+}
+
+// When the text marked on the page last changed, and how long marked text
+// or a pressed list holds the page (0484): long enough to copy it or to
+// pick from it, and not so long that a page left so grows old.
+let marked = 0;
+const READ_FOR = 120000;
+const LIST_FOR = 30000;
+
+// isReading says whether drawing the page again now would take away what
+// someone is using on it: text they marked, to copy it; a menu that is
+// open; or a list whose choices are. since, where given, asks only of what
+// began after it: a page a person's own click draws again is not held by
+// what they had marked before.
+export function isReading(since = 0) {
+	const sel = document.getSelection();
+	const main = document.querySelector('main');
+	if (sel && !sel.isCollapsed && marked >= since && Date.now() - marked < READ_FOR && main && sel.rangeCount && sel.getRangeAt(0).intersectsNode(main)) return true;
+	if (!since && document.querySelector('.menu > .drop:not([hidden])')) return true;
+	return listOpened > since && Date.now() - listOpened < LIST_FOR && !!list?.isConnected && document.activeElement === list;
 }
 
 // hurry redraws often for a while, to watch a change land.

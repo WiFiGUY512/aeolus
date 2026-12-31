@@ -95,7 +95,7 @@ Each SSID can be on a VLAN of its own, so the AP's uplink port should be a **tru
 
 ## Updates
 
-The manager looks for a newer release once a day. At the Org, under **Settings**, **More settings…**, **Updates**:
+The manager looks for a newer release once a day. Under **Admin**, **This manager**, **Updates**, **Edit…**:
 
 - **Releases from:** `stable`, the default, takes only releases that have run at least a week on testing first. `testing` takes each release as it is made.
 - **Install a newer release by itself:** off, the manager says one is out and you press **Update now**. On, it installs it in the window.
@@ -106,4 +106,4 @@ A manager put up from a release file is updated by hand for now, with a newer fi
 
 ## Checking it
 
-The Org's **APs** tab shows each AP and whether it runs what it was given, and **Health** its alerts. **Settings**, **This manager**, shows the manager's own state.
+The Org's **APs** tab shows each AP and whether it runs what it was given, and **Health** its alerts. **Admin**, **This manager**, shows the manager's own state.

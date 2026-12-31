@@ -6,8 +6,8 @@ import (
 )
 
 // The key the APs sign their hellos with comes beside the config while
-// radio resource management is on, the same at every poll, and not
-// otherwise (0073).
+// radio resource management is on, which it is where nothing is set (0482),
+// the same at every poll, and not otherwise (0073).
 func TestRRMKeyComesWithTheConfig(t *testing.T) {
 	f := newFixture(t)
 	ap, token, _ := f.adopted()
@@ -18,12 +18,6 @@ func TestRRMKeyComesWithTheConfig(t *testing.T) {
 			t.Fatalf("poll: %d %v", code, body)
 		}
 		return body
-	}
-	if body := poll(); body["rrm"] != nil {
-		t.Fatalf("off: %v", body["rrm"])
-	}
-	if code, b := f.change("griff", map[string]any{"kind": "set", "tree": "locations", "node": ap, "path": "rrm.enabled", "value": true}); code != 200 {
-		t.Fatalf("%d %v", code, b)
 	}
 	body := poll()
 	key, _ := body["rrm"].(map[string]any)["key"].(string)

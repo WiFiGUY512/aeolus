@@ -156,6 +156,8 @@ nav.rail a.sec.on svg { color: #60C4D9; }
 .frame { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
 header.top { position: sticky; top: 0; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; min-height: 58px; padding: 9px 28px; background: var(--panel); border-bottom: 1px solid var(--line); flex-shrink: 0; }
 header.top .org { font-weight: 600; font-size: 15px; white-space: nowrap; }
+/* The viewing listener's pages (0464): that they only show, and the link to the manager's own. */
+header.top .viewing { display: flex; align-items: center; gap: 8px; font-size: 13px; white-space: nowrap; }
 .spacer { flex-grow: 1; }
 /* The top bar's Find (0284), Ctrl K from anywhere (0439). */
 form.find { flex: 0 1 460px; min-width: 220px; display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 8px 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--muted); }
@@ -585,6 +587,10 @@ nav.subtabs { display: flex; gap: 6px; margin: 0 0 16px; }
 nav.subtabs a { padding: 5px 12px; border-radius: 8px; border: 1px solid var(--line); color: var(--muted); font-size: 14px; }
 nav.subtabs a:hover { text-decoration: none; color: var(--ink); }
 nav.subtabs a.on { background: var(--accent-bg); border-color: var(--accent); color: var(--ink); }
+/* The parts of one of those (Radios' Settings), under its row: lighter, so
+   the row above reads as the one they are of. */
+nav.subtabs.third { gap: 2px; flex-wrap: wrap; margin: -6px 0 16px; padding-left: 10px; border-left: 2px solid var(--accent); }
+nav.subtabs.third a { padding: 3px 10px; border-color: transparent; font-size: 13px; }
 /* A tab row with the page's band picker at its right (0284): the picker
    governs every radio number on the page. */
 .tabrow { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 16px; border-bottom: 1px solid var(--line); margin: 4px 0 16px; }
@@ -1448,7 +1454,7 @@ main.saving :is(input, select, textarea, button, [role=switch]):not(.preview .ac
 }
 :root[data-look="r4"] nav.rail { background: var(--rail); border-right: 1px solid var(--line); }
 :root[data-look="r4"] nav.rail .home { color: var(--ink); }
-:root[data-look="r4"]:not([data-theme="dark"]) nav.rail img.mark { content: url(/ui/mark-ink.svg); }
+:root[data-look="r4"]:not([data-theme="dark"]) nav.rail img.mark { content: url(mark-ink.svg); }
 :root[data-look="r4"] nav.rail a.sec { color: var(--muted); }
 :root[data-look="r4"] nav.rail a.sec:hover { color: var(--ink); background: var(--hover); }
 :root[data-look="r4"] nav.rail a.sec.on { background: var(--active); color: var(--ink); }
@@ -1604,3 +1610,11 @@ h1 .gate svg { width: 24px; height: 24px; }
 .nowstrip.gwpath { grid-template-columns: repeat(auto-fit, minmax(136px, 1fr)); }
 .nowstrip.gwpath .scell { padding: 12px 14px; }
 .nowstrip.gwpath .sbig { font-size: 18px; }
+
+/* Settings and This manager (0486): groups of panels under a heading each,
+   and a panel's own title on a band of its own. */
+.parthead { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; padding-bottom: 8px; border-bottom: 2px solid var(--line-strong); }
+.parthead > h2 { margin: 0; font-size: 19px; font-weight: 600; color: var(--ink); }
+main:has(.parthead, .thismanager) .panel { border-color: var(--line-strong); }
+main:has(.parthead, .thismanager) .panel > h2 { padding-top: 10px; padding-bottom: 10px; background: var(--line-2); border-bottom: 1px solid var(--line); color: var(--ink); letter-spacing: 0.04em; }
+main:has(.parthead, .thismanager) .panel > h2 .note { color: var(--muted); }

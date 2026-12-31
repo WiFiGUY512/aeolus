@@ -296,3 +296,28 @@ func (k *checker) wanFirewall(fw *uci.Package, inside string, names, devices []s
 		k.add("firewall.%s: the provider's DHCP answers are not let in", wanRule)
 	}
 }
+
+// modemsOff checks what OpenWrt is told of modems (0481): that one is off,
+// only where the intent has it off, and nothing else. That one the intent
+// has off is missing is no fault: its name may be a port's, or the AP's
+// OpenWrt cannot turn a modem off, which the AP says of itself.
+func (k *checker) modemsOff(want any) {
+	off, _ := want.([]any)
+	p := k.c.Package("modem")
+	if p == nil {
+		return
+	}
+	for _, s := range p.Sections {
+		if !strings.HasPrefix(s.Name, "aeolus_") {
+			continue // the AP's own
+		}
+		at := "modem." + s.Name
+		if s.Type != "modem" {
+			k.add("%s: is a %s, want a modem", at, s.Type)
+		}
+		if name := value(s, "ifname"); !slices.Contains(off, any(name)) {
+			k.add("%s: modem %q is turned off, which is not set", at, name)
+		}
+		k.option(at, s, "disabled", "1")
+	}
+}

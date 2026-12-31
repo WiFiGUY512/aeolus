@@ -23,13 +23,19 @@ const chip = (s) => h('span', { class: `chip ${SEVERITY[s]?.[0] ?? ''}` }, SEVER
 // said is something said in a few words, head, with the rest, more, a click
 // down (0330). With no more, head alone.
 export function said(head, ...more) {
+	return saidBy(null, head, ...more);
+}
+
+// saidBy is said with a key of its own, by which it stays open when the
+// page is drawn again (folds.js): two APs' alerts may say the same words.
+function saidBy(key, head, ...more) {
 	if (!more.some(Boolean)) return head;
-	return h('details', { class: 'said' }, h('summary', null, head), h('div', { class: 'more' }, more));
+	return h('details', { class: 'said', 'data-fold': key }, h('summary', null, head), h('div', { class: 'more' }, more));
 }
 
 // saidOf is an alert in its few words, and in full a click down, with
 // what goes with it, extra; an alert from a manager before shorts, in full.
-export const saidOf = (a, ...extra) => (a.short ? said(a.short, a.message, ...extra) : [a.message, ...extra]);
+export const saidOf = (a, ...extra) => (a.short ? saidBy(`${a.ap || ''} ${a.key || ''} ${a.began || ''}`.trim() || null, a.short, a.message, ...extra) : [a.message, ...extra]);
 
 // The client an alert is of, where it is one's (0190, 0233), as a link to
 // its journey.

@@ -2,14 +2,14 @@
 
 Two pieces, each of use without the other:
 
-- **The app** runs the manager on Home Assistant OS. It is opened with **Open Web UI**, on its own port. Its guide is [the app's Documentation page](../deploy/homeassistant/aeolus/DOCS.md); how it is made, and what was run on a real Home Assistant, is [0458](decisions/0458-a-home-assistant-app.md).
+- **The app** runs the manager on Home Assistant OS, on its own port, and shows it in Home Assistant's sidebar to look at ([0464](decisions/0464-in-home-assistants-sidebar-viewing-only.md)). Its guide is [the app's Documentation page](../deploy/homeassistant/aeolus/DOCS.md); how it is made, and what was run on a real Home Assistant, is [0458](decisions/0458-a-home-assistant-app.md).
 - **The integration** shows a manager's access points, alerts and client counts in Home Assistant, read-only, and who is home where that is turned on: [its guide](../deploy/homeassistant/INTEGRATION.md), [0460](decisions/0460-a-read-only-home-assistant-integration.md) and [0462](decisions/0462-who-is-home-only-where-it-is-turned-on.md). The manager it watches can run anywhere: the app, [a container](container.md), or [the installer or Proxmox script](install.md#1-the-manager).
 
 **Each is installed from a repository of its own** ([0468](decisions/0468-the-integration-is-aeolus-wifi-manager.md)). The app: add [`WiFiGUY512/aeolus-homeassistant`](https://github.com/WiFiGUY512/aeolus-homeassistant) in Home Assistant's app store. The integration: add [`WiFiGUY512/aeolus-homeassistant-integration`](https://github.com/WiFiGUY512/aeolus-homeassistant-integration) in the Marketplace, or in HACS before Home Assistant 2026.11. Each front page has the steps. The app's image is pulled ready-built, for amd64 and arm64, from GitHub's registry, where the manager's own image is too: [0459](decisions/0459-where-the-images-and-the-app-are-published.md) says how each is made from a release's own files, and how to check where one came from.
 
 This is an early version. Try it on a spare Home Assistant and a spare access point first.
 
-Why the manager is not in Home Assistant's sidebar, and how an access point's Bluetooth radio is lent to Home Assistant: [0461](decisions/0461-the-manager-in-home-assistants-sidebar-looked-into.md) and [0156](decisions/0156-an-aps-bluetooth-radio-lent-to-home-assistant.md).
+Why Home Assistant's sidebar shows the manager and does not manage it, and how an access point's Bluetooth radio is lent to Home Assistant: [0461](decisions/0461-the-manager-in-home-assistants-sidebar-looked-into.md), [0464](decisions/0464-in-home-assistants-sidebar-viewing-only.md) and [0156](decisions/0156-an-aps-bluetooth-radio-lent-to-home-assistant.md).
 
 ## The app from a release file, without the repository
 

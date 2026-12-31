@@ -178,6 +178,12 @@ func AP(s *change.State, sch *schema.Schema, ap hierarchy.NodeID, reveal Reveal)
 		}
 	}
 
+	// AP coordination is on unless it is turned off (0482), written out in the
+	// same way: an agent takes unset for off.
+	if _, set := fields["rrm.enabled"]; !set {
+		fields["rrm.enabled"] = true
+	}
+
 	delete(fields, string(change.HostnamePath)) // ap.hostname says it
 	doc, err := schema.Assemble(fields, reveal)
 	if err != nil {
@@ -188,6 +194,7 @@ func AP(s *change.State, sch *schema.Schema, ap hierarchy.NodeID, reveal Reveal)
 		doc["ap"] = map[string]any{"hostname": h}
 	}
 	doc = jsonShape(doc)
+	off := offs(doc)
 	problems = append(problems, exits(doc)...)
 	gatewayPorts(doc)
 	sort.Strings(problems)
@@ -216,6 +223,9 @@ func AP(s *change.State, sch *schema.Schema, ap hierarchy.NodeID, reveal Reveal)
 		problems = []string{}
 	}
 	letGoCertified(doc)
+	if len(off) > 0 {
+		doc[ExitsOff] = off
+	}
 	markHomes(doc, ap)
 	markHold(doc, MaintenanceOf(func(p string) any { return fields[p] }))
 	return Result{Doc: doc, Problems: problems, Template: cfg.Template}, nil

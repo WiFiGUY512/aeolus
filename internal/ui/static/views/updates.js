@@ -1,5 +1,5 @@
 // The manager's own releases (0183): a banner when a newer one is out, and
-// the Updates panel on the Org's System tab, for an admin at the Org. The
+// the Updates panel under Admin, This manager, for an admin at the Org. The
 // manager asks its updater, which runs as root on its host; it restarts as
 // it installs one, for a minute or so, and the APs keep running.
 
@@ -52,13 +52,12 @@ export function updateBanner(ctx, u) {
 	let put = null;
 	try { put = localStorage.getItem(DISMISSED); } catch { /* storage blocked */ }
 	if (put === u.target) return null;
-	const root = ctx.trees.locations.root;
 	const box = h('div', { class: 'banner info update' },
 		h('span', null, h('strong', null, `Aeolus ${u.target} is out.`), ` This manager runs ${u.running || 'an older release'}.`,
 			whatsNew(u)),
 		h('span', { class: 'controls' },
 			h('button', { type: 'button', class: 'button small primary', onclick: () => updateNow(u) }, 'Update now'),
-			link(`/sites/${encodeURIComponent(root)}/settings`, 'Details'),
+			link('/admin/manager', 'Details'),
 			h('button', { type: 'button', class: 'button small', title: 'Not now: shown again for the next release', onclick: () => {
 				try { localStorage.setItem(DISMISSED, u.target); } catch { /* storage blocked */ }
 				box.remove();
@@ -75,8 +74,9 @@ function whatsNew(u) {
 		notes.map((n) => h('div', { class: 'release' }, h('strong', null, n.version), prose(n.notes))));
 }
 
-// updatesPanel is the Updates panel on the Org's System tab.
-export function updatesPanel(ctx, u) {
+// updatesPanel is the Updates panel under Admin, This manager. set, where
+// given, is the button that changes when it updates.
+export function updatesPanel(ctx, u, set) {
 	if (!u) return null;
 	if (!u.installed) {
 		return h('section', { class: 'panel' }, h('h2', null, 'Updates'),
@@ -94,13 +94,14 @@ export function updatesPanel(ctx, u) {
 		h('h2', { class: 'withcontrols' }, 'Updates', h('span', { class: 'note' }, 'This manager’s own release. The APs update themselves from it (0079).'),
 			h('span', { class: 'controls' },
 				h('button', { type: 'button', class: 'button small', disabled: busy, onclick: () => askUpdater('check', 'Looking for a newer release…') }, 'Check now'),
+				set,
 				u.newer && h('button', { type: 'button', class: 'button small primary', disabled: busy, onclick: () => updateNow(u) }, `Update to ${u.target}`))),
 		row('Running', u.running || 'unknown'),
 		row(`Newest ${u.channel || 'stable'}`, u.target || (u.channel === 'testing' ? 'not known yet' : 'none promoted yet'),
 			u.channel !== 'testing' && u.newest && u.newest !== u.target && h('span', { class: 'sub' }, ` · ${u.newest} on testing`),
 			u.checked && h('span', { class: 'sub' }, ` · looked ${ago(u.checked)}`), busy && h('span', { class: 'chip warn' }, u.state === 'updating' ? 'installing' : 'asked'),
 			u.newer && whatsNew(u)),
-		row('By itself', u.automatic ? `installs a newer release between ${u.window.replace('-', '–')}, the Org’s local time` : 'no: it says when one is out', h('span', { class: 'sub' }, ' · set under More settings…, Updates')),
+		row('By itself', u.automatic ? `installs a newer release between ${u.window.replace('-', '–')}, the Org’s local time` : 'no: it says when one is out'),
 		last && row('Last', u.state === 'failed' ? h('span', { class: 'chip bad' }, 'failed') : null, ' ', last, u.at && h('span', { class: 'sub' }, ` (${when(u.at)})`)),
 		u.log && h('details', { class: 'fold nested' }, h('summary', null, h('span', { class: 'sub' }, 'What the last update said')),
 			h('pre', { class: 'log' }, u.log)));
@@ -113,8 +114,8 @@ const bytes = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${(n
 const upFor = (s) => (s >= 86400 ? `${Math.floor(s / 86400)} d ${Math.floor((s % 86400) / 3600)} h`
 	: s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min` : `${Math.max(1, Math.round(s / 60))} min`);
 
-// managerPanel is the manager's own health (0219), on the Org's System
-// tab: its host's processors, memory and disk, its own process, its
+// managerPanel is the manager's own health (0219), under Admin, This
+// manager: its host's processors, memory and disk, its own process, its
 // databases, and the answers it was slow to give in the last hour. Null
 // where it cannot be read, as from an older manager.
 export async function managerPanel() {
@@ -131,8 +132,8 @@ export async function managerPanel() {
 	const tight = host.mem_total && host.mem_available / host.mem_total < 0.1;
 	const full = host.disk_total && host.disk_free / host.disk_total < 0.1;
 	const slow = m.slow || {};
-	return h('section', { class: 'panel' },
-		h('h2', null, 'This manager', h('span', { class: 'note' }, `${m.version || ''} · up ${upFor(m.uptime || 0)}`)),
+	return h('section', { class: 'panel thismanager' },
+		h('h2', null, 'Its health', h('span', { class: 'note' }, `${m.version || ''} · up ${upFor(m.uptime || 0)}`)),
 		row('Processors', host.cpu != null ? h('span', { class: busy ? 'warn' : null }, `${host.cpu}% busy`) : `${host.cpus} processors`,
 			host.load && h('span', { class: 'sub' }, ` · load ${host.load.map((x) => x.toFixed(2)).join(', ')} on ${host.cpus}`),
 			proc.cpu != null && h('span', { class: 'sub' }, ` · Aeolus ${proc.cpu}%`)),

@@ -279,6 +279,7 @@ func TestClockZoneAlert(t *testing.T) {
 		}
 		return ""
 	}
+	version = set(map[string]any{"rrm.enabled": false}) // on unless turned off (0482)
 	if got := said("GMT0"); got != "" {
 		t.Fatalf("nothing by local hours: %s", got)
 	}

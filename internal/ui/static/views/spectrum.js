@@ -10,7 +10,8 @@
 // 5 GHz beside its 6 GHz shows how far apart they are (0327). One band at a
 // time, the page's (Griff, 2026-10-22).
 
-import { h } from '../dom.js';
+import { h, link } from '../dom.js';
+import { treeHref } from '../words.js';
 import { get } from '../api.js';
 import { bandName, plural } from '../format.js';
 import { chart, series, bandColour, token, HOW } from '../chart.js';
@@ -108,6 +109,7 @@ const yfixed = (y) => ({ automargin: false, ...y });
 // those the page reaches, at.node's.
 export async function spectrumSection(ctx, at, rows, band) {
 	if (!band) return h('section', { class: 'panel' }, h('p', { class: 'sub' }, 'No AP here has a radio.'));
+	const base = at.page.node.kind === 'ap' ? `/aps/${encodeURIComponent(at.node)}` : treeHref('locations', at.node);
 	const map = (at.page.hardware?.bands || []).find((b) => b.band === band)?.map;
 	const heard = await get(`/v1/airspace?under=${encodeURIComponent(at.node)}&hours=24`).catch(() => null);
 
@@ -224,7 +226,7 @@ export async function spectrumSection(ctx, at, rows, band) {
 	if (humps.length || strip)
 		panels.push(h('section', { class: 'panel', title: HOW },
 			h('h2', null, 'On the air', h('span', { class: 'note' },
-				`${bandName(band)}: our blocks shaded; ${plural(heardRadios.length, 'radio')} heard${nets.length > heardRadios.length ? ` (${nets.length} networks)` : ''}, by how strongly; how busy each channel is, under it. Networks heard lists them`)),
+				`${bandName(band)}: our blocks shaded; ${plural(heardRadios.length, 'radio')} heard${nets.length > heardRadios.length ? ` (${nets.length} networks)` : ''}, by how strongly; how busy each channel is, under it. `, link(`${base}/radios/scan`, 'Scan radio'), ' · ', link(`${base}/radios/airspace`, 'Networks heard'))),
 			chart({
 				key: `spectrum-air-${band}`, span: band, name: `spectrum-air-${band}`, label: `What is on the air on ${bandName(band)}`,
 				height: strip ? 330 : 280, traces,

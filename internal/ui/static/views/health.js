@@ -6,7 +6,7 @@
 import { h, link } from '../dom.js';
 import { get } from '../api.js';
 import { chart as plot, at, series, spanPicker, HOW } from '../chart.js';
-import { dateTimeSecs } from '../format.js';
+import { dateTimeSecs, scanDoing } from '../format.js';
 
 const mb = (kb) => (kb >= 1048576 ? `${(kb / 1048576).toFixed(1)} GB` : `${Math.round(kb / 1024)} MB`);
 
@@ -56,20 +56,16 @@ export function healthBrief(x) {
 	return parts.length ? { text: parts.join(' · '), grade } : null;
 }
 
-// What airscan is at, as the AP's report names it (0126).
-const SCANNING = { idle: 'between jobs', clients: 'looking at clients', bss: 'looking for networks', spectral: 'sweeping the spectrum', lent: 'lent to a client test',
-	healing: 'its driver being bound again', waiting: 'no radio for it', missing: 'airscan does not answer' };
-
 // scanRadio is the scan radio's tile (0126): how many networks its latest
 // look heard, what airscan is at, and how often it had to bring the radio
 // back. Nothing on an AP with none.
 function scanRadio(s) {
 	if (!s) return null;
 	const heals = s.heals ? ` · brought back ${s.heals === 1 ? 'once' : `${s.heals} times`}${s.healed_ago != null ? `, last ${upFor(s.healed_ago)} ago` : ''}${s.heal_failed ? `, ${s.heal_failed} to no avail` : ''}` : '';
-	if (s.state === 'missing' || s.state === 'waiting') return ['—', SCANNING[s.state], 'warn'];
-	if (s.networks == null) return ['—', `no look yet · ${SCANNING[s.state] || s.state}${heals}`, ''];
+	if (s.state === 'missing' || s.state === 'waiting') return ['—', scanDoing(s.state), 'warn'];
+	if (s.networks == null) return ['—', `no look yet · ${scanDoing(s.state)}${heals}`, ''];
 	const deaf = s.networks === 0;
-	return [String(s.networks), `network${s.networks === 1 ? '' : 's'} heard ${upFor(s.looked_ago ?? 0)} ago · ${SCANNING[s.state] || s.state}${heals}`, deaf ? 'warn' : 'ok'];
+	return [String(s.networks), `network${s.networks === 1 ? '' : 's'} heard ${upFor(s.looked_ago ?? 0)} ago · ${scanDoing(s.state)}${heals}`, deaf ? 'warn' : 'ok'];
 }
 
 // bluetooth is the tile of the AP's Bluetooth radio, where it is lent to

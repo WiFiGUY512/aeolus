@@ -83,6 +83,8 @@
 PACKAGES="usteer snmpd-ssl vxlan kmod-nft-bridge ucode-mod-socket kmod-veth ucode-mod-nl80211 ucode-mod-digest"
 BEFORE_WPAD="udebugd ucode-mod-udebug"
 ON_DEMAND="ustp udebugd ucode-mod-udebug tcpdump-mini"
+WHY=/var/run/aeolus-packages.why   # why each a setting asks for would not go in, a file a package (0485)
+ADD_WAIT=${ADD_WAIT:-600}   # seconds add waits for another run to end (0485)
 # Those of PACKAGES a module feed brings, which need no configuring (0171).
 MODULES="vxlan kmod-nft-bridge kmod-veth"
 REQUIRED="ucode-mod-fs ucode-mod-uci ucode-mod-ubus ucode-mod-uloop ucode-mod-uclient ucode-mod-math ucode-mod-log ucode-mod-digest"
@@ -1308,7 +1310,14 @@ running() {
 }
 busy() {
 	case $1 in feeds | keep) ;; *) say "already running" ;; esac
+	[ "$1" = add ] && { failed "$2" "another install was still running"; exit 1; }
 	exit 0
+}
+
+# failed keeps why a package a setting asks for could not be installed, on
+# one line, for the agent to tell the manager (0485).
+failed() {
+	mkdir -p $WHY && echo "$2" | tr -s '\n\t ' '   ' | cut -c1-300 >$WHY/$1
 }
 
 # boot is restore from the init script, where a module the agent cannot start
@@ -1354,13 +1363,23 @@ if [ "$1" = boot ]; then
 	exit 0
 fi
 
+# add waits its turn (0485): the agent asks for a package once an hour, so one
+# turned away for a run under way, as the hourly keep, was not had for an hour.
+if [ "$1" = add ]; then
+	left=$ADD_WAIT
+	while [ -d $LOCK ] && running $LOCK && [ $left -gt 0 ]; do
+		sleep 2
+		left=$((left - 2))
+	done
+fi
+
 if ! mkdir $LOCK 2>/dev/null; then
-	running $LOCK && busy "$1"
-	mkdir $LOCK.take 2>/dev/null || busy "$1"
-	running $LOCK && { rmdir $LOCK.take; busy "$1"; }
+	running $LOCK && busy "$1" "$2"
+	mkdir $LOCK.take 2>/dev/null || busy "$1" "$2"
+	running $LOCK && { rmdir $LOCK.take; busy "$1" "$2"; }
 	say "the last run ended without taking its lock away; taking it over"
 	rm -rf $LOCK
-	mkdir $LOCK 2>/dev/null || { rmdir $LOCK.take; busy "$1"; }
+	mkdir $LOCK 2>/dev/null || { rmdir $LOCK.take; busy "$1" "$2"; }
 	rmdir $LOCK.take
 fi
 echo $$ >$LOCK/pid
@@ -1412,15 +1431,23 @@ add() {
 	esac
 	missing=
 	for p in $1 $(beside $1); do has $p || missing="$missing $p"; done
+	rm -f $WHY/$1
 	[ -z "$missing" ] && return 0
 	feeds
-	pm_update >/dev/null 2>&1 || say "the package index could not be read through the manager"
+	index=
+	pm_update >/dev/null 2>&1 || { index="the package index could not be read through the manager"; say "$index"; }
 	from_feed $missing
 	left=$(for p in $missing; do has $p || echo $p; done)
-	[ -n "$left" ] && pm_add $left >/dev/null 2>&1
+	said=
+	[ -n "$left" ] && said=$(pm_add $left 2>&1)
 	for p in $missing; do
 		if ! has $p; then
-			say "$p could not be installed: $(why $p) until it is ($ADD $p); the agent tries again in an hour"
+			# What the package manager said last is why; the index, where it
+			# said nothing.
+			because=$(echo "$said" | grep -v '^ *$' | grep -v '^([0-9]*/[0-9]*)' | tail -3)
+			because=${because:-${index:-the package manager gave no reason}}
+			say "$p could not be installed: $(why $p) until it is ($ADD $p); the agent tries again in an hour: $(echo $because)"
+			failed $1 "$because"
 			return 1
 		fi
 	done

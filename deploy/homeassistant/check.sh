@@ -268,8 +268,8 @@ chmod 0755 "$work/supervisor.sh"
 # -lk keeps it listening: the app asks a few times, one straight after the
 # other, and a listener started again for each is closed in between.
 $rt run --platform "$platform" -d --name "$name" -p "127.0.0.1:$port:8443" -v "$vol:/data" -v "$work/supervisor.sh:/supervisor.sh:ro" \
-	-e SUPERVISOR_TOKEN=made-up-token -e AEOLUS_SUPERVISOR=127.0.0.1:8099 --entrypoint sh "$image" \
-	-c 'nc -lk -p 8099 -e /supervisor.sh & exec /usr/local/bin/aeolus-homeassistant' >/dev/null ||
+	-e SUPERVISOR_TOKEN=made-up-token -e AEOLUS_SUPERVISOR=127.0.0.1:8098 --entrypoint sh "$image" \
+	-c 'nc -lk -p 8098 -e /supervisor.sh & exec /usr/local/bin/aeolus-homeassistant' >/dev/null ||
 	die "the app did not start beside a made-up Supervisor"
 up 60 || die "it did not come up with its address read from a made-up Supervisor"
 $rt logs "$name" 2>&1 | grep -q "reach the manager at https://127.0.0.1:$port\$" || die "it did not take the address and the port a made-up Supervisor gave"
@@ -282,5 +282,30 @@ grep -qx 'AEOLUS_FIND_NETWORKS=127.0.0.1/8,192.168.77.5/24' "$work/process" || d
 ok "it is told this host's connected networks, and no others, to look for access points on"
 rm -f "$work/process"
 ok "the manager is not handed the Supervisor's token"
+
+# 8. The sidebar's port (0464). It answers the Supervisor's address alone:
+#    not this container's own, which stands here for another app's on the
+#    same network. Told to answer the container itself, in the Supervisor's
+#    place, everything there is a viewer: no sign-in, nothing changed, no
+#    installer.
+seen() { $rt exec "$name" curl -sS --max-time 10 -o /dev/null -w '%{http_code}' "$@"; }
+[ "$(seen http://127.0.0.1:8099/v1/whoami)" = 403 ] || die "the sidebar's port answers an address that is not the Supervisor's"
+[ "$(seen http://127.0.0.1:8099/healthz)" = 403 ] || die "the sidebar's port says its health to an address that is not the Supervisor's"
+ok "the sidebar's port refuses every address but the Supervisor's"
+$rt rm -f "$name" >/dev/null
+options "$vol" '{organization: "Check House", admin: "griff", admin_password: $p1, address: "127.0.0.1:'"$port"'"}'
+start "$vol" -e AEOLUS_VIEWING_FROM=127.0.0.1
+up 60 || die "it did not come up with the sidebar's port told to answer the container itself"
+[ "$($rt exec "$name" curl -sS --max-time 10 http://127.0.0.1:8099/v1/whoami | jq -r '.account + " " + (.viewing.manage // "")')" = "(viewing) https://127.0.0.1:$port" ] ||
+	die "on the sidebar's port the caller is not the viewer, or is not told where the manager's own pages are"
+before=$(seq)
+[ "$(seen -X POST -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:8099/v1/changes)" = 405 ] || die "a change was not refused on the sidebar's port"
+[ "$(seen -X POST -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:8099/v1/session)" = 405 ] || die "a sign-in was not refused on the sidebar's port"
+[ "$(seen http://127.0.0.1:8099/install)" = 404 ] || die "the sidebar's port hands out the installer"
+[ "$(seen http://127.0.0.1:8099/v1/accounts/griff)" = 404 ] || die "the sidebar's port shows an account"
+$rt exec "$name" curl -sS --max-time 10 -H 'Accept: text/html' http://127.0.0.1:8099/ | grep -q 'src="ui/app.js"' || die "the sidebar's page does not name its files from beside itself"
+[ "$(seq)" = "$before" ] || die "the change log moved by what was sent to the sidebar's port"
+[ "$(signin griff pw1)" = 200 ] || die "the manager's own pages do not sign the admin in beside the sidebar's port"
+ok "on the sidebar's port everything is a viewer: no sign-in, no change, no installer; the manager's own pages are as they were"
 
 say "$passed checks passed: the adapter does what it says. None of this is a test on Home Assistant"

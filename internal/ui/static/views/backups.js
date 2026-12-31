@@ -1,4 +1,4 @@
-// The manager's backups of itself (0374), on the Org's Settings tab, for
+// The manager's backups of itself (0374), under Admin, This manager, for
 // an admin at the Org: when they are made and how many are kept, each one
 // kept, the making of one now, the taking away of a sealed one, and the
 // letting go of one. `aeolus restore`, on the manager's host, puts one back.
@@ -11,9 +11,10 @@ import { flash, redrawNow } from '../refresh.js';
 // size writes a file's size the short way.
 const size = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : n >= 1e3 ? `${(n / 1e3).toFixed(1)} kB` : `${n || 0} B`);
 
-// backupsPanel is the panel. Null where the manager keeps none, or for
+// backupsPanel is the panel; set, where given, is the button that changes
+// when backups are made and their passphrase. Null where the manager keeps none, or for
 // anyone who may not see them, or from an older manager.
-export async function backupsPanel() {
+export async function backupsPanel(set) {
 	let b;
 	try {
 		b = await get('/v1/backups');
@@ -64,18 +65,18 @@ export async function backupsPanel() {
 	return h('section', { class: 'panel' },
 		h('h2', { class: 'withcontrols' }, 'Backups', h('span', { class: 'note' }, 'Of this manager: every setting, its sign-ins, and the keys the APs know it by.'),
 			h('span', { class: 'controls' },
+				set,
 				h('button', { type: 'button', class: 'button small', disabled: b.making, onclick: make(false) }, 'Back up now'),
 				h('button', { type: 'button', class: 'button small', disabled: b.making, title: 'With what the manager has recorded of the APs and clients: gigabytes, and minutes to make', onclick: make(true) }, 'With the records…'))),
 		row('By itself', b.every ? `every ${b.every} hours, the newest ${b.keep} kept` : 'none: only when asked',
-			b.every > 0 && b.records && h('span', { class: 'sub' }, ' · with the records'),
-			h('span', { class: 'sub' }, ' · set under More settings…, Backups')),
+			b.every > 0 && b.records && h('span', { class: 'sub' }, ' · with the records')),
 		row('Sealed', b.sealed ? 'yes, with the passphrase set: one can be taken away, and is put back with that passphrase'
 			: h('span', { class: 'warn' }, 'no: they hold the manager’s keys in the clear, and stay on its host'),
 		!b.sealed && h('span', { class: 'sub' }, ' · set a passphrase to take one away')),
 		row('Kept in', h('span', { class: 'mono' }, b.dir), h('span', { class: 'sub' }, ' · on the manager’s host; aeolus restore puts one back')),
 		b.making && row('Now', h('span', { class: 'chip warn' }, 'making one')),
 		b.error && row('Last tried', h('span', { class: 'chip bad' }, 'failed'), ' ', b.error, b.tried && h('span', { class: 'sub' }, ` (${when(b.tried)})`)),
-		list.length === 0 ? h('div', { class: 'sub' }, 'None yet.') : h('table', { class: 'list' },
+		list.length === 0 ? h('p', { class: 'sub pad' }, 'None yet.') : h('table', { class: 'list' },
 			h('tr', null, ['Made', 'Holds', 'Size', ''].map((t) => h('th', null, t))),
 			list.map((k) => {
 				const cell = h('td', { class: 'nowrap' });

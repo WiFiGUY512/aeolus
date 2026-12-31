@@ -4,7 +4,8 @@
 // channels as it rates them; and its moves. Radio resource management, and
 // its policy for moves, are set here too. Power control (0077), which needs
 // neighbours, has a page of its own (power.js, 0206), with this page's
-// switch and policy rows.
+// switch and policy rows. The page calls the setting AP coordination: its
+// neighbours are what it finds, not what it is for.
 
 import { h, link } from '../dom.js';
 import { bandName, origin, group, value, ago, quiet, tip } from '../format.js';
@@ -27,12 +28,15 @@ const STATE = {
 // unset.
 const POLICY = ['rrm.moves', 'rrm.window', 'rrm.margin', 'rrm.apart'];
 export const APC_POLICY = ['apc.neighbours', 'apc.target', 'apc.clients', 'apc.client_floor', 'apc.hold'];
-const DEFAULT = { 'rrm.moves': true, 'rrm.window': '02:00-05:00', 'rrm.margin': 20, 'rrm.apart': 250, 'apc.neighbours': 3, 'apc.target': -70,
+const DEFAULT = { 'rrm.enabled': true, 'rrm.moves': true, 'rrm.window': '02:00-05:00', 'rrm.margin': 20, 'rrm.apart': 250, 'apc.neighbours': 3, 'apc.target': -70,
 	'apc.clients': 'ask', 'apc.client_floor': -80, 'apc.hold': 24 };
+
+// isOn says whether a switch is on as saved, unset being its default (0482).
+const isOn = (page, path) => (page.fields?.[path]?.value ?? DEFAULT[path] ?? false) === true;
 
 // What turning each on or off does.
 const TURNS = {
-	'rrm.enabled': ['Neighbours',
+	'rrm.enabled': ['AP coordination',
 		'Nothing restarts. Each AP\'s beacons say it is an Aeolus AP, it listens briefly on its other channels, one at a time, while its radio isn\'t busy, and it exchanges hellos with the APs it hears best. Unless moves are off, it moves a radio whose channel is automatic to its best channel, as the policy says, with an announcement clients can follow.',
 		'Nothing restarts. Each AP takes the mark off its beacons, stops its hellos, and moves no radio.'],
 	'apc.enabled': ['Power control',
@@ -64,13 +68,13 @@ export function neighboursSection(ctx, at, rows, band) {
 export function onOff(ctx, at, path, policy, edits) {
 	const { node, nodeName, page, parentName, save } = at;
 	const field = page.fields?.[path];
-	const on = field?.value === true;
+	const on = isOn(page, path);
 	const [what, onText, offText] = TURNS[path];
 	const box = h('div', { class: 'edit' });
 	const formBox = h('div', { class: 'edit' });
 	const lockedAbove = field?.origin === 'locked' && field.from !== node;
 	const may = save && !lockedAbove;
-	const rrmWas = page.fields?.['rrm.enabled']?.value === true;
+	const rrmWas = isOn(page, 'rrm.enabled');
 	let rrm = rrmWas;
 	const sw = h('input', { type: 'checkbox', class: 'switch', role: 'switch', 'aria-label': what });
 	sw.checked = on;
@@ -82,7 +86,7 @@ export function onOff(ctx, at, path, policy, edits) {
 	} }, edits);
 	const draw = () => {
 		sw.disabled = !can();
-		sw.title = can() ? '' : 'Needs neighbours on';
+		sw.title = can() ? '' : 'Needs AP coordination on';
 		editBtn.hidden = !sw.checked;
 	};
 	const closeForm = () => {
@@ -117,7 +121,7 @@ export function onOff(ctx, at, path, policy, edits) {
 			closeForm();
 			draw();
 		},
-		// Neighbours turned on or off, for power control's switch.
+		// AP coordination turned on or off, for power control's switch.
 		take: (values) => {
 			if (!('rrm.enabled' in values) || path === 'rrm.enabled') return;
 			rrm = values['rrm.enabled'] === true;
@@ -162,8 +166,8 @@ export function onOff(ctx, at, path, policy, edits) {
 	}
 	const row = h('div', { class: 'row' },
 		h('div', { class: tip(path) ? 'label described' : 'label', title: tip(path) }, what),
-		h('div', { class: 'value' }, may ? [sw, !field && h('span', { class: 'sealed' }, ' not set')] : field ? (on ? 'on' : 'off') : h('span', { class: 'sealed' }, 'off (not set)'),
-			path === 'apc.enabled' && !rrmWas && on && h('span', { class: 'sub' }, ' (needs neighbours on)')),
+		h('div', { class: 'value' }, may ? [sw, !field && h('span', { class: 'sealed' }, ' not set')] : field ? (on ? 'on' : 'off') : h('span', { class: 'sealed' }, `${on ? 'on' : 'off'} (not set)`),
+			path === 'apc.enabled' && !rrmWas && on && h('span', { class: 'sub' }, ' (needs AP coordination on)')),
 		field && origin('locations', node, field, (id) => ctx.name('locations', id)),
 		may && h('span', { class: 'controls' },
 			field?.origin === 'self' && followButton(ctx, 'locations', node, nodeName, parentName, [path], box, undefined, undefined, save),

@@ -969,12 +969,34 @@ func TestPowerControlNeedsRRM(t *testing.T) {
 		return strings.Join(res.Problems, "\n")
 	}
 	set("apc.enabled", true)
+	if p := problems(); strings.Contains(p, "apc") {
+		t.Fatalf("with RRM, on as nothing is set (0482): %s", p)
+	}
+	set("rrm.enabled", false)
 	if p := problems(); !strings.Contains(p, "apc.enabled: power control needs rrm.enabled") {
 		t.Fatalf("without RRM: %s", p)
 	}
-	set("rrm.enabled", true)
-	if p := problems(); strings.Contains(p, "apc") {
-		t.Fatalf("with RRM: %s", p)
+}
+
+// AP coordination is on unless it is turned off (0482), and the AP's config
+// says it, as its agent takes unset for off.
+func TestCoordinationIsOnUnlessTurnedOff(t *testing.T) {
+	s, sch := site(t)
+	on := func() any {
+		t.Helper()
+		res, err := AP(s, sch, "gate-ap", nil)
+		must(t, err)
+		rrm, _ := res.Doc["rrm"].(map[string]any)
+		return rrm["enabled"]
+	}
+	if got := on(); got != true {
+		t.Errorf("nothing set: %v", got)
+	}
+	if _, _, err := change.Apply(s, change.Op{Kind: change.Set, Tree: change.Locations, Node: "gate-ap", Path: "rrm.enabled", Value: json.RawMessage("false")}); err != nil {
+		t.Fatal(err)
+	}
+	if got := on(); got != false {
+		t.Errorf("turned off: %v", got)
 	}
 }
 

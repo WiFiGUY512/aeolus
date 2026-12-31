@@ -16,12 +16,22 @@ boot: auto
 timeout: 30
 # One port, on the LAN: the pages, and the address every access point
 # calls. Access points check the manager's own certificate, so nothing may
-# stand between them and it: no ingress, no proxy.
+# stand between them and it: no proxy.
 ports:
   8443/tcp: 8443
 ports_description:
   8443/tcp: The manager's pages, and the address your access points call (HTTPS)
 webui: https://[HOST]:[PORT:8443]
+# The sidebar (0464): Home Assistant shows the manager's pages inside its
+# own, for looking only. The Supervisor calls this port, which is not
+# published; everything that arrives there is a viewer and nothing is
+# changed through it. Managing is done on the manager's own page, on the
+# port above, with an Aeolus account. Administrators only, which is
+# panel_admin's default.
+ingress: true
+ingress_port: 8099
+panel_icon: mdi:wifi
+panel_title: Aeolus
 watchdog: https://[HOST]:[PORT:8443]/healthz
 # Stopped while it is backed up: its databases are copied at rest. Access
 # points go on serving Wi-Fi meanwhile. What it only fetched is left out.

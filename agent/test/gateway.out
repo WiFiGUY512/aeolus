@@ -12,6 +12,7 @@ without its protocol: [ ]; nothing: [ ]
 not one of its own interfaces: null null
 one in the chip: [ { "name": "rmnet_data0", "device": "rmnet_data0", "proto": "qrtr", "roaming": false } ]; without its protocol: [ ]
 there by: "rmnet_ipa0" "wwan0"; doing: "/var/run/fx-cell/now" null
+turned off: { "wwan0": { "state": "off" }, "wwan1": { "state": "failed", "why": "no answer" } }; no service: { }
 
 == A modem OpenWrt has given up on
   0: { "why": null, "says": "waiting for a carrier to let the SIM on (up to 120 s)", "again": null }

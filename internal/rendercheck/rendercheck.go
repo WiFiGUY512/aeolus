@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/WiFiGUY512/aeolus/internal/compose"
 	"github.com/WiFiGUY512/aeolus/internal/radio"
 	"github.com/WiFiGUY512/aeolus/internal/uci"
 )
@@ -534,6 +535,7 @@ func CheckAP(doc map[string]any, c *uci.Config, ap string) []string {
 	k.stp(obj(doc, "uplink"))
 	k.bond(obj(doc, "uplink"))
 	k.gateway(obj(doc, "gateway"))
+	k.modemsOff(doc[compose.ExitsOff])
 	k.guardInterval(obj(doc, "radio"), radios)
 	k.radioPower(obj(doc, "radio"), radios)
 	k.radiosOff(obj(doc, "radio"), radios)

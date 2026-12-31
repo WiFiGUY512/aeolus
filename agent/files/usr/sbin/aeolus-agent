@@ -85,6 +85,8 @@ const TRACE = '/var/run/aeolus/trace.json';         // the clients the manager s
 const CAPTURES = '/var/run/aeolus/captures';              // a capture of each attempt that failed, a file each, as aeolus-journey keeps them (0135)
 const REMOVED = '/etc/aeolus/removed';   // each of the AP's own networks taken out at Aeolus's asking, as it was, a file each (0137)
 const PACKAGES_TOOL = '/usr/libexec/aeolus-packages';   // its packages, through the manager (0069)
+const PACKAGES_WHY = '/var/run/aeolus-packages.why/';   // why one a setting asks for would not go in, a file each (0485)
+const INSTALL_FOR = 300;      // seconds a config waits for a package to go in before that is said (0485)
 const PACKAGES_DONE = '/usr/lib/aeolus/packages';      // gone after a sysupgrade, until they are back
 const RESTORE_EVERY = 3600;   // seconds between tries to install them again
 const STRANDED_FIRST = 60;    // seconds before the first try to install uclient again, where the agent has started without it
@@ -406,16 +408,37 @@ function modems() {
 	return modem.modems({ usb, nets: fs.lsdir('/sys/class/net'), protos: map(fs.lsdir('/lib/netifd/proto') ?? [], f => replace(f, /[.]sh$/, '')) });
 }
 
+// OpenWrt's own service for a modem that is off (0481): it goes by the config
+// modem, and keeps what is so of each modem here.
+const MODEM_SERVICE = '/etc/init.d/modem-power';
+const MODEM_STATE = '/var/run/modem-power';
+const MODEM_ASK = 300;   // seconds between having it ask the modems again
+let modems_asked = 0;
+
+// modem_radios is what that service says of the modems, or null where this
+// AP's OpenWrt has no such service. It keeps what it last read of them: now
+// and then it is had to read them again, for a modem someone turned on by
+// hand, and that is not waited for, as a modem may be slow to answer.
+function modem_radios() {
+	if (!fs.access(MODEM_SERVICE))
+		return null;
+	if (length(fs.lsdir(MODEM_STATE) ?? []) && mono() - modems_asked >= MODEM_ASK) {
+		modems_asked = mono();
+		system('ubus -t 30 call modem-power status >/dev/null 2>&1 </dev/null &');
+	}
+	return modem.radios(map(filter(fs.lsdir(MODEM_STATE) ?? [], f => match(f, /[.]json$/)), f => read_json(`${MODEM_STATE}/${f}`)));
+}
+
 // could_gateway is what the AP has for an internet gateway (0470), said by
 // every AP, so that a person giving one the job sees what it lacks first:
 // whether its firewall is on, whether it can use PPPoE, its modems, and the ports a
 // connection could be on: its own, but for the cable to the network. A port
 // with nothing on it is off, and says nothing of a cable.
 function could_gateway() {
-	let ups = uplinks.ports(cursor());
+	let ups = uplinks.ports(cursor()), radios = modem_radios();
 	return {
 		firewall: has_firewall(), pppoe: has_pppoe(),
-		modems: slice(map(modems(), m => ({ name: m.name, roaming: m.roaming })), 0, 8),
+		modems: slice(map(modems(), m => ({ name: m.name, roaming: m.roaming, ...(radios ? { can_off: true, radio: radios[m.name]?.state, why: radios[m.name]?.why } : {}) })), 0, 8),
 		ports: slice(map(filter(ethernet_ports(), p => index(ups, p) < 0), p => {
 			let on = (hex(read(`/sys/class/net/${p}/flags`) ?? '0') & 1) == 1, link = on && uplinks.linked(p);
 			let speed = link ? +(uplinks.rate(p)?.speed ?? 0) : 0;
@@ -529,9 +552,28 @@ function want() {
 		if (time() - (asked[pkg] ?? -RESTORE_EVERY) < RESTORE_EVERY)
 			continue;
 		asked[pkg] = time();
+		fs.unlink(PACKAGES_WHY + pkg);
 		log('installing %s, which the config asks for', pkg);
 		system('setsid ' + PACKAGES_TOOL + ' add ' + pkg + ' </dev/null >/dev/null 2>&1 &');
 	}
+}
+
+// installing says whether a config that cannot be rendered waits for its
+// packages alone, and they may still be going in (0485): each asked for
+// under INSTALL_FOR ago, with no word that it would not go in. The errors
+// that are nothing but such a wait are as many as waits.
+function installing(out) {
+	return length(out.waits) > 0 && length(out.waits) == length(out.errors) && fs.access(PACKAGES_TOOL) &&
+		length(filter(out.waits, p => fs.access(PACKAGES_WHY + p) || asked[p] == null || time() - asked[p] >= INSTALL_FOR)) == 0;
+}
+
+// not_installed says of each package a config waits for that would not go
+// in, why, as the packages tool left it (0485).
+function not_installed(waits) {
+	return join('', map(waits, p => {
+		let why = read(PACKAGES_WHY + p);
+		return why ? sprintf('; %s could not be installed, and is tried again hourly: %s', p, why) : '';
+	}));
 }
 
 // write_clamp makes the MSS clamp's file from the network config (0054) and
@@ -998,6 +1040,7 @@ function render_facts(intent, ap) {
 		port_auth: has_port_auth(),
 		// What an internet gateway's connections need (0470).
 		router: inside_router(), firewall: has_firewall(), pppoe: has_pppoe(), ethernet: ethernet_ports(), modems: modems(),
+		modem_off: !!fs.access(MODEM_SERVICE),
 		// Whether a radio can start narrower than 160 MHz and be widened
 		// (0329).
 		csa160: csa160(),
@@ -1599,7 +1642,8 @@ let rendered_mgmt = null, mgmt_seen = null;
 // converge brings the AP to the config a poll gave: it renders it for this
 // AP and, where that is other than what runs, has the manager check it and
 // applies it. What this AP cannot render is not applied, and the manager
-// hears why; what was tried already is not tried again.
+// hears why; what was tried already is not tried again. It returns true where
+// the config waits for a package, for it to be asked for whole again (0485).
 function converge(poll, token) {
 	let version = poll.version;
 	let intent = poll.config;
@@ -1620,18 +1664,24 @@ function converge(poll, token) {
 	if (!length(out.changed) && version == running_version() && !poll.failed)
 		return;
 	let uci = join('\n', map(PACKAGES, p => text(p, p == 'wireless' ? without_keys(out.config[p]) : out.config[p]))) + '\n';
-	let key = version + ':' + sha256(uci);
+	// Why a package it waits for would not go in is news of its own (0485).
+	let waits = length(out.waits) > 0, why = not_installed(out.waits ?? []);
+	let key = version + ':' + sha256(uci) + why;
 	if (attempted[key])
-		return;
+		return waits;
 	// What this AP's own renderer refuses is never applied, whatever the
 	// manager's check makes of the UCI: the renderer knows the AP, such as a
 	// driver with no AP/VLAN interfaces, on which hostapd would fail every
 	// network of the radio (the C-360, 2026-10-10). The manager hears why.
 	if (length(out.errors)) {
+		// One that waits for a package that is going in has not failed: the
+		// agent starts again once it is in (0485).
+		if (installing(out))
+			return true;
 		attempted[key] = true;
 		fail('version %d is not applied: this AP cannot render it', version);
-		report_applied(version, sha256(uci), false, substr('this AP cannot render it: ' + join('; ', out.errors), 0, 2000), token);
-		return;
+		report_applied(version, sha256(uci), false, substr('this AP cannot render it: ' + join('; ', out.errors) + why, 0, 2000), token);
+		return waits;
 	}
 	let check = http('POST', '/v1/ap/render', { version: version, uci: uci }, token);
 	if (check.status != 200) {
@@ -2237,6 +2287,9 @@ function time_state() {
 		stratum: t?.stratum, offset: t?.offset, ago: ago != null && ago >= 0 ? ago : null,
 		servers: slice(uniq(servers), 0, 8),
 		zone: sys?.zonename, rule: rule != '' ? rule : sys?.timezone,
+		// What the clock reads (0483): two APs' more than a minute apart
+		// refuse each other's hellos.
+		now: time(),
 	};
 }
 
@@ -4684,7 +4737,7 @@ function main() {
 			assigned = state != 'unassigned';
 			if (state == 'ready') {
 				keep_rrm_key(r.json);
-				converge(r.json, token);
+				whole = converge(r.json, token) == true;
 				keep_rrm_key(r.json);
 				keep_ssh_keys(r.json);
 				let now = running_version();

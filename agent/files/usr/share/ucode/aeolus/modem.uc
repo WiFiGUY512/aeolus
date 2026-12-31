@@ -78,6 +78,22 @@ function doing(proto) {
 	return kind_of(proto)?.doing;
 }
 
+// radios is what OpenWrt says of the modems it was told to turn off, by
+// name: { state, why }. said is what its service keeps of each, and may be
+// anything; a state it has no word for is not told.
+const STATES = ['on', 'off', 'failed', 'absent'];
+
+function radios(said) {
+	let out = {};
+	for (let s in said ?? []) {
+		if (type(s) != 'object' || type(s.ifname) != 'string' || !match(s.ifname, NAME) || index(STATES, s.state) < 0)
+			continue;
+		let why = type(s.reason) == 'string' ? substr(trim(replace(s.reason, /[^ -~]+/g, ' ')), 0, 240) : '';
+		out[s.ifname] = length(why) ? { state: s.state, why } : { state: s.state };
+	}
+	return out;
+}
+
 // Exported in one statement: this ucode version cannot parse a comment
 // that follows an exported function declaration.
-export { modems, options, was, there, doing };
+export { modems, options, was, there, doing, radios };

@@ -1,4 +1,4 @@
-// The manager's certificate and its renewal (0375), on the Org's Settings
+// The manager's certificate and its renewal (0375), under Admin, This manager
 // tab, for an admin at the Org: the one it serves and when it ends, the
 // next one and which APs hold it, the one before; and the renewal by hand:
 // make the next one now, serve it now, drop it, or forget the one before.

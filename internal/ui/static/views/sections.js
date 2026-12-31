@@ -8,15 +8,12 @@ import { get, schema } from '../api.js';
 import { bandName, ago, value, uplinkBrief, templateSays, scanWord } from '../format.js';
 import { gate, pageBand } from '../layout.js';
 import { fieldPanels } from './fields.js';
-import { systemEditor, systemLines, systemNote } from './system.js';
+import { systemEditor, systemLines, systemNote, managersOwn } from './system.js';
 import { renameButton } from './rename.js';
 import { moveButton } from './move.js';
 import { healthBrief } from './health.js';
 import { OTHER_RADIO_PATHS } from './otherradios.js';
-import { updatesPanel, managerPanel } from './updates.js';
 import { firmwarePanel, soakPanel, rolloutChip, kindsPanel, kindFirmware } from './firmware.js';
-import { backupsPanel } from './backups.js';
-import { certificatePanel } from './certificate.js';
 import { gone } from './onnow.js';
 import { noteRead } from '../coverage.js';
 import { pageSave } from './pagesave.js';
@@ -223,6 +220,9 @@ export function channelsSection(ctx, rows, status, canEdit, noise, fleet, here, 
 		box);
 }
 
+// part heads a group of panels on Settings (0486).
+export const part = (title, end) => h('div', { class: 'parthead' }, h('h2', null, title), end);
+
 // systemSection shows the system settings that reach the node, and for
 // someone who may change it, an editor for them (0052). The tab has one save
 // (0202): the map's place, the editor's fields, each value changed in its
@@ -233,20 +233,17 @@ export function channelsSection(ctx, rows, status, canEdit, noise, fleet, here, 
 // shared, where given, is the page's save, which the System settings share
 // with what else the page sets (0284): its bar is the page's to draw.
 export async function systemSection(ctx, here, page, edit, live, shared) {
-	// The manager's own releases, on the Org's (0183).
-	const updates = here === ctx.trees.locations.root ? updatesPanel(ctx, ctx.update) : null;
-	// And its own health, for the same admins (0219).
-	const health = here === ctx.trees.locations.root && ctx.update ? await managerPanel() : null;
+	// The manager's own releases, health, backups and certificate, and what
+	// is set of them, are under Admin, This manager (0486).
 	// The firmware images it keeps for its APs (0361).
 	const images = here === ctx.trees.locations.root ? await firmwarePanel() : null;
 	// And how the APs have held up on what they run (0396).
 	const soak = here === ctx.trees.locations.root ? soakPanel() : null;
-	// And its backups of itself (0374).
-	const backups = here === ctx.trees.locations.root && ctx.update ? await backupsPanel() : null;
-	// And its certificate, which it renews (0375).
-	const certificate = here === ctx.trees.locations.root && ctx.update ? await certificatePanel() : null;
+	// The firmware's panels under their heading, where there are any.
+	const firmware = (kinds) => (kinds || images || soak ? [part('Firmware'), kinds, images, soak] : []);
 	// Maintenance (0218) is set here too, beside where alerts are sent.
-	const sys = only(page.fields, (p) => (p.startsWith('system.') || p.startsWith('notify.') || p.startsWith('maintenance.') || p.startsWith('health.')) && !OTHER_RADIO_PATHS.has(p));
+	const sys = only(page.fields, (p) => (p.startsWith('system.') || p.startsWith('notify.') || p.startsWith('maintenance.') || p.startsWith('health.')) && !OTHER_RADIO_PATHS.has(p)
+		&& (!managersOwn(p) || (here !== ctx.trees.locations.root && page.fields[p].origin === 'self')));
 	// An AP's hostname is its name's, made one, until it has its own (0476).
 	if (page.node.kind === 'ap') sys['system.hostname'] ||= { value: page.node.name.replace(/[^A-Za-z0-9-]/g, '-').replace(/^-+|-+$/g, ''), origin: 'baseline' };
 	const panels = (save, d) => (Object.keys(sys).length
@@ -254,7 +251,7 @@ export async function systemSection(ctx, here, page, edit, live, shared) {
 		: h('div', { class: 'banner info' }, 'No system settings here.'));
 	// Where it is, and all below it, on the map (0169), after the settings
 	// (0284).
-	if (!edit) return [updates, health, backups, certificate, images, soak, await kindsPanel(ctx, here, page), panels(), placeMap(ctx, here, page, null)];
+	if (!edit) return [part('General'), panels(), placeMap(ctx, here, page, null), ...firmware(await kindsPanel(ctx, here, page))];
 	const d = await schema();
 	const isAP = page.node.kind === 'ap';
 	const says = {
@@ -270,18 +267,11 @@ export async function systemSection(ctx, here, page, edit, live, shared) {
 	else save = pageSave(ctx, 'locations', here, says);
 	const box = h('div', { class: 'edit flush' });
 	return [
-		updates,
-		health,
-		backups,
-		certificate,
-		images,
-		soak,
-		await kindsPanel(ctx, here, page, save),
-		h('div', { class: 'below' },
-			h('button', { type: 'button', class: 'button', title: 'Every system setting, set here or not, in one form', onclick: () => box.firstChild || systemEditor(ctx, d, here, page.node.name, page.fields, box, { save }) }, 'More settings…')),
+		part('General', h('button', { type: 'button', class: 'button', title: 'Every system setting, set here or not, in one form', onclick: () => box.firstChild || systemEditor(ctx, d, here, page.node.name, page.fields, box, { save }) }, 'More settings…')),
 		box,
 		panels(save, d),
 		placeMap(ctx, here, page, edit, save),
+		...firmware(await kindsPanel(ctx, here, page, save)),
 		!shared && save.bar,
 	];
 }

@@ -159,7 +159,13 @@ func TestLandingZoneAPsCanOnlyPoll(t *testing.T) {
 
 func TestRenderCheck(t *testing.T) {
 	f := newFixture(t)
-	ap, token, version := f.adopted()
+	ap, token, _ := f.adopted()
+	// goodUCI is of an AP with coordination off, which is on unless said (0482).
+	if code, b := f.change("griff", map[string]any{"kind": "set", "tree": "locations", "node": ap, "path": "rrm.enabled", "value": false}); code != 200 {
+		t.Fatalf("%d %v", code, b)
+	}
+	v, _ := f.api.log.Version(hierarchy.NodeID(ap))
+	version := float64(v)
 
 	if code, body := f.render(token, version-1, goodUCI); code != 200 || body["result"] != "stale" || body["version"] != version {
 		t.Fatalf("old version: %d %v", code, body)

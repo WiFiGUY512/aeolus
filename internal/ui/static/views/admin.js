@@ -11,22 +11,26 @@ import { ago, when } from '../format.js';
 import { tabBar, pick } from '../layout.js';
 import { givesAt } from '../rights.js';
 import { suggestionsPanel } from './suggest.js';
+import { managerSection, seesManager } from './manager.js';
 
-const TABS = [['people', 'People'], ['signins', 'Sign-ins'], ['suggestions', 'Suggestions']];
+const TABS = [['people', 'People'], ['signins', 'Sign-ins'], ['suggestions', 'Suggestions'], ['manager', 'This manager']];
 const ROLES = ['admin', 'operator', 'manager', 'installer', 'viewer'];
 const TREES = [['locations', 'Sites'], ['services', 'Profiles']];
 
-// adminPage is the Admin tab: People, or the sign-in record.
+// adminPage is the Admin tab: People, the sign-in record, what people
+// suggested, or the manager itself (0486).
 export async function adminPage(ctx, tab) {
-	tab = pick(TABS, tab);
+	const tabs = TABS.filter(([k]) => k !== 'manager' || seesManager(ctx));
+	tab = pick(tabs, tab);
 	const main = [
 		h('div', { class: 'head' }, h('div', null,
 			h('h1', null, 'Admin'),
-			h('div', { class: 'sub' }, 'The people who sign in to this manager, what each may do where, every sign-in, and what they suggest.'))),
-		tabBar('/admin', TABS, tab),
+			h('div', { class: 'sub' }, 'The people who sign in to this manager, what each may do where, every sign-in, what they suggest, and the manager itself.'))),
+		tabBar('/admin', tabs, tab),
 	];
 	// What people asked Aeolus to do, from its pages (0323).
-	main.push(tab === 'signins' ? await signInsPanel(ctx) : tab === 'suggestions' ? await suggestionsPanel() : await peoplePanel(ctx));
+	if (tab === 'manager') main.push(...await managerSection(ctx));
+	else main.push(tab === 'signins' ? await signInsPanel(ctx) : tab === 'suggestions' ? await suggestionsPanel() : await peoplePanel(ctx));
 	return { main, refresh: 0 };
 }
 

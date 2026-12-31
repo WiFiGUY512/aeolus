@@ -36,6 +36,9 @@ printf('not one of its own interfaces: %J %J\n', modem.was('lan2', { proto: 'dhc
 printf('one in the chip: %J; without its protocol: %J\n', modem.modems({ nets: ['lo', 'rmnet_ipa0'], protos: ['qrtr'] }), modem.modems({ nets: ['rmnet_ipa0'], protos: ['qmi'] }));
 printf('there by: %J %J; doing: %J %J\n', modem.there('qrtr', 'rmnet_data0'), modem.there('qmi', 'wwan0'), modem.doing('qrtr'), modem.doing(null));
 
+printf('turned off: %J; no service: %J\n', modem.radios([ { ifname: 'wwan0', state: 'off' }, { ifname: 'wwan1', state: 'failed', reason: "no\nanswer " },
+	{ ifname: 'wwan2', state: 'asleep' }, { ifname: '../x', state: 'off' }, null, 'text' ]), modem.radios(null));
+
 print('\n== A modem OpenWrt has given up on\n');
 {
 	// What is said of it: while it starts, once it failed, with its settings

@@ -460,6 +460,8 @@ func report(s *seeder, i int) {
 	}
 	for _, r := range a.radios {
 		if r.scan {
+			// As netifd has it: no channel, for airscan owns the radio.
+			radios = append(radios, map[string]any{"radio": r.name, "band": r.band, "channel": 0, "width": 0, "clients": 0, "up": false})
 			continue
 		}
 		radios = append(radios, map[string]any{"radio": r.name, "band": r.band, "channel": r.channel, "width": r.width, "clients": count[r.band], "up": true, "txpower": r.power})
@@ -580,6 +582,7 @@ func report(s *seeder, i int) {
 		st["gateway"] = internet
 	}
 	if a.scanRadio() {
+		st["rrm"].(map[string]any)["listens"] = "scan-radio"
 		st["scan_radio"] = map[string]any{"state": "clients", "looked_ago": 37, "networks": len(others), "heals": 0, "heal_failed": 0}
 	}
 	if cls == nil {

@@ -342,9 +342,10 @@ export function watchDown(root) {
 
 // tabBar draws a page's tabs as links under base ([[key, label]]); current
 // is the one shown. sub draws the smaller second row (0047). end, where
-// given, sits at the row's right: the page's band picker (0284).
+// given, sits at the row's right: the page's band picker (0284). sub
+// 'third' is the row under that, the parts of one of its.
 export function tabBar(base, tabs, current, sub, end) {
-	const nav = h('nav', { class: sub ? 'subtabs' : 'pagetabs', 'aria-label': sub ? 'Part of this section' : 'Sections of this page' },
+	const nav = h('nav', { class: sub === 'third' ? 'subtabs third' : sub ? 'subtabs' : 'pagetabs', 'aria-label': sub ? 'Part of this section' : 'Sections of this page' },
 		tabs.map(([key, label]) => h('a', { href: `#${base}/${key}`, class: key === current ? 'on' : null, 'aria-current': key === current ? 'page' : null }, label)));
 	return end ? h('div', { class: sub ? 'tabrow sub' : 'tabrow' }, nav, end) : nav;
 }

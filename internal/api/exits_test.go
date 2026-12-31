@@ -157,3 +157,37 @@ func TestTemplateInterfaces(t *testing.T) {
 		t.Fatalf("preview: %v", b)
 	}
 }
+
+// What an AP says of a modem's radio is kept as it says it, and only in the
+// words there are (0481): else the part is left out, and the rest kept.
+func TestModemRadio(t *testing.T) {
+	f := newFixture(t)
+	ap, token, _ := f.adopted()
+	for _, c := range []struct {
+		modem map[string]any
+		want  string
+	}{
+		{map[string]any{"name": "wwan0", "roaming": false}, `[{"name":"wwan0","roaming":false}]`},
+		{map[string]any{"name": "wwan0", "roaming": false, "can_off": true, "radio": "failed", "why": "the modem gave no answer"},
+			`[{"can_off":true,"name":"wwan0","radio":"failed","roaming":false,"why":"the modem gave no answer"}]`},
+		{map[string]any{"name": "wwan0", "radio": "asleep"}, "null"},
+		{map[string]any{"name": "wwan0", "radio": "failed", "why": strings.Repeat("x", 241)}, "null"},
+	} {
+		if code, _, b := f.apDo("POST", "/v1/ap/state", token, map[string]any{"version": 1, "could_gateway": map[string]any{"firewall": true, "pppoe": false, "modems": []any{c.modem}, "ports": []any{}}}, nil); code/100 != 2 {
+			t.Fatalf("%v: %d %v", c.modem, code, b)
+		}
+		st, err := f.api.conds.LatestState(hierarchy.NodeID(ap))
+		must(t, err)
+		var kept struct {
+			Could *struct{ Modems any } `json:"could_gateway"`
+		}
+		must(t, json.Unmarshal(st.Report, &kept))
+		var got any
+		if kept.Could != nil {
+			got = kept.Could.Modems
+		}
+		if b, _ := json.Marshal(got); string(b) != c.want {
+			t.Errorf("%v: kept %s, not %s", c.modem, b, c.want)
+		}
+	}
+}

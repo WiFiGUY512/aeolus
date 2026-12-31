@@ -38,6 +38,7 @@ import { networkTab } from './network.js';
 import { pathTab } from './pathout.js';
 import { uplinkSection } from './uplink.js';
 import { switchesSection } from './switches.js';
+import { scanRadioSection } from './scanradio.js';
 import { spectrumSection } from './spectrum.js';
 
 // Radios and Wired are tabs of their own (0284). Wired's Network Paths
@@ -53,7 +54,12 @@ const WIRED = [['ethernet', 'Ethernet'], ['uplink', 'Uplink'], ['switches', 'Swi
 // along its frequencies, where each radio is and what is heard (0418). Bands and
 // their channel maps are one part (Griff, 2026-10-09); an old link to
 // Channels lands there.
-const RADIOS = [['bands', 'Settings'], ['spectrum', 'Spectrum'], ['neighbours', 'Neighbours'], ['power', 'Power'], ['load', 'Load'], ['beacons', 'Beacons'], ['ratings', 'Ratings'], ['airspace', 'Networks heard']];
+const RADIOS = [['bands', 'Bands'], ['neighbours', 'AP coordination'], ['power', 'Power'], ['ratings', 'Ratings'], ['spectrum', 'Spectrum'], ['scan', 'Scan radio'], ['load', 'Load'], ['beacons', 'Beacons'], ['airspace', 'Networks heard']];
+
+// Those where something is set, or that show what a setting there does, are
+// together under Settings, in a row of their own; the others only show
+// (Griff and a tester, 2026-12-30). Each keeps its address.
+const RADIO_SETTINGS = new Set(['bands', 'neighbours', 'power', 'ratings']);
 
 // The port fields offered, in order: on or off, its speed (0094), its mode
 // and VLANs. LACP and its bond are not applied yet, and the uplink is the
@@ -91,6 +97,7 @@ export async function radiosTab(ctx, base, id, page, view, ap, edit) {
 	if (view === 'ratings') body = ratingsSection(ctx, await rows(), !!ap, band);
 	else if (view === 'neighbours') body = neighboursSection(ctx, at, await rows(), band);
 	else if (view === 'power') body = await powerSection(ctx, at, await rows(), band);
+	else if (view === 'scan') body = scanRadioSection(ctx, await rows(), !!ap);
 	else if (view === 'load') body = await loadSection(ctx, at, band);
 	else if (view === 'beacons') body = await beaconsSection(at, band, !!ap);
 	else if (view === 'airspace') body = await airspaceSection(ctx, at, band);
@@ -102,9 +109,16 @@ export async function radiosTab(ctx, base, id, page, view, ap, edit) {
 }
 
 // radiosPart is the Radios part asked for, or the first; radiosBar, the row
-// of its parts, with end at its right.
+// of its parts, with end at its right, and under it, in Settings, the row
+// of what is set there.
 export const radiosPart = (view) => pick(RADIOS, view);
-export const radiosBar = (base, view, end) => tabBar(`${base}/radios`, RADIOS, radiosPart(view), true, end);
+export function radiosBar(base, view, end) {
+	const part = radiosPart(view);
+	const set = RADIO_SETTINGS.has(part);
+	const at = `${base}/radios`;
+	return [tabBar(at, [['bands', 'Settings'], ...RADIOS.filter(([k]) => !RADIO_SETTINGS.has(k))], set ? 'bands' : part, true, part === 'scan' ? null : end),
+		set && tabBar(at, RADIOS.filter(([k]) => RADIO_SETTINGS.has(k)), part, 'third')];
+}
 
 // wiredTab draws the Wired tab of a Locations node whose page is at base:
 // its part sub, as radiosTab.

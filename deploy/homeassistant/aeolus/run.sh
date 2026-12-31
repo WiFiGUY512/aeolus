@@ -118,6 +118,13 @@ case $address in
 	;;
 esac
 export AEOLUS_ADVERTISE="$address"
+# The sidebar (0464): Home Assistant shows the manager's pages inside its
+# own, through the Supervisor, which calls this port from its own address;
+# no other address is answered. Everything that arrives there is a viewer,
+# with no sign-in, and nothing is changed through it. AEOLUS_VIEWING_FROM
+# is for trying it outside Home Assistant.
+export AEOLUS_VIEWING=:8099
+export AEOLUS_VIEWING_FROM="${AEOLUS_VIEWING_FROM:-172.30.32.2}"
 
 # The networks new access points are looked for on (0474): this host's. The
 # manager's own is Home Assistant's inner one, with the other apps on it and

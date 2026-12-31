@@ -1,0 +1,109 @@
+{
+	"about": "A modem that is Off (0481): OpenWrt is told so in its own config, once for each modem the AP has or had off before. A port that is Off, and a modem another AP has, are nothing; the AP's own section stays, and one no longer Off goes.",
+	"current": "shed-current.json",
+	"facts": {
+		"prober": true,
+		"veth": true,
+		"ap": "ap-a0046082275e",
+		"uplink": "wan",
+		"management": "lan",
+		"vxlan": true,
+		"nft_bridge": true,
+		"radios": {
+			"radio0": {
+				"htmodes": [
+					"HT20",
+					"HT40",
+					"VHT20",
+					"VHT40",
+					"VHT80",
+					"VHT80+80",
+					"VHT160"
+				]
+			},
+			"radio1": {
+				"htmodes": [
+					"HT20",
+					"HT40"
+				]
+			}
+		},
+		"firewall": true,
+		"router": "192.168.1.1",
+		"ethernet": [
+			"lan1",
+			"lan2",
+			"lan3",
+			"lan4",
+			"wan"
+		],
+		"modems": [
+			{
+				"name": "wwan0",
+				"proto": "qmi",
+				"device": "/dev/cdc-wdm0",
+				"roaming": false
+			},
+			{
+				"name": "rmnet_data0",
+				"proto": "qrtr",
+				"device": "rmnet_data0",
+				"roaming": false
+			}
+		],
+		"modem_off": true
+	},
+	"intent": {
+		"system": {
+			"country": "US",
+			"poll": 60
+		},
+		"network": {
+			"lab": {
+				"ssid": "Aeolus Lab",
+				"security": "wpa2-psk",
+				"passphrase": "fixture-passphrase-1",
+				"transport": {
+					"primary": {
+						"type": "vlan",
+						"vlan": 20
+					}
+				}
+			}
+		},
+		"exits_off": [
+			"lan3",
+			"rmnet_data0",
+			"wwan0",
+			"wwan7"
+		]
+	},
+	"extra": {
+		"modem": {
+			"mine": {
+				".anonymous": false,
+				".type": "modem",
+				".name": "mine",
+				".index": 0,
+				"ifname": "wwan1",
+				"disabled": "0"
+			},
+			"aeolus_wwan0": {
+				".anonymous": false,
+				".type": "modem",
+				".name": "aeolus_wwan0",
+				".index": 1,
+				"ifname": "wwan0",
+				"disabled": "1"
+			},
+			"aeolus_wwan2": {
+				".anonymous": false,
+				".type": "modem",
+				".name": "aeolus_wwan2",
+				".index": 2,
+				"ifname": "wwan2",
+				"disabled": "1"
+			}
+		}
+	}
+}

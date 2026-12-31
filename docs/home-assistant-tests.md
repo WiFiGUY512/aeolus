@@ -54,6 +54,14 @@ On Home Assistant OS 18.4 (Supervisor 2026.12.4, Core 2026.12.3, Docker 29.8.2),
 | Update to a newer build with a backup, then restore that backup | Passed. No schema change between the two builds |
 | The icon, the logo and the Documentation page as Home Assistant serves them | Passed |
 | The Configuration form, **Open Web UI** and the Log tab, in Home Assistant's pages | Untested: read over the Supervisor's API only |
+| **The sidebar's pages (0464), build `43121261`:** updated to it with a backup; Home Assistant gives the app an ingress address and rates it 7 | Passed |
+| The sidebar's port asked from the Supervisor's own container: a viewer with no sign-in, the page addressed relatively and framed by its own site; `POST` refused; the installer, the terminal and `/mcp` not there | Passed |
+| The same port asked from the host and from three other containers | Passed: `403` each |
+| The manager's own port after it: still asks for a sign-in, still refuses to be framed | Passed |
+| The sidebar's pages through the Supervisor's proxy, and seen in the frame in Home Assistant's pages | **Blocked**: the Supervisor makes an ingress session only for a Home Assistant user, and the test machine has none yet. With no session the proxy answered `401` |
+| The sidebar's pages in a frame under a prefix, with the demo's data: 126 requests, all under the prefix; two pages drawn | Passed, **simulated**: a stand-in proxy on a PC, not Home Assistant |
+| **The sidebar again (2026-12-30), build `8b7f2ecc`:** updated to it; **Show in sidebar** turned on over the Supervisor's API, and Home Assistant lists Aeolus among its sidebar's entries. The port's gates as above: `403` to the host, `404` to the installer, `405` to a change | Passed |
+| **A new person's whole way, app v0.454.0 from its repository (2026-12-30):** a stock OpenWrt 25.12.5 on the same network is listed by itself, looked at, adopted into the Org's site by the request the page's **Adopt** sends, and has that site's network on 2.4 and 5 GHz; a country set reaches it; its Wi-Fi goes on with the app stopped, and it is back in touch when the app starts; `aeolus-setup remove -r -w` puts it back as it was | Passed, with a **virtual** AP and simulated radios: 66 s to adopt the first, 9 s with its packages kept. No Wi-Fi client, no real radio, and the pages not clicked in a browser |
 | The app on arm64, or on a Raspberry Pi | Untested. Its image passed 15 checks **emulated and simulated** (qemu, and a made-up Supervisor), which is not this |
 | The app's published image, v0.433.0, pulled signed out: 15 checks | Passed, **simulated** (a made-up Supervisor), with Docker 26.1.5 on x86-64 |
 | The app pulled ready-built from the registry (2026-12-22, v0.433.0): the made app folder in local apps under another name, installed, first start | Passed: the Supervisor pulled the image and built nothing; the manager ran as its own user and answered |

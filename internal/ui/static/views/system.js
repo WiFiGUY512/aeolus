@@ -53,17 +53,19 @@ const SECTIONS = [
 	// The firmware the manager flashes the APs here with (0367).
 	['Firmware', ['system.firmware.releases', 'system.firmware.windows'],
 		'For every kind of AP here, in order: each AP runs the first with an image for its board. A kind’s own, named under Firmware by kind of AP, goes ahead of these. Of the images the manager keeps, which are added on the Org’s Settings, under Firmware.'],
-	// The manager's own releases, set at the Org (0183).
-	['Updates', ['system.updates.channel', 'system.updates.automatic', 'system.updates.window'],
-		'The manager’s own releases. It looks for a newer one once a day; the APs then update their agents from it by themselves.'],
-	// The manager's backups of itself, set at the Org (0374).
-	['Backups', ['system.backup.every', 'system.backup.keep', 'system.backup.records', 'system.backup.passphrase'],
-		'The manager’s backups of itself, kept on its host: every setting, its sign-ins and its keys. With a passphrase they are sealed, and one can be taken away from the Org’s Settings.'],
 	// The advisor, set at the Org: Claude's reviews of what the manager knows (0205).
 	['Advisor', ['system.advisor.enabled', 'system.advisor.key', 'system.advisor.model', 'system.advisor.every',
 		'system.advisor.web', 'system.advisor.budget'],
 		'Claude reviews what the manager knows of this site and everything under it, its clients, APs, networks and settings, and lists what looks wrong and what to do on the Advisor page. A key set here gives this folder an advisor of its own, billed to that key; a folder below with a key of its own has its own, and this one reads nothing of it. It only reads: it never changes anything. What it reads, client MACs and names among it, goes to Anthropic’s API under the key.'],
 ];
+
+// The manager's own settings, set at the Org and changed under Admin, This
+// manager (0486): its releases (0183) and its backups of itself (0374).
+export const UPDATES = [['Updates', ['system.updates.channel', 'system.updates.automatic', 'system.updates.window'],
+	'The manager’s own releases. It looks for a newer one once a day; the APs then update their agents from it by themselves.']];
+export const BACKUPS = [['Backups', ['system.backup.every', 'system.backup.keep', 'system.backup.records', 'system.backup.passphrase'],
+	'The manager’s backups of itself, kept on its host: every setting, its sign-ins and its keys. With a passphrase they are sealed, and one can be downloaded.']];
+export const managersOwn = (p) => p.startsWith('system.updates.') || p.startsWith('system.backup.');
 
 // systemLines say, for a preview, what values set on nodeName do: each
 // field, what it was and what it becomes; a secret, that it is a new one.
@@ -102,7 +104,7 @@ export function systemEditor(ctx, d, here, nodeName, fields, box, some) {
 	// What is set of the radios beside the Wi-Fi's is under Radios (0386).
 	// The switches the manager reads, and the login each is read with, are
 	// picked under Wired, Switches (0440).
-	const rest = some?.sections ? [] : Object.keys(d.fields).filter((p) => p.startsWith('system.') && !p.startsWith('system.switches.') && !placed.has(p) && p !== HOSTNAME && !OTHER_RADIO_PATHS.has(p)).sort();
+	const rest = some?.sections ? [] : Object.keys(d.fields).filter((p) => p.startsWith('system.') && !managersOwn(p) && !p.startsWith('system.switches.') && !placed.has(p) && p !== HOSTNAME && !OTHER_RADIO_PATHS.has(p)).sort();
 	const { body, inputs, rows } = fieldsForm(d, [...sections, [MORE, rest]], fields, here, MORE);
 	const snmpOn = rows.get('system.snmp.enabled')?.it.el;
 	const sync = () => {

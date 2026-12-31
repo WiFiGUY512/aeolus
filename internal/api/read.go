@@ -25,7 +25,7 @@ type grantView struct {
 // whoami is the caller as the manager knows it: the account, its grants,
 // whether it is an owner and must change its password, what each role may
 // do and what the caller may do somewhere: GET /v1/whoami.
-func (s *Server) whoami(w http.ResponseWriter, _ *http.Request, c call) error {
+func (s *Server) whoami(w http.ResponseWriter, r *http.Request, c call) error {
 	acc, _ := c.state.Access.Account(c.actor)
 	grants := []grantView{}
 	for _, g := range c.state.Access.Grants() {
@@ -35,12 +35,18 @@ func (s *Server) whoami(w http.ResponseWriter, _ *http.Request, c call) error {
 	}
 	// What each role may do, and what the caller may somewhere (0177), for
 	// the UI to keep off the page what would be refused.
-	writeJSON(w, http.StatusOK, map[string]any{"account": acc.ID, "name": acc.Name, "grants": grants, "owner": acc.Owner, "must_change": acc.MustChange, "has_password": acc.Password != "",
+	said := map[string]any{"account": acc.ID, "name": acc.Name, "grants": grants, "owner": acc.Owner, "must_change": acc.MustChange, "has_password": acc.Password != "",
 		"rights": access.Rights(), "gives": access.Gives(), "anywhere": c.state.Access.RightsAnywhere(c.actor), "version": s.version,
 		// Where a suggestion goes on to, for the form to say before it is sent (0323).
 		"suggest_to": s.suggestHost(),
 		// Where the manager's code is kept, for the About box (0441).
-		"source": Source})
+		"source": Source}
+	// On the viewing listener: that the page is for viewing, and where the
+	// manager's own pages are (0464).
+	if viewing(r) {
+		said["viewing"] = s.viewingSays()
+	}
+	writeJSON(w, http.StatusOK, said)
 	return nil
 }
 

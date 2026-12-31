@@ -39,7 +39,7 @@ const SYSTEM = {
 };
 
 // Radio resource management's fields (0073).
-const RRM = { enabled: 'Neighbours', moves: 'Moves', window: 'Window for planned moves', margin: 'Margin for a move', apart: 'Own 5 and 6 GHz kept apart by' };
+const RRM = { enabled: 'AP coordination', moves: 'Moves', window: 'Window for planned moves', margin: 'Margin for a move', apart: 'Own 5 and 6 GHz kept apart by' };
 
 const APC = { enabled: 'Power control', neighbours: 'Neighbours it looks for', target: 'Target', clients: 'For lonely clients', client_floor: 'Client threshold', hold: 'Hold after struggling' };
 
@@ -294,13 +294,13 @@ const TIPS = {
 	'radio.6g.psc': 'Keeps automatic channels to those devices search for 6 GHz networks on by themselves. For a network on 6 GHz alone; where it is on 5 GHz too, its beacons there point devices to 6 GHz anyway.',
 	'radio.6g.non_overlapping': 'One channel a block, so APs that pick different channels never share air.',
 	'radio.2g.non_overlapping': 'Keeps automatic channels far enough apart not to overlap, as 1, 6 and 11 are. Channels that overlap interfere with each other more than sharing one does: leave it on.',
-	// Neighbours and power control.
-	'rrm.enabled': 'The APs find each other, on the air and over the wire, so they can keep their channels apart, share what they know of devices, and set their power. Turn it on where there are two APs or more.',
+	// AP coordination and power control.
+	'rrm.enabled': 'The APs find each other, on the air and over the wire, so they can keep their channels apart, share what they know of devices, and set their power. Off, each AP picks its channel alone, and two may pick the same. On unless set: leave it on. Also called radio resource management, RRM.',
 	'rrm.moves': 'Lets the APs move an automatic channel to a better one. Off, they only rate the channels.',
 	'rrm.window': 'When planned channel moves may happen, in the AP’s local time, as 02:00-05:00, when few use the network: a move drops its devices for a moment.',
 	'rrm.margin': 'How much better a channel must rate before a radio moves to it. Higher, fewer moves.',
 	'rrm.apart': 'How far apart, in MHz, each AP keeps its own 5 and 6 GHz channels, so one does not deafen the other. 250 unless set: leave it.',
-	'apc.enabled': 'Each AP sets its own power so the APs near it hear it at the target: louder where APs are far apart, quieter where they are close. It needs Neighbours on. A power set by hand is left alone.',
+	'apc.enabled': 'Each AP sets its own power so the APs near it hear it at the target: louder where APs are far apart, quieter where they are close. It needs AP coordination on. A power set by hand is left alone.',
 	'apc.neighbours': 'How many of the APs near it each AP should reach at the target. 3 unless set.',
 	'apc.target': 'How strongly those APs should hear it, in dBm: nearer 0 is louder. -70 unless set.',
 	'apc.clients': 'Guard: a device only this AP reaches keeps its power up for it. Ignore: its power follows the APs near it alone. Unset, it warns, and asks which.',
@@ -370,7 +370,7 @@ export function group(path) {
 		return { key: 'concentrators.' + p[1], title: 'Tunnel ' + p[1], order: 4.5, label: `VNI on ${p[3] === 'untagged' ? 'the untagged network' : 'VLAN ' + p[3]} (0335)` };
 	if (p[0] === 'concentrators') return { key: 'concentrators.' + p[1], title: 'Tunnel ' + p[1], order: 4.5, label: TUNNEL[p[2]] || p[2] };
 	if (p[0] === 'services') return { key: 'services', title: 'Profiles', order: 5, label: 'Uses' };
-	if (p[0] === 'rrm') return { key: 'rrm', title: 'Radio resource management', order: 6, label: RRM[p[1]] || p[1] };
+	if (p[0] === 'rrm') return { key: 'rrm', title: 'AP coordination', order: 6, label: RRM[p[1]] || p[1] };
 	if (p[0] === 'apc') return { key: 'apc', title: 'Power control', order: 6.5, label: APC[p[1]] || p[1] };
 	if (p[0] === 'network') {
 		const f = p.slice(2).join('.');
@@ -809,6 +809,11 @@ const SCAN_WORDS = { clients: 'listening', bss: 'looking', spectral: 'sweeping',
 export function scanWord(state) {
 	return SCAN_WORDS[state] || state || 'scanning';
 }
+
+// scanDoing is the same, said in full.
+const SCAN_DOING = { idle: 'between jobs', clients: 'looking at clients', bss: 'looking for networks', spectral: 'sweeping the spectrum', lent: 'lent to a client test',
+	healing: 'its driver being bound again', waiting: 'no radio for it', missing: 'airscan does not answer' };
+export const scanDoing = (state) => SCAN_DOING[state] || state || 'unknown';
 
 // prose is text written as paragraphs and lists, numbered or not, its
 // **bold** bold, as the advisor (0215) and a release's notes (0217) are:

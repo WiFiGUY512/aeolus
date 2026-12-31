@@ -6,6 +6,7 @@
 // page sits at the right of the tab row. New APs lists the APs waiting in
 // it (0032).
 
+import { openManager } from '../viewing.js';
 import { gatewayProfilesPanel } from './gatewayprofiles.js';
 import { h, link, icon } from '../dom.js';
 import { get } from '../api.js';
@@ -15,7 +16,7 @@ import { treeHref, oneOf, titleOf, shownName } from '../words.js';
 import { redrawNow } from '../refresh.js';
 import { fieldPanels, editing } from './fields.js';
 import { apPage } from './ap.js';
-import { systemSection, configs, channelsSection } from './sections.js';
+import { part, systemSection, configs, channelsSection } from './sections.js';
 import { fleetList } from './fleetlist.js';
 import { renameButton } from './rename.js';
 import { moveButton } from './move.js';
@@ -164,7 +165,7 @@ export async function treePage(ctx, tree, id, tab, sub, view) {
 			// (0284).
 			const edit = editing(ctx, tree, page);
 			const shared = edit ? pageSave(ctx, 'locations', id) : null;
-			main.push(await systemSection(ctx, id, page, edit, undefined, shared), await templatesTab(ctx, id, page, edit, shared), shared?.bar);
+			main.push(await systemSection(ctx, id, page, edit, undefined, shared), part('AP templates'), await templatesTab(ctx, id, page, edit, shared), shared?.bar);
 		}
 		if ((tab === 'radios' && radiosLive(sub)) || tab === 'wired' || tab === 'clients' || tab === 'aps' || tab === 'health' || tab === 'overview') refresh = 30; // live
 	} else {
@@ -229,11 +230,19 @@ async function landingZone(ctx, t, id, fleet) {
 			h('td', { class: 'sub' }, n.parent ? ctx.name('locations', n.parent) : '')))));
 	const waiting = t.list.some((n) => n.parent === id && n.kind === 'ap');
 	// The manager that has no line to give has no agent to add an AP with.
-	const byHand = await addAnAP();
-	const add = byHand && [addAPs(ctx), byHand];
+	const byHand = !ctx.who.viewing && await addAnAP();
+	const add = ctx.who.viewing ? addInManager(ctx.who.viewing) : byHand && [addAPs(ctx), byHand];
 	// With none waiting, how one is added is the page; with some, they are.
 	if (waiting || !add) return [again, await waitingToBeAdopted(ctx, t, id, fleet), add];
 	return [again, add, h('div', { class: 'banner info' }, 'No APs are waiting. An AP that replaces an adopted AP is put in its place from that AP’s page, Replace…')];
+}
+
+// addInManager is New APs on the viewing listener's pages (0464): an AP is
+// found and adopted in the manager's own.
+function addInManager(viewing) {
+	return h('section', { class: 'panel' },
+		h('h2', null, 'Add an AP'),
+		h('p', { class: 'sub pad' }, 'APs are found and adopted in the manager, under New APs. ', openManager(viewing)));
 }
 
 // addAnAP is how an AP comes to wait here (0463): the one line to run on

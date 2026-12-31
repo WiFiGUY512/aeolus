@@ -217,5 +217,5 @@ What stays on the AP either way: the packages the join installed, the full wpad 
   aeolus password -account <you>
   systemctl start aeolus
   ```
-- **Backups:** the manager makes one of itself a day, on its own disk, and the Org's Settings list them. Set a passphrase there, under More settings…, Backups, and download one now and then: a disk that is lost takes the backups on it too. `aeolus restore -from <the backup>`, on the manager host with the service stopped, puts one back.
+- **Backups:** the manager makes one of itself a day, on its own disk, and **Admin**, **This manager** lists them. Set a passphrase there, with **Edit…**, and download one now and then: a disk that is lost takes the backups on it too. `aeolus restore -from <the backup>`, on the manager host with the service stopped, puts one back.
 - **More:** [install](install.md) has the installer's options, the uplink and VLANs, and updates. [How Aeolus holds a network](concepts.md) explains sites, profiles, inheritance and the change log.

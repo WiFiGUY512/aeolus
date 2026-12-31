@@ -8,7 +8,7 @@ This repository puts the manager on Home Assistant OS, as an app. An integration
 
 | | What it is | Install with |
 |---|---|---|
-| **Aeolus Wi-Fi Manager** (an app) | The manager itself, running on Home Assistant OS. Opened with **Open Web UI** | Home Assistant's app store, from this repository |
+| **Aeolus Wi-Fi Manager** (an app) | The manager itself, running on Home Assistant OS, with an entry in the sidebar if you want one | Home Assistant's app store, from this repository |
 | **Aeolus Wi-Fi Manager** (an integration) | Your access points, alerts and client counts as entities, for dashboards and automations, and who is home if you turn that on. Read-only | The Marketplace, from [its own repository](https://github.com/WiFiGUY512/aeolus-homeassistant-integration) |
 
 Want a look first? [The guided demo](https://wifiguy512.github.io/aeolus/tour.html) is a made-up hotel's Wi-Fi, in your browser, with nothing to install.
@@ -32,7 +32,7 @@ Or by hand: **Settings > Apps > Install app**, the menu's **Repositories**, and 
 1. Install **Aeolus Wi-Fi Manager**.
 2. On its **Configuration** tab, set an admin password of at least 12 characters.
 3. Start it, and look at the **Log** tab: it says the address access points are told, the manager's certificate fingerprint, and a line that joins an access point by hand, if you would rather.
-4. Select **Open Web UI**, and sign in as `admin`.
+4. Select **Open Web UI**, then **Open the manager** at the top, and sign in as `admin`.
 5. Open **New APs**. It lists the OpenWrt access points on your network: click **Adopt** beside one, and pick a site.
 
 The app's **Documentation** tab has the rest: checking the certificate, adding an access point, backups, moving to another machine.
@@ -43,9 +43,11 @@ Give Home Assistant a fixed address first (a DHCP reservation will do). Each acc
 
 [Aeolus Wi-Fi Manager for Home Assistant](https://github.com/WiFiGUY512/aeolus-homeassistant-integration) shows your access points, alerts and client counts as entities, and has two automations ready to import. It only reads. It is installed from Home Assistant's Marketplace, and its page has the steps.
 
-## Why it is not in the sidebar
+## In the sidebar: viewing only
 
-Home Assistant can show an app's pages inside its own. Those pages are then served from Home Assistant's own address, together with every other app's and every custom card's, and a script in any of them could act as whoever is signed in to the manager. A Wi-Fi manager holds every network's passphrase. So Aeolus opens on its own port, with its own certificate and sign-in, and Home Assistant gets what the integration gives it: a look, and no more.
+Turn on **Show in sidebar** and Aeolus is in Home Assistant's sidebar: access points, clients and alerts, to look at. To change anything, **Open the manager** at the top of those pages opens the manager itself, on its own port, with its own certificate and sign-in.
+
+It only shows, on purpose. Pages that Home Assistant shows inside its own are served from Home Assistant's own address, together with every other app's and every custom card's, and a script in any of them could act as whoever was signed in to the manager there. A Wi-Fi manager holds every network's passphrase. So Home Assistant gets a look, and no more.
 
 ## Bluetooth
 

@@ -66,6 +66,7 @@ var AlertKinds = []KindInfo{
 	{"cannot-scan", GroupRadio, "a channel cannot be looked at"},
 	{"cannot-switch", GroupRadio, "a radio could not move channel"},
 	{"rrm-nowhere", GroupRadio, "no channel is rated for a radio"},
+	{"channel-shared", GroupRadio, "two of your APs share a channel, and nothing moves them apart"},
 	{"apc-client", GroupRadio, "power control holds back for a client"},
 	{"apc-distress", GroupRadio, "power control cannot reach its target"},
 

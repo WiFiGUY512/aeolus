@@ -3,7 +3,7 @@
 // is kept, to name in a problem report or to read.
 
 import { h } from '../dom.js';
-import { get } from '../api.js';
+import { get, managerPath } from '../api.js';
 
 // about opens the About box over the page: shut by Close, Escape, or a
 // click outside it.
@@ -22,7 +22,7 @@ export function about(ctx) {
 	// the backdrop.
 	const dialog = h('dialog', { class: 'about', 'aria-labelledby': 'about-title' }, h('div', { class: 'aboutbody' },
 		h('div', { class: 'abouthead' },
-			h('img', { class: 'mark', src: '/ui/mark.svg', alt: '' }),
+			h('img', { class: 'mark', src: managerPath('/ui/mark.svg'), alt: '' }),
 			h('div', null, h('h2', { id: 'about-title' }, 'Aeolus'), h('div', { class: 'sub' }, 'The manager for OpenWrt Wi-Fi, free for any OpenWrt hardware.'))),
 		h('table', { class: 'aboutrows' },
 			row('Release', "This manager's own release, and the commit it was built from", h('span', { class: 'mono' }, version || 'not known: a build made by hand'), ' ', copy),

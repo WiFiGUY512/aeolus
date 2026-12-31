@@ -98,11 +98,20 @@ type couldGateway struct {
 }
 
 // modem is one of an AP's modems, by its network device: whether OpenWrt
-// can keep it off other carriers' networks.
+// can keep it off other carriers' networks; and of its radio, whether
+// OpenWrt can turn it off, how it is, once it was told to, and why it could
+// not (0481).
 type modem struct {
 	Name    string `json:"name"`
 	Roaming bool   `json:"roaming"`
+	CanOff  bool   `json:"can_off,omitempty"`
+	Radio   string `json:"radio,omitempty"`
+	Why     string `json:"why,omitempty"`
 }
+
+// modemRadios are the words for a modem's radio: absent, the modem is not
+// there; none, OpenWrt was never told to turn it off.
+var modemRadios = []string{"", "on", "off", "failed", "absent"}
 
 // freePort is one of them: whether it is on, whether it has a link, and the
 // link's speed in Mbit/s.
@@ -120,6 +129,9 @@ func (g couldGateway) check() error {
 	}
 	if len(g.Modems) > 8 || slices.ContainsFunc(g.Modems, func(m modem) bool { return !portNameRE.MatchString(m.Name) }) {
 		return badRequest("could_gateway: at most 8 modems, each with its name")
+	}
+	if slices.ContainsFunc(g.Modems, func(m modem) bool { return !slices.Contains(modemRadios, m.Radio) || len(m.Why) > 240 }) {
+		return badRequest("could_gateway: a modem's radio is on, off, failed or absent, and why has at most 240 characters")
 	}
 	for _, p := range g.Ports {
 		if !portNameRE.MatchString(p.Name) || p.Speed < 0 || p.Speed > 1000000 {

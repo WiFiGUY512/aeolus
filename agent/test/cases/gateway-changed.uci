@@ -340,3 +340,5 @@ config odhcpd 'odhcpd'
 	option loglevel '4'
 
 package iot-radio
+
+package modem

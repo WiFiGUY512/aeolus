@@ -41,7 +41,7 @@ try {
 } catch (e) {
 }
 
-const PACKAGES = ['wireless', 'network', 'system', 'aeolus', 'usteer', 'snmpd', 'firewall', 'dhcp', 'iot-radio'];
+const PACKAGES = ['wireless', 'network', 'system', 'aeolus', 'usteer', 'snmpd', 'firewall', 'dhcp', 'iot-radio', 'modem'];
 
 // What Aeolus sets of an AP's Thread and Zigbee radio (0384): each a setting
 // of system.iot_radio, the option of the radio's own config it is written
@@ -2150,6 +2150,29 @@ function gateway(cfg, intent, facts, errors, keep) {
 	keep[GATEWAY] = true;
 }
 
+// modems_off has OpenWrt turn off the radio of each modem that is Off
+// (0481): a section of its own config, modem, for each, which its own
+// service goes by. Aeolus only says which; OpenWrt turns it off, holds it
+// off, and turns it on again when the section goes. On an image without
+// that service nothing is said, and Off is only that no connection uses it.
+//
+// A name the AP has no modem of is a port, or a modem another AP of the
+// template has, and is nothing here. One already off stays so while it is
+// not to be seen, as when it starts again.
+function modems_off(cfg, intent, facts) {
+	let pkg = cfg.modem, had = {};
+	for (let k in keys(pkg))
+		if (owned(k)) {
+			had[pkg[k].ifname] = true;
+			delete pkg[k];
+		}
+	if (!facts.modem_off)
+		return;
+	for (let name in intent.exits_off ?? [])
+		if (had[name] || length(filter(facts.modems ?? [], m => m.name == name)))
+			put(pkg, 'aeolus_' + replace(name, /[^a-z0-9]/g, '_'), 'modem', { ifname: name, disabled: 1 });
+}
+
 // probes renders the prober's plan (0059) into the agent's own package: for
 // each tunnel Aeolus made, a probe section named for it, aeolus_<VNI>, with
 // its tunnel's probe interval, the addresses on its segment to ask, from
@@ -2357,7 +2380,7 @@ function watches(cfg, intent, facts, keep) {
 // few ms late and the AP calls itself the root, until the next hello comes.
 // The switch then takes the AP's port out of forwarding and back, and the
 // whole network sees a topology change (0095).
-function stp(n, intent, facts, errors, needs) {
+function stp(n, intent, facts, errors, needs, waits) {
 	let on = intent.uplink?.stp;
 	if (on == null)
 		return;
@@ -2370,8 +2393,9 @@ function stp(n, intent, facts, errors, needs) {
 		return;
 	}
 	if (!facts.ustp) {
-		push(errors, 'uplink.stp: spanning tree needs ustp, for RSTP, which the agent is installing; the bridge stays as it is until then');
+		push(errors, 'uplink.stp: spanning tree needs ustp, for RSTP, which the agent installs; the bridge stays as it is until then');
 		push(needs, 'ustp');
+		push(waits, 'ustp');
 		return;
 	}
 	up.stp = '1';
@@ -3350,7 +3374,8 @@ function bonding(cfg, intent, facts, errors, keep) {
 // whether hostapd's rings can be handed out and read, for captures (0146),
 // router: the network's own router, as the management interface has it,
 // firewall: whether the AP's firewall is on, pppoe: whether it can use
-// PPPoE, ethernet: its Ethernet ports, and modems: its modems, for an internet gateway (0470) }. The renderer
+// PPPoE, ethernet: its Ethernet ports, and modems: its modems, for an internet gateway (0470),
+// modem_off: whether its OpenWrt can turn a modem off (0481) }. The renderer
 // adds uplinks, the uplink's ports (0096).
 function render(intent, current, facts) {
 	let cfg = {};
@@ -3358,6 +3383,7 @@ function render(intent, current, facts) {
 		cfg[p] = clone(current[p] ?? {});
 	let errors = [];
 	let needs = [];   // the packages the config needs that the AP lacks (0095)
+	let waits = [];   // those of them it cannot render without, one for each error that is nothing else (0485)
 	let keep = {};
 	// The uplink's ports, its bond's members where it is taken apart (0096).
 	facts = clone(facts ?? {});
@@ -3376,6 +3402,7 @@ function render(intent, current, facts) {
 	// Its internet connections, after the ports: one of theirs carries
 	// nothing of the network (0470).
 	gateway(cfg, intent, facts ?? {}, errors, keep);
+	modems_off(cfg, intent, facts ?? {});
 	// A border router's backbone on a VLAN of its own (0387): made before
 	// what Aeolus made earlier and no longer needs goes.
 	let backbone = iot_backbone(cfg, intent, facts ?? {}, errors, keep);
@@ -3391,7 +3418,7 @@ function render(intent, current, facts) {
 	watches(cfg, intent, facts ?? {}, keep);
 	rrm(cfg.aeolus, cfg.wireless, intent, facts ?? {}, keep);
 	hold(cfg.aeolus, intent, keep);
-	stp(cfg.network, intent, facts ?? {}, errors, needs);
+	stp(cfg.network, intent, facts ?? {}, errors, needs, waits);
 	guard_interval(cfg.aeolus, cfg.wireless, intent, keep);
 	radio_power(cfg.aeolus, cfg.wireless, intent, keep);
 	captures(cfg.aeolus, intent, keep, facts ?? {}, needs);
@@ -3412,7 +3439,7 @@ function render(intent, current, facts) {
 	snmp(cfg, intent, facts ?? {}, errors);
 	iot_radio(cfg, intent, facts ?? {}, backbone);
 	let changed = filter(PACKAGES, p => text(p, cfg[p]) != text(p, current[p] ?? {}));
-	return { config: cfg, changed: changed, errors: errors, needs: needs, replaced: replaced };
+	return { config: cfg, changed: changed, errors: errors, needs: needs, waits: waits, replaced: replaced };
 }
 
 // without_keys is a wireless package without the key agent's wifi-station

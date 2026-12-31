@@ -64,7 +64,7 @@ Each step is tried in the virtual router lab first. The FX4200 that carries the 
 - **The manager works out the `gateway` of 0470 from them,** so the agent is unchanged, and so are its checks, failover and undo.
 - **Gateways of 0470 are moved when the manager starts,** each only where its AP would be sent the very same after. The manager may make those changes in its own name and no others of the kind.
 - **Tried in the virtual router lab:** the move under a gateway in use (no request missed, no interface restarted), a cable pulled and put back, the gateway moved to another port, and both cases of the table.
-- **Off means it isn't a way out.** It doesn't switch the modem's power or radio off yet.
+- **Off means it isn't a way out.** It didn't switch the modem's radio off until step 2.
 
 ## Built: the choice in templates, of step 2 (2026-12-30)
 
@@ -72,6 +72,14 @@ Each step is tried in the virtual router lab first. The FX4200 that carries the 
 - **Moving it is one change:** a batch (0203) may hold a template's sets and unsets.
 - **Where more than one AP of a site would be a gateway** the preview warns, as it does on an AP.
 - **An AP without the port** is named in the preview, and keeps what it runs.
+
+## Built: a modem's Off, of step 2
+
+- **OpenWrt turns the modem off; the manager only says so** (Griff, 2026-12-30: "it seems like openwrt should be the one to turn the modem off, while the manager tells it to"). The agent speaks to no modem.
+- **OpenWrt's setting is its own config, `modem`:** a section with `ifname` and `disabled`, which its `modem-power` service goes by, with Aeolus or without. That package is the OpenWrt port's. It puts the modem in its low-power mode (the radio off, the modem still answering), holds it there through restarts, and has an interface over it refused with `MODEM_DISABLED`.
+- **The manager sends an AP the names that are Off (`exits_off`),** and the agent writes a section, `aeolus_<name>`, for each that is a modem of the AP's. Off no longer, the section goes, and OpenWrt turns the radio on.
+- **The AP reports what the modem says,** not what was asked: off, failed and why, or not there.
+- **On an AP without the package,** Off means only that the modem isn't used for the internet, and the page says so.
 
 ## Open
 

@@ -123,3 +123,29 @@ func agentCaseNamed(t *testing.T, name string) agentCase {
 	t.Fatalf("no agent test case %s", name)
 	return agentCase{}
 }
+
+// OpenWrt is told a modem is off only where the intent has it so (0481); a
+// section of the AP's own is not judged.
+func TestModemsOff(t *testing.T) {
+	c := agentCaseNamed(t, "modem-off")
+	check := func(off []any, golden string) string {
+		cfg, err := uci.Parse(golden)
+		if err != nil {
+			t.Fatal(err)
+		}
+		k := &checker{c: cfg}
+		k.modemsOff(off)
+		return strings.Join(k.problems, "\n")
+	}
+	both := []any{"rmnet_data0", "wwan0"}
+	if got := check(both, c.golden); got != "" {
+		t.Errorf("as rendered: %s", got)
+	}
+	if got := check(both[:1], c.golden); got != `modem.aeolus_wwan0: modem "wwan0" is turned off, which is not set` {
+		t.Errorf("one not set off: %q", got)
+	}
+	on := strings.Replace(c.golden, "ifname 'wwan0'\n\toption disabled '1'", "ifname 'wwan0'\n\toption disabled '0'", 1)
+	if got := check(both, on); !strings.Contains(got, "modem.aeolus_wwan0: disabled is") {
+		t.Errorf("not off: %q", got)
+	}
+}
