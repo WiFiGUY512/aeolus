@@ -75,7 +75,7 @@ type scanRadioState struct {
 	HealedAgo  *int64 `json:"healed_ago,omitempty"`
 }
 
-var scanStates = map[string]bool{"idle": true, "clients": true, "bss": true, "spectral": true, "lent": true, "healing": true, "waiting": true, "missing": true}
+var scanStates = map[string]bool{"idle": true, "clients": true, "bss": true, "spectral": true, "lent": true, "radar": true, "healing": true, "waiting": true, "missing": true}
 
 // check holds what an AP says of its scan radio to what the agent writes.
 func (s *scanRadioState) check() error {
@@ -398,6 +398,7 @@ func changes(prev *conditions.State, now time.Time, cur *stateReport, name func(
 		out = append(out, at("uplink", "uplink moved from %s to %s", a, b))
 	}
 	out = append(out, scanRadioChanges(old.ScanRadio, cur.ScanRadio, at)...)
+	out = append(out, radarChanges(prev.At, old.Radar, cur.Radar, at)...)
 	// Its agent, or the AP, started again: what its daemons find afresh is
 	// no news.
 	fresh := false

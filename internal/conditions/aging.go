@@ -36,10 +36,10 @@ func (k timeKept) of(t time.Time) any {
 // last of a list is the one its function counts.
 var (
 	// TrimStates: the state reports, what was worked out from them (0108,
-	// 0119, 0339), the alerts that ended (0109), and the maintenance that
+	// 0119, 0339, 0490), the alerts that ended (0109), and the maintenance that
 	// did (0398). The states come last: theirs is the count said.
 	agedStates = []aging{
-		{"health", "at", asMillis}, {"beacons", "at", asMillis}, {"usage", "at", asStamp}, {"client_usage", "at", asStamp},
+		{"health", "at", asMillis}, {"beacons", "at", asMillis}, {"radar_looks", "at", asSeconds}, {"usage", "at", asStamp}, {"client_usage", "at", asStamp},
 		{"alert_log", "ended", asStamp}, {"maintenance_spells", "ended", asStamp}, {"states", "at", asStamp},
 	}
 	// TrimConnections: the clients' attempts, and what is kept as long: what

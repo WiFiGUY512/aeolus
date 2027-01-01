@@ -59,6 +59,30 @@ func (k *checker) ownName(system map[string]any) {
 	k.option(where, s, "enabled", "0")
 }
 
+// radarSurvey checks whether the AP listens for radar on the DFS channels it
+// is not using (0490): the agent's radar section is there, and says it is
+// on, only where system.radar_survey is on.
+func (k *checker) radarSurvey(system map[string]any) {
+	const where = "aeolus.aeolus_radar"
+	s := k.c.Package("aeolus").Named("aeolus_radar")
+	if system["radar_survey"] != true {
+		if s != nil {
+			k.add("%s: the radar survey is off, but the section is there", where)
+		}
+		return
+	}
+	if s == nil || s.Type != "radar" {
+		k.add("%s: the radar survey is on, but the section is missing", where)
+		return
+	}
+	for _, o := range s.Names() {
+		if o != "enabled" {
+			k.add("%s: %s is %q, and nothing calls for it", where, o, value(s, o))
+		}
+	}
+	k.option(where, s, "enabled", "1")
+}
+
 // ble checks whether the AP's Bluetooth radio is lent to Home Assistant
 // (0156): the agent's ble section is there, and says it is on, only where
 // system.ble_proxy is on.

@@ -701,6 +701,25 @@ function dfs_states(text) {
 	return out;
 }
 
+// silent reads, from the same, the 5 GHz channels an AP may not start to send
+// on: those turned off there, and those marked No IR, where a radio may only
+// listen, as 169 to 177 are in the US by Linux's own table. hostapd is
+// refused a switch to a block that holds one.
+function silent(text) {
+	let out = [], cur = null;
+	for (let line in split(text ?? '', '\n')) {
+		let m = match(line, /^[ \t]*\* ([0-9]+) MHz \[([0-9]+)\](.*)$/);
+		if (m) {
+			let f = int(m[1]);
+			cur = f >= 5150 && f <= 5900 ? int(m[2]) : null;
+			if (cur != null && index(m[3], 'disabled') >= 0)
+				push(out, cur);
+		} else if (cur != null && match(line, /^[ \t]*No IR[ \t]*$/) && index(out, cur) < 0)
+			push(out, cur);
+	}
+	return out;
+}
+
 // clear says whether a radio may go to a block with channels shared with
 // radar (0120), by dfs_states: each is allowed, none is closed for radar
 // found there, and none takes more than CAC_MOST seconds to check, as the
@@ -804,6 +823,18 @@ function left_lately(moves, band, members, wall) {
 		    index(members ?? [], m.from) >= 0)
 			return true;
 	return false;
+}
+
+// refused says whether a radio's moves to a block failed twice running
+// within BACK_FOR of wall, in Unix seconds: it is then left alone until the
+// day is over, rather than asked for again every quarter of an hour. Once may
+// be a moment's trouble, and is tried again.
+function refused(moves, band, members, wall) {
+	let n = 0;
+	for (let m in moves ?? [])
+		if (m?.band == band && type(m.at) == 'int' && wall - m.at < BACK_FOR && index(members ?? [], m.to) >= 0)
+			n = m.state == 'failed' ? n + 1 : m.state == 'moved' ? 0 : n;
+	return n >= 2;
 }
 
 // wanted says where a radio on block cur should go: of the blocks it can
@@ -1095,7 +1126,7 @@ function kept(band, channel, keep, keep_for, on) {
 // that follows an exported function declaration.
 export {
 	OUI, PORT, NEIGHBOURS, HELLO_EVERY, DEAD, SKEW, LASTING, NOW, SUDDEN, NEAR, WINDOW, MARGIN, APART, APC_STEP, APC_FLOOR, APC_ABOVE,
-	CAC_MOST, DFS_LOOKS, BARRED_FOR, BACK_FOR, dfs_states, clear, bar, barred, fallback, radar_reason, left_lately, wanted, followed, allowed_of,
+	CAC_MOST, DFS_LOOKS, BARRED_FOR, BACK_FOR, dfs_states, silent, clear, bar, barred, fallback, radar_reason, left_lately, refused, wanted, followed, allowed_of,
 	hexstr, unhex, hmac, same, advert, read_advert, BEACONS, radiotap_flags, beacon_advert, seal, open, fresh, choose, smooth, freq, band_of, scans, dfs_look_off, visits,
 	printable, swept, around, weight, energy_of, floor_of, cost, blend, covers, span, too_near, nearest, best_of, pick, radar, blocks, reason, widen, first, window, in_window, switch_args, chan_switch, power_step,
 	CLIENT_POWER, LONELY_BY, SETTLED, HEARS_MAX, HELLO_MAX, fit, test_client, lonely, client_floor, distress,

@@ -25,6 +25,8 @@ const SECTIONS = [
 	['The way out', ['system.internet']],
 	// What an AP with a scan radio measures its speed against (0121).
 	['Client tests', ['system.speed_server', 'system.speed_server_remote']],
+	// What the scan radio does beside its scans (0490).
+	['Scan radio', ['system.radar_survey']],
 	['SNMP', ['system.snmp.enabled', 'system.snmp.community', 'system.snmp.v3.user', 'system.snmp.v3.auth',
 		'system.snmp.v3.privacy', 'system.snmp.location', 'system.snmp.contact']],
 	['Agent', ['system.poll', 'system.ssh_keys', 'system.mdns']],

@@ -1,0 +1,182 @@
+#!/usr/bin/ucode -S
+// aeolus-radar: the radar survey (0490). On an AP with a scan radio, and
+// only where Aeolus turns it on, it listens for radar on the DFS channels no
+// radio of the AP is using, a block at a time, and keeps what it heard for
+// the manager.
+//
+// It asks airscan for a radar check (precheck) and ends it before the check
+// is done: one that is done is held with a beacon, and a survey sends
+// nothing. It asks only where the look fits before airscan's next scan and
+// sweep, so it puts neither off; and a client test or a move to a DFS
+// channel that needs the radio ends the look. Its rules are aeolus.radar's.
+
+'use strict';
+
+import * as fs from 'fs';
+import * as uloop from 'uloop';
+import { cursor } from 'uci';
+import { connect } from 'ubus';
+import { openlog, LOG_PID, LOG_DAEMON } from 'log';
+import { log, note, read, store, now, test_window } from 'aeolus.base';
+import { dfs_states } from 'aeolus.rrm';
+import * as radar from 'aeolus.radar';
+
+const OUT = '/var/run/aeolus/radar.json';
+const IDLE = 15, BUSY = 2;      // seconds between looks at things: waiting, and while it listens
+const CLOCK_SET = 1767225600;   // 2026-01-01: a clock before this has not been set
+
+openlog('aeolus-radar', LOG_PID, LOG_DAEMON);
+let bus = connect();
+let looks = [], last = {};      // what was heard, and when each block was last looked at
+let asked = null;               // when the last look was asked for, in steady time
+let one = null;                 // the look being made: { id, block, phy, asked, from, heard, at }
+let seq = 0, told = null, was = null, refused = null;
+
+// say logs a thing once, until something else is to be said.
+function say(how, text) {
+	if (text != told)
+		how('%s', text);
+	told = text;
+}
+
+// output is what a command prints.
+function output(cmd) {
+	let p = fs.popen(cmd + ' 2>/dev/null');
+	let t = p ? p.read('all') : null;
+	p?.close();
+	return t;
+}
+
+function states_of(phy) {
+	return match(phy ?? '', /^phy[0-9]+$/) ? dfs_states(output(`iw phy ${phy} channels`)) : {};
+}
+
+// publish writes what the agent reports: what it is doing, and the looks.
+function publish(state, why) {
+	fs.mkdir('/var/run/aeolus');
+	let out = { at: time(), state, looks, last };
+	if (why)
+		out.why = substr('' + why, 0, 200);
+	if (one)
+		out.block = [one.block[0], one.block[length(one.block) - 1]];
+	store(OUT, sprintf('%J\n', out));
+	was = state;
+}
+
+// finish ends the look being made, and keeps it where it listened at all.
+function finish() {
+	let o = one;
+	one = null;
+	let hit = radar.hit(o.block, states_of(o.phy));
+	let seconds = o.from == null ? 0 : min(radar.LISTEN + 10, int(o.heard - o.from));
+	if (!hit && seconds < 1)
+		return;
+	let low = o.block[0], high = o.block[length(o.block) - 1];
+	looks = radar.keep(looks, { at: o.at, low, high, seconds, hit });
+	if (hit)
+		note('radar on channels %d to %d: Linux keeps this AP off them for half an hour', low, high);
+}
+
+// follow sees a look through: it ends it once it has listened LISTEN
+// seconds. A check that is gone was ended by airscan, which found radar or
+// gave the radio to someone else.
+function follow() {
+	let p = bus.call('airscan', 'status')?.precheck, at = now();
+	if (p?.id != one.id)
+		return finish();
+	if (p.state == 'cac') {
+		one.from ??= at;
+		one.heard = at;
+		if (at - one.from < radar.LISTEN)
+			return;
+	}
+	else if (p.state == 'asked' && at - one.asked < radar.START + 5)
+		return;
+	bus.call('airscan', 'precheck_done', { id: one.id });
+	finish();
+}
+
+// begin asks for the next look, where there is one to make now.
+function begin(st) {
+	let states = states_of(st.phy);
+	if (!length(radar.blocks(states)))
+		return publish('no-channels');
+	let block = radar.next(states, radar.used(output('iw dev')), last);
+	if (!block)
+		return publish('waiting');
+	let want = radar.ask(block, ++seq), a = bus.call('airscan', 'precheck', want);
+	if (a?.started === false && !a.error)
+		return publish('waiting');
+	asked = now();
+	last[radar.key(block)] = time();
+	if (a?.started !== true) {
+		let why = a?.error ?? bus.error() ?? 'airscan does not answer';
+		say(note, `airscan cannot listen on channels ${radar.key(block)}: ${why}`);
+		refused = why;
+		return publish('refused', why);
+	}
+	refused = null;
+	one = { id: want.id, block, phy: st.phy, asked, at: time(), from: null, heard: null };
+	publish('listening');
+}
+
+// stop ends a look on the way, for why.
+function stop() {
+	if (!one)
+		return;
+	bus.call('airscan', 'precheck_done', { id: one.id });
+	finish();
+}
+
+function look() {
+	let c = cursor();
+	if (c.get('aeolus', 'aeolus_radar', 'enabled') != '1') {
+		stop();
+		if (was != null || fs.access(OUT))
+			fs.unlink(OUT);
+		was = null;
+		return;
+	}
+	if (test_window(c)) {
+		stop();
+		return publish('held');
+	}
+	if (one) {
+		follow();
+		return publish(one ? 'listening' : 'waiting');
+	}
+	let st = bus.call('airscan', 'status');
+	if (index(st?.features ?? [], 'precheck') < 0)
+		return publish('no-radio');
+	if (!radar.ever(st))
+		return publish('no-room');
+	if (time() < CLOCK_SET || (asked != null && now() - asked < radar.EVERY) || !radar.room(st, time()))
+		return publish(refused ? 'refused' : 'waiting', refused);
+	begin(st);
+}
+
+// What it heard before it was started again, as after an agent update.
+try {
+	let r = json(read(OUT) ?? '{}');
+	if (type(r.looks) == 'array')
+		looks = slice(r.looks, 0, radar.KEPT);
+	if (type(r.last) == 'object')
+		last = r.last;
+}
+catch (e) {
+	log('what was kept cannot be read, and is begun anew');
+}
+
+let again;
+uloop.init();
+again = uloop.timer(1000, () => {
+	try {
+		look();
+	}
+	catch (e) {
+		say(note, `a look failed: ${e}`);
+	}
+	again.set((one ? BUSY : IDLE) * 1000);
+});
+uloop.run();
+stop();

@@ -97,7 +97,7 @@ export async function radiosTab(ctx, base, id, page, view, ap, edit) {
 	if (view === 'ratings') body = ratingsSection(ctx, await rows(), !!ap, band);
 	else if (view === 'neighbours') body = neighboursSection(ctx, at, await rows(), band);
 	else if (view === 'power') body = await powerSection(ctx, at, await rows(), band);
-	else if (view === 'scan') body = scanRadioSection(ctx, await rows(), !!ap);
+	else if (view === 'scan') body = await scanRadioSection(ctx, id, await rows(), !!ap);
 	else if (view === 'load') body = await loadSection(ctx, at, band);
 	else if (view === 'beacons') body = await beaconsSection(at, band, !!ap);
 	else if (view === 'airspace') body = await airspaceSection(ctx, at, band);

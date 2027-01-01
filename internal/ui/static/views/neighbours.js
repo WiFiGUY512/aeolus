@@ -536,7 +536,7 @@ function movesPanel(ctx, rows, band) {
 			!band && h('td', null, bandName(m.band)),
 			h('td', { class: 'mono' }, `${m.from} → ${m.to}`),
 			h('td', null, WHY[m.why] || m.why),
-			h('td', null, h('span', { class: `chip ${CAME[m.state] || 'idle'}` }, m.state === 'yielded' && m.ap ? `yielded to ${name(m.ap)}` : CAME_SAYS[m.state] || m.state), followedSays(m.clients)),
+			h('td', null, h('span', { class: `chip ${CAME[m.state] || 'idle'}` }, m.state === 'yielded' && m.ap ? `yielded to ${name(m.ap)}` : CAME_SAYS[m.state] || m.state), m.said && h('span', { class: 'sub' }, ` ${m.said}`), followedSays(m.clients)),
 			h('td', null, ago(m.at * 1000))));
 	});
 	return h('section', { class: 'panel' },

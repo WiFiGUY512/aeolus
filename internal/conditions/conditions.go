@@ -24,7 +24,7 @@ import (
 	_ "github.com/ncruces/go-sqlite3/driver"
 )
 
-const schemaVersion = 49
+const schemaVersion = 50
 
 const schema = `
 CREATE TABLE aps (
@@ -204,6 +204,8 @@ CREATE INDEX knocks_last ON knocks (last_at);`,
 	// 0413: the clients the APs heard asking that were on none of their
 	// networks.
 	48: heardClientsTable,
+	// 0490: what the radar survey heard.
+	49: radarTable,
 }
 
 // fixedTimes rewrites the times kept before stamp wrote every digit, in a

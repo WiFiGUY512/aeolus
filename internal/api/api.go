@@ -230,6 +230,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /v1/minutes", s.auth(s.minutes))
 	// Each radio's beacons over time, from the reports (0350).
 	mux.Handle("GET /v1/beacons", s.auth(s.beaconsView))
+	// What the radar survey heard (0490).
+	mux.Handle("GET /v1/radar", s.auth(s.radarView))
 	mux.Handle("GET /v1/noise", s.auth(s.noise))
 	mux.Handle("GET /v1/live", s.auth(s.liveView))
 	mux.Handle("GET /v1/recordings", s.auth(s.recordingsList))

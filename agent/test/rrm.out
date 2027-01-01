@@ -135,6 +135,7 @@ dfs state 132 { "radar": true, "state": "available", "cac": 60 }
 dfs state 136 { "radar": true, "state": "unavailable", "cac": 60 }
 dfs state 144 { "radar": false, "state": null, "cac": null }
 dfs states of nothing { }
+silent [ 140, 169 ], nothing known [ ]
 clear: free to check true, a long check false, radar found false, not allowed false
 clear: checked true, no radar there true, outside radar true, nothing known false
 shut { "5g 100": 1791782800, "5g 104": 1791782800, "5g 132": 1791696400 }
@@ -165,6 +166,7 @@ wanted better, not left: plain [ 11, "better" ], far null
 wanted interference, back where it left: plain [ 6, "interference" ], far null
 wanted just started, back where it left: plain [ 6, "start" ], far null
 wanted back where it left, no rule: plain [ 6, "better" ], far null
+refused: once false, twice true, twice a day ago false, got there since false, withdrawn between true, another block false, another band false, nothing false
 blocks 40 visits [ 1, 0 ]
 load said { "busy": 23.4, "clients": 7.0, "retried": 0.123 }, stale null, no such band null, nothing null
 load heard { "busy": 23.4, "clients": 7, "retried": 0.1 }, out of range null, partly { "busy": null, "clients": 3, "retried": null }, junk null

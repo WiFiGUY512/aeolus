@@ -157,6 +157,12 @@ start_service() {
 		instance mdns /usr/sbin/aeolus-mdns
 	fi
 
+	# The radar survey, on an AP with a scan radio (0490). It stays idle
+	# until Aeolus turns it on, and asks airscan alone.
+	if [ -x /usr/sbin/aeolus-radar ] && [ -x /usr/sbin/airscan ] && starts /usr/sbin/aeolus-radar; then
+		instance radar /usr/sbin/aeolus-radar
+	fi
+
 	# What restarts the AP when a hung driver keeps the kernel's network
 	# lock (0473). It is plain shell, so it needs no module.
 	if [ -x /usr/sbin/aeolus-unstick ]; then

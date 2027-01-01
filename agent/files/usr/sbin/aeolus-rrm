@@ -214,7 +214,7 @@ let beacons = null, beacon_dev = null, airborne = {};
 let beacon_said = null; // the interface last said to be read, by name (airscan makes it again each time it scans): said again only when it is another, or after the scan radio was off or a read failed
 let away = {};        // band -> a radio on a DFS channel it went to after looking (0120): { radio, to, home, cost, since, checking, move }
 let after_moves = []; // the moves whose radios' clients are yet to be counted (0265): { radio, move, before, at }
-let dfs_read = {};    // phy -> { at, states }: what Linux said of its DFS channels, and when
+let dfs_read = {};    // phy -> { at, states, silent }: what Linux said of its DFS channels, and of those it may not start to send on, and when
 let shut = {};        // '<band> <channel>' -> when a DFS channel a radio left, or did not get to, opens to it again (0120)
 
 // settings reads whether RRM is on, the AP it advertises, the key, the
@@ -318,13 +318,15 @@ function record(m) {
 }
 
 // end_claim ends a radio's claim: moved, yielded to a neighbour's claim
-// (ap's), withdrawn, or failed.
-function end_claim(r, how, ap) {
+// (ap's), withdrawn, or failed, and then said is why.
+function end_claim(r, how, ap, said) {
 	let m = r.claim.move;
 	m.state = how;
 	m.at = time();
 	if (ap)
 		m.ap = ap;
+	if (said)
+		m.said = said;
 	r.claim = null;
 	r.plan = null;
 	log('%s: the move from channel %d to %d: %s%s', r.band, m.from, m.to, how, ap ? ' to ' + ap : '');
@@ -375,8 +377,21 @@ function dfs_now(r, at, anew) {
 	let text = p ? p.read('all') : null;
 	if (p)
 		p.close();
-	dfs_read[r.phy] = { at: at, states: rrm.dfs_states(text) };
+	dfs_read[r.phy] = { at: at, states: rrm.dfs_states(text), silent: rrm.silent(text) };
 	return dfs_read[r.phy].states;
+}
+
+// closed says whether a radio can't be moved to a block: one of its channels
+// is one it may not start to send on, as its driver has the country's rules,
+// or the last two moves there failed.
+function closed(r, members, at) {
+	if (rrm.refused(moves, r.band, members, time()))
+		return true;
+	if (r.band != '5g')
+		return false;
+	dfs_now(r, at);
+	let no = dfs_read[r.phy]?.silent ?? [];
+	return length(filter(members, c => index(no, c) >= 0)) > 0;
 }
 
 // left notes a radio that left a DFS channel without this daemon moving it
@@ -1549,6 +1564,7 @@ function close(band) {
 // its width, wholly in its set where it has one (0075), and none shared with
 // radar, as a move there would first have to listen for radar, off the air.
 // Each is blotted out by whoever uses any of its channels (used, blotted's).
+// One closed to the radio is left out.
 // near_own says a block on r's band comes nearer than the policy's apart
 // MHz to one of this AP's own radios on the other of 5 and 6 GHz (0327):
 // there one would deafen the other.
@@ -1562,10 +1578,10 @@ function near_own(r, members) {
 // They are at the width the radio starts at: a radio widened (0329) steps
 // back to one, by an announced switch, as none at its wider width is
 // outside DFS on 5 GHz.
-function targets(r, list, used) {
+function targets(r, list, used, at) {
 	let width = r.base ?? r.width;
 	return map(filter(rrm.blocks(list, r.band, width, used), x =>
-		!length(filter(x.members, c => rrm.radar(r.band, c) || (r.allowed && index(r.allowed, c) < 0))) && !near_own(r, x.members)),
+		!length(filter(x.members, c => rrm.radar(r.band, c) || (r.allowed && index(r.allowed, c) < 0))) && !near_own(r, x.members) && !closed(r, x.members, at)),
 		x => ({ ...x, width: width }));
 }
 
@@ -1585,7 +1601,7 @@ function far_targets(r, list, at, used) {
 	if (!length(all))
 		return [];
 	let states = dfs_now(r, at), wall = time();
-	return filter(all, x => rrm.clear(r.band, x.members, states) && !rrm.barred(shut, r.band, x.members, wall));
+	return filter(all, x => rrm.clear(r.band, x.members, states) && !rrm.barred(shut, r.band, x.members, wall) && !closed(r, x.members, at));
 }
 
 // wide_targets are the blocks a radio that starts narrower than it is set
@@ -1600,7 +1616,7 @@ function wide_targets(r, list, at, used) {
 	if (!length(all))
 		return [];
 	let states = dfs_now(r, at), wall = time();
-	return map(filter(all, x => rrm.clear(r.band, x.members, states) && !rrm.barred(shut, r.band, x.members, wall)), x => ({ ...x, width: r.wide }));
+	return map(filter(all, x => rrm.clear(r.band, x.members, states) && !rrm.barred(shut, r.band, x.members, wall) && !closed(r, x.members, at)), x => ({ ...x, width: r.wide }));
 }
 
 // home is the one block a radio that can't scan knows to go to (0120):
@@ -1656,7 +1672,7 @@ function table(at) {
 	}
 	for (let name, r in radios) {
 		let these = filter(list, x => x.band == r.band && !x.stale);
-		let b = rrm.best_of([...targets(r, these, blot), ...far_targets(r, these, at, blot)], close(r.band));
+		let b = rrm.best_of([...targets(r, these, blot, at), ...far_targets(r, these, at, blot)], close(r.band));
 		for (let x in these)
 			x.best = x.channel == b?.channel;
 	}
@@ -1804,10 +1820,12 @@ function switch_to(r, to, at, radar, back, width, pre) {
 	} else if (args) {
 		bus.call(`hostapd.${r.bss}`, 'switch_chan', args);
 		err = bus.error();
+		if (err)
+			err = 'hostapd or the driver refused the switch: ' + lc(err);
 	}
 	if (err) {
 		note('%s: cannot move from channel %d to %d: %s', r.band, r.channel, to, err);
-		end_claim(r, 'failed');
+		end_claim(r, 'failed', null, err);
 		return;
 	}
 	let m = r.claim.move;
@@ -1874,6 +1892,7 @@ function follow(at) {
 			continue;
 		}
 		a.move.state = 'failed';
+		a.move.said = st?.status == 'ENABLED' ? 'its radar check did not end there' : 'the radio did not come up after its radar check';
 		a.move.at = time();
 		rrm.bar(shut, band, rrm.covers(band, a.to, a.width), time());
 		delete away[band];
@@ -1904,8 +1923,13 @@ function pre_start(r, c, at, back) {
 		log('%s: the scan radio listens for radar on channel %d at %d MHz first; the radio serves on meanwhile', r.band, c.to, args.bandwidth);
 		return 'started';
 	}
-	if (a?.started == false)
+	if (a?.started == false) {
+		// The radar survey's look (0490) gives way to a move: it is asked
+		// again at the next hello.
+		if (index(a.id ?? '', 'survey-') == 0)
+			bus.call('airscan', 'precheck_done', { id: a.id });
 		return 'busy';
+	}
 	note('%s: the scan radio cannot check channel %d for radar: %s', r.band, c.to, a?.error ?? bus.error() ?? 'airscan does not answer');
 	return 'no';
 }
@@ -1942,7 +1966,7 @@ function pre_follow(r, c, at) {
 		rrm.bar(shut, r.band, members, time());
 	note('%s: the scan radio\'s check of channel %d %s', r.band, c.to,
 		radar ? 'found radar: the block is left alone for a day' : sprintf('ended without it (%s)', mine ? st.state : 'no longer under way'));
-	end_claim(r, 'failed');
+	end_claim(r, 'failed', null, radar ? 'the scan radio found radar there' : 'the scan radio did not finish its radar check');
 }
 
 // keep_said logs what a channel kept for a client asks of a radio (0411),
@@ -2007,7 +2031,7 @@ function decide(at, list) {
 		blot ??= blotted(at);
 		let cur = filter(rrm.blocks(these, r.band, r.width, blot), x => index(x.members, r.channel) >= 0)[0];
 		let dark = blind(r);
-		let to = dark ? home(r, blot) : targets(r, these, blot);
+		let to = dark ? home(r, blot) : targets(r, these, blot, at);
 		let far = dark ? [] : far_targets(r, these, at, blot);
 		let wide = dark ? [] : wide_targets(r, these, at, blot);
 		let c = r.claim;
@@ -2016,7 +2040,8 @@ function decide(at, list) {
 		if (k?.to != null && c?.move?.why != 'keep') {
 			if (c)
 				end_claim(r, 'withdrawn');
-			if (!cooling(r.band) && !length(others) && at - (claimed[r.band] ?? -SETTLE) >= SETTLE)
+			if (!cooling(r.band) && !length(others) && at - (claimed[r.band] ?? -SETTLE) >= SETTLE &&
+			    !rrm.refused(moves, r.band, rrm.covers(r.band, k.to, r.width), time()))
 				claim(r, at, k.to, 'keep', cur?.cost ?? 0, false, false);
 			continue;
 		}

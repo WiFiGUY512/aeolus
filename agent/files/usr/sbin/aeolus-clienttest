@@ -223,7 +223,11 @@ function free() {
 	let from = now(), lends = can('lend'), most = within(FREE_WAIT);
 	while (now() - from < most) {
 		if (lends) {
-			if (bus.call('airscan', 'lend', { seconds: LOAN, to: 'an Aeolus client test' })?.lent) {
+			let got = bus.call('airscan', 'lend', { seconds: LOAN, to: 'an Aeolus client test' });
+			// The radar survey's look (0490) gives way to a test.
+			if (got?.lent === false && index(got.to ?? '', '(survey-') >= 0)
+				bus.call('airscan', 'precheck_done');
+			if (got?.lent) {
 				// The radio is free once airscan says it is lent, not
 				// before: a loan it does not come to is given up, and asked
 				// for again.

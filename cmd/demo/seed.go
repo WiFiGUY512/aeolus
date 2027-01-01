@@ -56,7 +56,7 @@ var settings = []struct {
 	values          map[string]any
 }{
 	{19 * 24 * time.Hour, "locations", orgNode, "Country, and channels chosen by the APs", map[string]any{
-		"system.country": "US", "radio.2g.channel": "auto", "radio.5g.channel": "auto", "radio.6g.channel": "auto", "radio.2g.width": 20}},
+		"system.country": "US", "radio.2g.channel": "auto", "radio.5g.channel": "auto", "radio.6g.channel": "auto", "radio.2g.width": 20, "system.radar_survey": true}},
 	{19 * 24 * time.Hour, "locations", orgNode, "Let the APs move channels and set their power", map[string]any{
 		"rrm.enabled": true, "apc.enabled": true}},
 	{9 * 24 * time.Hour, "services", "standard", "Ask phones onto 5 GHz where they hear it well", map[string]any{
@@ -584,6 +584,7 @@ func report(s *seeder, i int) {
 	if a.scanRadio() {
 		st["rrm"].(map[string]any)["listens"] = "scan-radio"
 		st["scan_radio"] = map[string]any{"state": "clients", "looked_ago": 37, "networks": len(others), "heals": 0, "heal_failed": 0}
+		st["radar"] = map[string]any{"state": "waiting"}
 	}
 	if cls == nil {
 		st["clients"] = []any{}
@@ -659,6 +660,23 @@ func history(s *seeder) {
 		}
 	}
 	s.must(m.conds.RecordMinutes(rms, cms))
+	// Two weeks of the radar survey (0490): radar on the blocks weather radar
+	// uses, now and then.
+	for k, a := range aps {
+		if !a.scanRadio() {
+			continue
+		}
+		var looks []conditions.RadarLook
+		for i, low := 14*24*6-1, 0; i > 0; i, low = i-1, (low+1)%4 {
+			l := conditions.RadarLook{At: now.Add(-time.Duration(i) * 10 * time.Minute).Unix(), Low: []int{52, 100, 116, 132}[low], Seconds: 50}
+			l.High = l.Low + 12
+			if l.Low == 116 && (i+k*131)%397 < 4 {
+				l.Hit, l.Seconds = true, 21
+			}
+			looks = append(looks, l)
+		}
+		s.must(m.conds.RecordRadar(hierarchy.NodeID(a.id), looks))
+	}
 	// Alerts that came and went.
 	for _, x := range []struct {
 		ap                    int

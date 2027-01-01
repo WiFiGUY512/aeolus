@@ -2591,6 +2591,18 @@ function ble(a, intent, keep) {
 	keep['aeolus_ble'] = true;
 }
 
+// radar_survey has aeolus-radar listen for radar on the DFS channels the AP
+// is not using (0490), where the config says to. It is idle without its
+// section, and on an AP with no scan radio it says so.
+function radar_survey(a, intent, keep) {
+	if (intent.system?.radar_survey !== true) {
+		delete a.aeolus_radar;
+		return;
+	}
+	put(a, 'aeolus_radar', 'radar', { enabled: 1 });
+	keep['aeolus_radar'] = true;
+}
+
 // way_out names the internet to the prober (0142): what the AP asks, to say
 // whether the internet answers and how long it takes, where the config
 // names one. With none there is no section, and nothing of the internet is
@@ -3440,6 +3452,7 @@ function render(intent, current, facts) {
 		push(needs, 'tcpdump-mini');
 	own_name(cfg.aeolus, intent, keep);
 	ble(cfg.aeolus, intent, keep);
+	radar_survey(cfg.aeolus, intent, keep);
 	way_out(cfg.aeolus, intent, keep);
 	steer(cfg.aeolus, intent, keep);
 	for (let k in keys(cfg.aeolus))

@@ -1,0 +1,21 @@
+blocks [ [ 52, 56, 60, 64 ], [ 100, 104, 108, 112 ], [ 116, 120, 124, 128 ], [ 132, 136, 140, 144 ] ]
+blocks, 144 not allowed [ [ 52, 56, 60, 64 ], [ 100, 104, 108, 112 ], [ 116, 120, 124, 128 ], [ 132, 136 ], [ 140 ] ]
+blocks, 116 to 128 not allowed, nor 56 [ [ 52 ], [ 60, 64 ], [ 100, 104, 108, 112 ], [ 132, 136, 140, 144 ] ]
+blocks, none [ ] [ ]
+blocks, 52 to 64 with no radar [ [ 100, 104, 108, 112 ], [ 116, 120, 124, 128 ], [ 132, 136, 140, 144 ] ]
+used [ [ 5490, 5530 ] ], nothing [ ]
+open [ true, false, true, true ]
+open, radar on 120 [ true, false, false, true ]
+open beside a 160 MHz radio on 36 to 64 false
+open beside a radio on 36 to 48 true
+next, none looked at [ 52, 56, 60, 64 ]
+next [ 116, 120, 124, 128 ]
+next, all closed null
+room true, just true, a scan due false, a sweep due false, scanning false, lent false, checking false, no times false, nothing false
+ever true, scans each minute false
+ask { "freq": 5260, "center_freq1": 5290, "width": 80, "hold": 1, "id": "survey-7" }
+ask { "freq": 5660, "center_freq1": 5670, "width": 40, "hold": 1, "id": "survey-7" }
+ask { "freq": 5700, "center_freq1": 5700, "width": 20, "hold": 1, "id": "survey-7" }
+hit true, none false, elsewhere false
+ours true false false
+kept 24, from 7 to 30

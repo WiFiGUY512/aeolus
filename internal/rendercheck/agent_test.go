@@ -771,6 +771,13 @@ func TestAgentMDNS(t *testing.T) {
 	agentPrints(t, "mdns", "the AP answers for its name")
 }
 
+// TestAgentRadar runs the agent's test of the radar survey (0490): the
+// blocks it listens on, those left alone, when it has room, and what it
+// makes of what it heard; radar.out is what it must print.
+func TestAgentRadar(t *testing.T) {
+	agentPrints(t, "radar", "radar is listened for")
+}
+
 // TestAgentCapture runs the agent's test of the captures it keeps of
 // attempts that fail (0135, 0146): what is read of hostapd's rings, the
 // frames made of it, a ring of frames, and the file Wireshark opens;

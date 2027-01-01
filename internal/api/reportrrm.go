@@ -167,7 +167,8 @@ type apcEvent struct {
 // checking (listening for radar on a DFS channel before it sends there,
 // 0120), moved, yielded (to AP's claim), withdrawn or failed; and when it
 // came to that, in Unix seconds. Clients is what came of a move made for
-// the clients its radio had (0265).
+// the clients its radio had (0265). Said is why one failed, as hostapd or the
+// AP put it.
 type rrmMove struct {
 	Band    string       `json:"band"`
 	From    int          `json:"from"`
@@ -176,6 +177,7 @@ type rrmMove struct {
 	State   string       `json:"state"`
 	At      int64        `json:"at"`
 	AP      string       `json:"ap,omitempty"`
+	Said    string       `json:"said,omitempty"`
 	Clients *moveClients `json:"clients,omitempty"`
 }
 
@@ -313,8 +315,8 @@ func (r *rrmState) check() error {
 	}
 	for _, m := range r.Moves {
 		if !bands[m.Band] || m.From < 0 || m.From > 233 || m.To < 1 || m.To > 233 || !rrmWhys[m.Why] || !rrmEnds[m.State] || m.At < 0 ||
-			(m.AP != "" && !apIDRE.MatchString(m.AP)) || !m.Clients.ok() {
-			return badRequest("rrm: at most 16 moves, each a band, the channels from and to, why (start, shared, better, interference, radar, own, wide or keep), what came of it (announced, checking, moved, yielded, withdrawn or failed), when, the AP it yielded to, and its clients: up to 4096, as many as followed, joined again and are gone")
+			(m.AP != "" && !apIDRE.MatchString(m.AP)) || !m.Clients.ok() || len(m.Said) > 200 || !printable(m.Said) {
+			return badRequest("rrm: at most 16 moves, each a band, the channels from and to, why (start, shared, better, interference, radar, own, wide or keep), what came of it (announced, checking, moved, yielded, withdrawn or failed), when, the AP it yielded to, why it failed (at most 200 printable characters), and its clients: up to 4096, as many as followed, joined again and are gone")
 		}
 	}
 	for _, b := range r.Advertised {

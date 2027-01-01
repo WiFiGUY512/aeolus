@@ -255,6 +255,9 @@ type stateReport struct {
 	Health *apHealth `json:"health,omitempty"`
 	// Its scan radio, where it has one (0126).
 	ScanRadio *scanRadioState `json:"scan_radio,omitempty"`
+	// Radar heard on the DFS channels it is not using, where it listens for
+	// it (0490).
+	Radar *radarState `json:"radar,omitempty"`
 	// Its radios whose firmware crashed, while its log holds it (0310).
 	FWCrashes []fwCrash `json:"fw_crashes,omitempty"`
 	// The libraries a process holds two builds of at once (0317).
@@ -541,6 +544,9 @@ func (st *stateReport) check() error {
 	if err := st.ScanRadio.check(); err != nil {
 		return err
 	}
+	if err := st.Radar.check(); err != nil {
+		return err
+	}
 	if err := st.Airscan.check(); err != nil {
 		return err
 	}
@@ -620,6 +626,10 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request, c apCall) error {
 	}
 	// Its radios' beacons, for the beacons alert's half hour (0339).
 	if err := s.conds.RecordBeacons(c.ap, req.beacons()); err != nil {
+		return err
+	}
+	// What its radar survey heard (0490).
+	if err := s.conds.RecordRadar(c.ap, req.Radar.kept(time.Now())); err != nil {
 		return err
 	}
 	// The first report after an hour ended gives that hour's account of

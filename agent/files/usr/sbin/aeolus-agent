@@ -106,6 +106,8 @@ const STEER_STALE = 60;                       // seconds after which that is old
 const UNSERVED = '/var/run/aeolus/unserved.json';   // the clients heard asking for a network here that are on none, as aeolus-journey keeps them (0410)
 const UNSERVED_STALE = 60;                    // seconds after which that is old: the daemon writes at every look, ten seconds apart
 const FWCRASH = '/var/run/aeolus/fwcrash.json';   // what the kernel's log said of firmware crashes, kept past its ring (0310)
+const RADAR = '/var/run/aeolus/radar.json';   // how the radar survey does, and what it heard (0490)
+const RADAR_STALE = 120;     // seconds after which the survey's word is old: its daemon writes it each 15
 const BLE = '/var/run/aeolus/ble.json';       // how the lending of the Bluetooth radio to Home Assistant does (0156)
 const BLE_STALE = 30;                         // seconds after which that is old: the daemon writes every second
 const AIRSCAN_CLIENTS = '/tmp/airscan/clients.json';   // the clients the scan radio hears, each with the BSSID it talks through (airscan, 0160)
@@ -3040,7 +3042,8 @@ function scan_radio_state() {
 	let st = bus.call('airscan', 'status');
 	if (type(st) != 'object')
 		return { state: fs.access('/var/run/aeolus/clienttest/stopped') ? 'lent' : 'missing' };
-	let out = { state: SCAN_STATES[st.state] ?? 'waiting' };
+	// Listening for radar for the survey (0490), which airscan has as lent.
+	let out = { state: index(st.precheck?.id ?? '', 'survey-') == 0 ? 'radar' : SCAN_STATES[st.state] ?? 'waiting' };
 	let b = bus.call('airscan', 'bss');
 	if (type(b?.list) == 'array' && type(b.time) == 'int' && b.time > 0) {
 		out.networks = length(b.list);
@@ -3052,6 +3055,26 @@ function scan_radio_state() {
 		if (st.heal.last > 0)
 			out.healed_ago = max(0, time() - st.heal.last);
 	}
+	return out;
+}
+
+// radar_state is how the radar survey does (0490), where the config has it
+// on: what it is doing, as aeolus-radar says it, and its latest looks, each
+// when it began, the block's lowest and highest channel, how long it
+// listened and whether it found radar. stopped where the daemon says
+// nothing, no-radio on an AP with no airscan. Null where it is off.
+function radar_state() {
+	if (cursor().get('aeolus', 'aeolus_radar', 'enabled') != '1')
+		return null;
+	if (!fs.access('/usr/sbin/airscan'))
+		return { state: 'no-radio' };
+	let r = read_json(RADAR);
+	if (type(r?.at) != 'int' || time() - r.at > RADAR_STALE || type(r.state) != 'string')
+		return { state: 'stopped' };
+	let out = { state: r.state, looks: slice(filter(type(r.looks) == 'array' ? r.looks : [],
+		l => type(l?.at) == 'int' && type(l.low) == 'int' && type(l.high) == 'int' && type(l.seconds) == 'int'), 0, 24) };
+	if (type(r.why) == 'string')
+		out.why = r.why;
 	return out;
 }
 
@@ -3420,6 +3443,10 @@ function state_report(running) {
 	let scan = scan_radio_state();
 	if (scan)
 		report.scan_radio = scan;
+	// Radar heard on the DFS channels it is not using (0490).
+	let rs = radar_state();
+	if (rs)
+		report.radar = rs;
 	// What the scan radio found of other APs, and their clients (0160).
 	let air = airscan_state();
 	if (air)

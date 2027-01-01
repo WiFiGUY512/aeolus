@@ -303,6 +303,8 @@ func TestStateReports(t *testing.T) {
 					// What came of it for its clients (0265).
 					"clients": map[string]any{"clients": 12, "kept": 10, "back": 1, "gone": 1}},
 				map[string]any{"band": "5g", "from": 157, "to": 44, "why": "better", "state": "yielded", "at": 1791224000, "ap": "ap-2005b6df64e0"},
+				// One that failed, and why.
+				map[string]any{"band": "5g", "from": 149, "to": 165, "why": "better", "state": "failed", "at": 1791224050, "said": "hostapd or the driver refused the switch: not supported"},
 				// To a DFS channel after a look, listening for radar (0120);
 				// and off one where radar was found.
 				map[string]any{"band": "5g", "from": 44, "to": 100, "why": "better", "state": "checking", "at": 1791224100},
@@ -484,6 +486,7 @@ func TestStateReports(t *testing.T) {
 		"rrm move why":     {"version": 1, "rrm": map[string]any{"moves": []any{map[string]any{"band": "2g", "from": 11, "to": 6, "why": "bored", "state": "moved"}}}},
 		"rrm move to":      {"version": 1, "rrm": map[string]any{"moves": []any{map[string]any{"band": "2g", "from": 11, "to": 0, "why": "shared", "state": "moved"}}}},
 		"rrm move ap":      {"version": 1, "rrm": map[string]any{"moves": []any{map[string]any{"band": "2g", "from": 11, "to": 6, "why": "shared", "state": "yielded", "ap": "office"}}}},
+		"rrm move said":    {"version": 1, "rrm": map[string]any{"moves": []any{map[string]any{"band": "5g", "from": 149, "to": 165, "why": "better", "state": "failed", "said": "no\nentry"}}}},
 		"deaf why":         {"version": 1, "rrm": map[string]any{"cannot_scan": []any{map[string]any{"band": "5g", "channel": 108, "why": "tired", "ago": 1}}}},
 		"deaf channel":     {"version": 1, "rrm": map[string]any{"cannot_scan": []any{map[string]any{"band": "5g", "channel": 0, "why": "dfs", "ago": 1}}}},
 		"deaf home":        {"version": 1, "rrm": map[string]any{"cannot_scan": []any{map[string]any{"band": "5g", "channel": 108, "why": "dfs", "ago": 1, "home": 300}}}},

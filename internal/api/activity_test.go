@@ -282,6 +282,12 @@ func TestActivityChannelSaidOnce(t *testing.T) {
 	if got := say(cur); got != "rrm: 5 GHz: moved from channel 36 to 149: another rates better" {
 		t.Errorf("moved by RRM: %q", got)
 	}
+	// One that failed says why, where the AP does.
+	cur = report(36, []rrmMove{{Band: "5g", From: 36, To: 165, Why: "better", State: "failed", At: now.Add(-time.Minute).Unix(), Said: "hostapd or the driver refused the switch: not supported"}})
+	cur.Uptime += 300
+	if got := say(cur); got != "rrm: 5 GHz: could not move from channel 36 to 165: hostapd or the driver refused the switch: not supported" {
+		t.Errorf("failed by RRM: %q", got)
+	}
 	cur = report(149, nil)
 	cur.Uptime += 300
 	if got := say(cur); got != "channel: 5 GHz moved from channel 36 to 149" {

@@ -305,6 +305,7 @@ func TestMigrateTimesKept(t *testing.T) {
 	exec(`DROP TABLE wired_hosts`)
 	exec(`DROP TABLE maintenance_spells`)
 	exec(`DROP TABLE heard_clients`)
+	exec(`DROP TABLE radar_looks`) // 0490
 	for _, table := range []string{"usage", "usage_hours"} {
 		for _, col := range []string{"c2g", "c5g", "c6g"} {
 			exec(`ALTER TABLE ` + table + ` DROP COLUMN ` + col)

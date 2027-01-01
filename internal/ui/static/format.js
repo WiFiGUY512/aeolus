@@ -26,6 +26,7 @@ const SYSTEM = {
 	'management.gateway': 'Gateway', 'management.dns': 'DNS',
 	'captures': 'Capture failed joins',
 	'mdns': 'mDNS for its hostname',
+	'radar_survey': 'Radar survey',
 	'ble_proxy': 'Bluetooth for Home Assistant',
 	'iot_radio.thread': 'Thread border router', 'iot_radio.thread_rest': 'Thread for a home hub',
 	'iot_radio.zigbee': 'Zigbee coordinator', 'iot_radio.zigbee_tcp': 'Zigbee for a home hub', 'iot_radio.allowed': 'Addresses let in',
@@ -176,6 +177,7 @@ const TIPS = {
 	'system.country': 'The country the APs are in. It decides the channels and the power their radios may use, and 6 GHz does not start without it. Changing it restarts the Wi-Fi once.',
 	'system.hostname': 'What DHCP, DNS, LLDP and the AP’s own log call it. Its name in Aeolus is apart: changing one leaves the other.',
 	'system.mdns': 'The AP answers for its hostname under .local, as arista1.local, on the network it is managed on, so you can open it by name without a DNS entry. It does not pass other devices’ names between VLANs. Turn off if something else answers for that name.',
+	'system.radar_survey': 'The scan radio listens for radar on the DFS channels the AP is not using, 50 seconds at a time between its normal scans, to show over weeks which are hit. Results are under Radios, Scan radio. Leave off unless you want to know: radar heard closes those channels to this AP for 30 minutes.',
 	'network.*.ssid': 'The name people pick from their device’s list of Wi-Fi networks.',
 	'network.*.security': 'How a device proves it may join. WPA2/WPA3 suits most places: newer devices use WPA3, older ones WPA2. 6 GHz takes WPA3 or OWE only. Enterprise signs each person in with an account of their own, through a RADIUS server.',
 	'network.*.passphrase': 'The password every device types to join. Twelve characters or more is wise. Changed, every device must be given the new one.',
@@ -807,14 +809,14 @@ export const speedShort = (m) => (m >= 1000 ? `${m / 1000}G` : `${m}M`);
 
 // scanWord is what airscan says its scan radio is doing (0126), in a word,
 // as the AP's report names it (internal/api/health.go's scanStates).
-const SCAN_WORDS = { clients: 'listening', bss: 'looking', spectral: 'sweeping', lent: 'lent', idle: 'idle',
+const SCAN_WORDS = { clients: 'listening', bss: 'looking', spectral: 'sweeping', lent: 'lent', radar: 'radar survey', idle: 'idle',
 	healing: 'bringing back', waiting: 'no radio', missing: 'not answering' };
 export function scanWord(state) {
 	return SCAN_WORDS[state] || state || 'scanning';
 }
 
 // scanDoing is the same, said in full.
-const SCAN_DOING = { idle: 'between jobs', clients: 'looking at clients', bss: 'looking for networks', spectral: 'sweeping the spectrum', lent: 'lent to a client test',
+const SCAN_DOING = { idle: 'between jobs', clients: 'looking at clients', bss: 'looking for networks', spectral: 'sweeping the spectrum', lent: 'lent to a client test', radar: 'listening for radar',
 	healing: 'its driver being bound again', waiting: 'no radio for it', missing: 'airscan does not answer' };
 export const scanDoing = (state) => SCAN_DOING[state] || state || 'unknown';
 

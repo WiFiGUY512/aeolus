@@ -622,6 +622,10 @@ func movesChanged(prevAt, now time.Time, old, cur *rrmState, name func(hierarchy
 			e = at("rrm", "%s: no longer moves from channel %d to %d: its reason went", band, m.From, m.To)
 		case "failed":
 			e = at("rrm", "%s: could not move from channel %d to %d", band, m.From, m.To)
+			if m.Said != "" {
+				e = at("rrm", "%s: could not move from channel %d to %d: %s", band, m.From, m.To, m.Said)
+				d["said"] = m.Said
+			}
 			d["severity"] = "warning"
 		default:
 			e = at("rrm", "%s: the move from channel %d to %d: %s", band, m.From, m.To, m.State)

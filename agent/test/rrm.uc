@@ -324,6 +324,23 @@ let states = rrm.dfs_states(iw);
 for (let c in sort(keys(states), (x, y) => int(x) - int(y)))
 	printf('dfs state %s %J\n', c, states[c]);
 printf('dfs states of nothing %J\n', rrm.dfs_states(null));
+
+// The channels an AP may not start to send on: one turned off, and those
+// marked No IR, as iw printed them on the R7800 on 2027-01-01. 6 GHz's own
+// channels of the same numbers are none of them.
+printf('silent %J, nothing known %J\n', rrm.silent(iw + '\n' + join('\n', [
+	'Band 2:',
+	'\t* 5825 MHz [165] ',
+	'\t  Maximum TX power: 30.0 dBm',
+	'\t  Channel widths: 20MHz HT40- HT40+ VHT80 VHT160',
+	'\t* 5845 MHz [169] ',
+	'\t  Maximum TX power: 27.0 dBm',
+	'\t  No IR',
+	'\t  Channel widths: 20MHz HT40- HT40+ VHT80 VHT160',
+	'Band 4:',
+	'\t* 6815 MHz [173] ',
+	'\t  No IR',
+])), rrm.silent(null));
 printf('clear: free to check %J, a long check %J, radar found %J, not allowed %J\n',
 	rrm.clear('5g', [100, 104], states), rrm.clear('5g', [116, 120], states), rrm.clear('5g', [132, 136], states), rrm.clear('5g', [140, 144], states));
 printf('clear: checked %J, no radar there %J, outside radar %J, nothing known %J\n',
@@ -392,6 +409,16 @@ show('better, not left', rrm.wanted(ch(1, 60, ['ap-000000000002']), [ch(1, 60, [
 show('interference, back where it left', rrm.wanted(ch(1, 80, []), [ch(1, 80, []), ch(6, 20, [])], [], two, 20, 0.7, false, lately('2g')));
 show('just started, back where it left', rrm.wanted(ch(1, 30, ['ap-000000000002']), [ch(1, 30, ['ap-000000000002']), ch(6, 25, ['ap-000000000002'])], [], two, 20, null, true, lately('2g')));
 show('back where it left, no rule', rrm.wanted(ch(1, 60, ['ap-000000000002']), [ch(1, 60, ['ap-000000000002']), ch(6, 20, ['ap-000000000002'])], [], two, 20, null, false));
+// A block the radio's moves to failed twice running is left alone for a day;
+// one failure, or one since it got there, is not enough.
+let tried = (...list) => map(list, x => ({ band: '5g', from: 149, to: 165, why: 'better', state: x[0], at: wall - x[1] }));
+printf('refused: once %J, twice %J, twice a day ago %J, got there since %J, withdrawn between %J, another block %J, another band %J, nothing %J\n',
+	rrm.refused(tried(['failed', 900]), '5g', [165, 169], wall), rrm.refused(tried(['failed', 1900], ['failed', 900]), '5g', [165, 169], wall),
+	rrm.refused(tried(['failed', 90000], ['failed', 87000]), '5g', [165, 169], wall),
+	rrm.refused(tried(['failed', 1900], ['failed', 900], ['moved', 100]), '5g', [165, 169], wall),
+	rrm.refused(tried(['failed', 1900], ['withdrawn', 1200], ['failed', 900]), '5g', [165, 169], wall),
+	rrm.refused(tried(['failed', 1900], ['failed', 900]), '5g', [157, 161], wall),
+	rrm.refused(tried(['failed', 1900], ['failed', 900]), '2g', [165], wall), rrm.refused(null, '5g', [165], wall));
 printf('blocks 40 visits %J\n', map(rrm.blocks([{ channel: 36, cost: 1, visits: 3 }, { channel: 40, cost: 1, visits: 1 }, { channel: 44, cost: 1 }, { channel: 48, cost: 1, visits: 2 }], '5g', 40), x => x.visits));
 
 // What a hello says of a radio's load (0207), from the AP's last minute
