@@ -151,6 +151,12 @@ start_service() {
 		instance gateway /usr/sbin/aeolus-gateway
 	fi
 
+	# The AP's own name under .local, answered for on the network it is
+	# managed on (0488). It needs ucode's socket module.
+	if [ -x /usr/sbin/aeolus-mdns ] && [ -e /usr/lib/ucode/socket.so ] && starts /usr/sbin/aeolus-mdns; then
+		instance mdns /usr/sbin/aeolus-mdns
+	fi
+
 	# What restarts the AP when a hung driver keeps the kernel's network
 	# lock (0473). It is plain shell, so it needs no module.
 	if [ -x /usr/sbin/aeolus-unstick ]; then

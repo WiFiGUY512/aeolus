@@ -206,8 +206,12 @@ export async function spectrumSection(ctx, at, rows, band) {
 	});
 
 	// Busy: the middle AP's reading on each channel, the busiest's on
-	// pointing at it.
+	// pointing at it. The numbers are a trace of their own, all upright and
+	// one size, for the room a channel has at the chart's width, or none
+	// where that is too little to read: a bar's own text turns on its side
+	// where it does not fit, and leaves the rest.
 	const traces = [...humps];
+	let fit;
 	if (strip) {
 		const mid = (c) => {
 			const l = by.get(c).map((x) => x.busy).sort((a, b) => a - b);
@@ -217,11 +221,19 @@ export async function spectrumSection(ctx, at, rows, band) {
 		const mids = rated.map(mid), busyC = series(7), ink = token('ink');
 		traces.push({ type: 'bar', name: 'Busy', showlegend: false, yaxis: 'y2', x: rated.map((c) => mhz(band, c)), y: rated.map(() => 1), base: 0, width: rated.map(() => 18),
 			marker: { color: mids, cmin: 0, cmax: 60, colorscale: [[0, alpha(busyC, 0.1)], [1, alpha(busyC, 0.95)]], line: { width: 0 } },
-			text: mids.map((m) => `${Math.round(m)}%`), textposition: 'inside', insidetextanchor: 'middle', textfont: { size: 11, color: mids.map((m) => (m > 35 ? '#fff' : ink)) },
 			hovertext: rated.map((c, i) => {
 				const n = by.get(c).length, b = most(c);
 				return `channel ${c}: ${Math.round(mids[i])}% busy${n > 1 ? `, the middle of ${n} APs; ${b.busy}% at ${b.ap}, the busiest` : ` at ${b.ap}`}`;
 			}), hoverinfo: 'text' });
+		const said = mids.map((m) => String(Math.round(m)));
+		const numbers = { type: 'scatter', mode: 'text', name: 'Busy', showlegend: false, yaxis: 'y2', x: rated.map((c) => mhz(band, c)), y: rated.map(() => 0.5),
+			text: said, textfont: { size: 11, color: mids.map((m) => (m > 35 ? '#fff' : ink)) }, hoverinfo: 'skip' };
+		traces.push(numbers);
+		fit = (width) => {
+			const size = Math.min(11, Math.floor(((width - LEFT - 20) * 20 / span) * 0.8));
+			numbers.textfont.size = Math.max(8, size);
+			numbers.text = size >= 8 ? said : [];
+		};
 	}
 	if (humps.length || strip)
 		panels.push(h('section', { class: 'panel', title: HOW },
@@ -229,12 +241,12 @@ export async function spectrumSection(ctx, at, rows, band) {
 				`${bandName(band)}: our blocks shaded; ${plural(heardRadios.length, 'radio')} heard${nets.length > heardRadios.length ? ` (${nets.length} networks)` : ''}, by how strongly; how busy each channel is, under it. `, link(`${base}/radios/scan`, 'Scan radio'), ' · ', link(`${base}/radios/airspace`, 'Networks heard'))),
 			chart({
 				key: `spectrum-air-${band}`, span: band, name: `spectrum-air-${band}`, label: `What is on the air on ${bandName(band)}`,
-				height: strip ? 330 : 280, traces,
+				height: strip ? 330 : 280, traces, fit,
 				layout: {
-					hovermode: 'closest', shapes, annotations, uniformtext: { minsize: 9, mode: 'hide' },
+					hovermode: 'closest', shapes, annotations,
 					xaxis: { ...axis(band), ...(strip && { anchor: 'y2' }) },
 					yaxis: yfixed({ domain: [low, 1], range: [FLOOR, top], dtick: 20, ticksuffix: ' dBm', rangemode: 'normal' }),
-					...(strip && { yaxis2: yfixed({ domain: [0, 0.13], range: [0, 1], tickvals: [0.5], ticktext: ['busy'], showgrid: false, fixedrange: true, rangemode: 'normal' }) }),
+					...(strip && { yaxis2: yfixed({ domain: [0, 0.13], range: [0, 1], tickvals: [0.5], ticktext: ['busy %'], showgrid: false, fixedrange: true, rangemode: 'normal' }) }),
 					legend: { y: -0.13, yanchor: 'top' },
 					margin: { l: LEFT, b: 56, t: 24 },
 				},

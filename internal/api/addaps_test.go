@@ -116,15 +116,15 @@ func TestAdoptAdded(t *testing.T) {
 	}
 	macs := []string{"02:00:00:00:77:99", "bc:ff:4d:02:26:7a"}
 	must(t, f.api.adds.begin(at, "griff", ""))
-	must(t, f.api.adoptAdded(at, macs, "griff", "", "", ""))
+	must(t, f.api.adoptAdded(at, macs, "griff", "", "", nil, ""))
 	if !f.log.Snapshot().Org.Locations.InIsolated(id) {
 		t.Fatal("with no site it left New APs")
 	}
-	if err := f.api.adoptAdded(at, macs, "claude", "nowhere", "", ""); err == nil {
+	if err := f.api.adoptAdded(at, macs, "claude", "nowhere", "", nil, ""); err == nil {
 		t.Error("adopted into a site that is not there")
 	}
 	site := f.log.Snapshot().Org.Locations.Root()
-	must(t, f.api.adoptAdded(at, macs, "griff", site, "Kitchen AP", ""))
+	must(t, f.api.adoptAdded(at, macs, "griff", site, "Kitchen AP", nil, ""))
 	if parent() != site || f.api.adds.all()[0].AP != string(id) {
 		t.Errorf("in %s, want %s: %+v", parent(), site, f.api.adds.all())
 	}
@@ -139,10 +139,10 @@ func TestAdoptAdded(t *testing.T) {
 			t.Errorf("another named %q: %d, want %d", name, code, want)
 		}
 	}
-	if err := f.api.adoptAdded(at, macs, "griff", site, "Kitchen AP", ""); err == nil {
+	if err := f.api.adoptAdded(at, macs, "griff", site, "Kitchen AP", nil, ""); err == nil {
 		t.Error("an AP adopted before was moved")
 	}
-	if err := f.api.adoptAdded(at, macs[:1], "griff", site, "", ""); err == nil {
+	if err := f.api.adoptAdded(at, macs[:1], "griff", site, "", nil, ""); err == nil {
 		t.Error("one that never enrolled")
 	}
 	for _, s := range []string{"nowhere", "landing-zone", string(id)} {

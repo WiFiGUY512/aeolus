@@ -2566,6 +2566,18 @@ function captures(a, intent, keep, facts, needs) {
 	keep['aeolus_journey'] = true;
 }
 
+// own_name holds aeolus-mdns from answering for the AP's hostname under
+// .local (0488), where the config says not to. It answers unless told
+// otherwise, so with it on there is no section.
+function own_name(a, intent, keep) {
+	if (intent.system?.mdns !== false) {
+		delete a.aeolus_mdns;
+		return;
+	}
+	put(a, 'aeolus_mdns', 'mdns', { enabled: 0 });
+	keep['aeolus_mdns'] = true;
+}
+
 // ble lends the AP's Bluetooth radio to Home Assistant (0156) where the
 // config says to: aeolus-ble is idle until its section says it is on. The
 // section is there whether or not the AP has such a radio; the daemon says
@@ -3426,6 +3438,7 @@ function render(intent, current, facts) {
 	// wait for it to be installed: it is had ahead.
 	if (facts?.tcpdump === false)
 		push(needs, 'tcpdump-mini');
+	own_name(cfg.aeolus, intent, keep);
 	ble(cfg.aeolus, intent, keep);
 	way_out(cfg.aeolus, intent, keep);
 	steer(cfg.aeolus, intent, keep);

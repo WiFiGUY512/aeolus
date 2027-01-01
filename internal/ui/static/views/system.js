@@ -27,7 +27,7 @@ const SECTIONS = [
 	['Client tests', ['system.speed_server', 'system.speed_server_remote']],
 	['SNMP', ['system.snmp.enabled', 'system.snmp.community', 'system.snmp.v3.user', 'system.snmp.v3.auth',
 		'system.snmp.v3.privacy', 'system.snmp.location', 'system.snmp.contact']],
-	['Agent', ['system.poll', 'system.ssh_keys']],
+	['Agent', ['system.poll', 'system.ssh_keys', 'system.mdns']],
 	// A capture of each attempt to come online that fails (0135).
 	['Troubleshooting', ['system.captures']],
 	// The DNS server whose own log says what a client looks up (0154).

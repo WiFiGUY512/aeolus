@@ -3,7 +3,8 @@
 // network is edited where it is shown (0048), but it lives in its service
 // folder (0013): an edit changes it there, for every location that uses that
 // folder, and the preview names every AP it reaches. Steering and
-// multicast-to-unicast are switched right on each network (0051), and what
+// multicast-to-unicast are switched right on each network (0051), as whether
+// it is broadcast here is (0489), and what
 // steering asked of clients here, and what came of it over a day or a
 // month, is shown below them (0138, 0139). A VXLAN transport picks one of
 // the tunnels set where it is being edited (0055). The Org's tab also shows
@@ -360,7 +361,7 @@ function networkCard(ctx, d, n, bandsHere, lib, reports, isAP, save, variants, p
 	const varies = !n.site && n.home.tree === 'locations' && Object.values(n.fields).some((r) => setHere(n, r));
 	const overrides = networkOverrides(ctx, n, variants);
 	return h('section', { class: 'panel netcard' },
-		h('h2', null, n.fields.ssid?.value || n.id, n.fields.enabled?.value === false && h('span', { class: 'chip idle' }, 'off'),
+		h('h2', null, airSwitch(ctx, n, live),
 			n.uncertain
 				? h('span', { class: 'chip warn', title: 'A profile used here could not be read, and this may be its network: it can be changed once the profile is read (0443)' }, 'unsure')
 				: n.site
@@ -714,8 +715,8 @@ const WAYS = [
 		'A client another AP hears more strongly by its probes (5 dB unless set), or that says it hears the network there more strongly (802.11k, asked where it is weak and no other AP hears it), and heard under -65 dBm here, is told to go there; so is one whose signal stays weak while the network has a better place for it. One that stays is put off, and kept off this AP for ten seconds unless set. One that comes straight back is left alone for half an hour, and longer each time it does so again. The APs tell one another how they hear clients by radio resource management.'],
 ];
 
-// switches is a network's steering and multicast to unicast (0051, 0138) as
-// a part of the page's save, where it is saved (0442): want is what each is
+// switches is a network's on and off (0489), its steering and its multicast
+// to unicast (0051, 0138) as a part of the page's save, where it is saved (0442): want is what each is
 // to be, by path, a value or UNSET; paint, what draws them again.
 function switches(ctx, n, save) {
 	const want = {};
@@ -731,12 +732,33 @@ function switches(ctx, n, save) {
 	const kv = (key) => (is('roaming.rrm') && is('roaming.btm')) || wayOn(key === 'suggest' ? 'sticky' : 'suggest');
 	const mcKey = (v) => (v === true ? 'all' : v === false ? 'none' : 'default');
 	const mcPath = `${prefix}multicast_to_unicast`;
+	// On the air unless set off (0489). What it would be with what is set
+	// here taken away, or null where that is not known: then it is set
+	// outright.
+	const airPath = `${prefix}enabled`;
+	const own = n.fields.enabled, airOn = own?.value !== false;
+	const airAbove = !setHere(n, own) || own.inherited_hidden ? null
+		: (own.inherited ?? (n.home.tree === 'locations' ? n.profile?.enabled?.value : undefined)) !== false;
 	const live = {
 		paint: () => paints.forEach((f) => f()),
 		onPaint: (f) => paints.push(f),
 		// on says whether a way is on, as drafted or set.
 		on: (key) => (`${prefix}steering.${key}` in want ? want[`${prefix}steering.${key}`] === true : wayOn(key)),
 		multicast: () => (mcPath in want ? mcKey(want[mcPath]) : mcKey(n.fields.multicast_to_unicast?.value)),
+		air: () => (airPath in want ? (want[airPath] === UNSET ? airAbove : want[airPath]) : airOn),
+		// setAir drafts the network on or off here: taking away what is set
+		// here where that does it, so it follows what is above again.
+		setAir(on) {
+			if (on === airOn) delete want[airPath];
+			else want[airPath] = airAbove === on ? UNSET : on;
+		},
+		// turn is the switch on the card: the network's form, where it is
+		// open, takes what it set.
+		turn(on) {
+			live.setAir(on);
+			live.paint();
+			save.changed(part, { [airPath]: on });
+		},
 		// set drafts a value, or, where it is what is set, none.
 		set(path, v) {
 			const k = path.slice(prefix.length);
@@ -762,7 +784,8 @@ function switches(ctx, n, save) {
 		// form cancelled), which its summary cannot say.
 		take: (values) => {
 			for (const [path, v] of Object.entries(values))
-				if (path === mcPath || WAYS.some(([key]) => path === `${prefix}steering.${key}`)) live.set(path, v);
+				if (path === airPath) live.setAir(v !== false);
+				else if (path === mcPath || WAYS.some(([key]) => path === `${prefix}steering.${key}`)) live.set(path, v);
 			live.paint();
 		},
 		summary: (values, seen) => [
@@ -770,22 +793,51 @@ function switches(ctx, n, save) {
 			h('ul', { class: 'becomes' }, Object.entries(values).map(([path, v]) => {
 				const k = path.slice(prefix.length);
 				const after = v === UNSET ? afterUnset(n, seen, path) : null;
+				if (path === airPath) return h('li', null, `Broadcast: ${airOn ? 'on' : 'off'} → ${airOn ? 'off' : 'on'}`, after && !atHome(n, after) ? ` (from ${place(ctx, after)})` : '');
 				if (k === 'multicast_to_unicast') return h('li', null, `Multicast to unicast: ${MULTICAST.find(([x]) => x === mcKey(n.fields[k]?.value))[1]} → ${MULTICAST.find(([x]) => x === mcKey(v === UNSET ? undefined : v))[1]}`);
 				const [key, label] = WAYS.find(([x]) => `steering.${x}` === k);
 				return h('li', null, `${label}: ${wayOn(key) ? 'on' : 'off'} → ${(v === UNSET ? after?.value === true : v === true) ? 'on' : 'off'}`,
 					after && !atHome(n, after) ? ` (from ${place(ctx, after)})` : '');
 			})),
-			Object.entries(values).some(([path, v]) => v === true && !path.endsWith('.hold_back') && path !== mcPath && !kv(path.split('.').pop())) &&
+			Object.entries(values).some(([path, v]) => v === true && !path.endsWith('.hold_back') && path !== mcPath && path !== airPath && !kv(path.split('.').pop())) &&
 				h('div', { class: 'sub' }, 'It also turns on 802.11k and 802.11v for the network, by which a client is asked.'),
 			h('div', { class: 'sub' }, n.home.reach(n)),
 		],
 		// The Wi-Fi restarts for multicast, and for a way that asks where
 		// 802.11k and 802.11v are not on already.
-		notes: (values) => (Object.keys(values).some((path) => path === mcPath || (!path.endsWith('.hold_back') && !kv(path.split('.').pop())))
-			? [h('div', { class: 'sub warn' }, RESTART)] : []),
+		notes: (values) => [
+			airPath in values && airOn && h('div', { class: 'sub warn' }, `The clients on ${ssidOf(n)} are disconnected on each AP listed.`),
+			Object.keys(values).some((path) => path === mcPath || path === airPath || (!path.endsWith('.hold_back') && !kv(path.split('.').pop())))
+				&& h('div', { class: 'sub warn' }, RESTART),
+		],
 	};
 	save.register(part);
 	return live;
+}
+
+// airSwitch turns a network on or off where its card is, a site, an AP or a
+// profile (0489), a draft of the page's save: live, where it may be changed.
+// Where it may not, it says what is in force. It is drawn with the SSID, and
+// off said after it. A test network has none: it is
+// on only while someone switches it on (0179).
+function airSwitch(ctx, n, live) {
+	const off = h('span', { class: 'chip idle' }, 'off');
+	const locked = whence(ctx, n, n.fields.enabled)?.textContent;
+	const sw = n.fields.test?.value !== true && h('button', {
+		type: 'button', class: 'switch', role: 'switch', 'aria-label': `Broadcast ${ssidOf(n)}`,
+		title: [`Whether ${ssidOf(n)} is broadcast ${n.home.tree === 'services' ? 'where this profile is used' : n.home.at}. Off keeps its settings.`, locked].filter(Boolean).join(' Cannot be changed here: '),
+		disabled: !live || lockedAbove(n, 'enabled'), onclick: () => live.turn(!live.air()),
+	});
+	const paint = () => {
+		const on = live ? live.air() : n.fields.enabled?.value !== false;
+		off.hidden = on;
+		if (!sw) return;
+		sw.classList.toggle('on', on);
+		sw.setAttribute('aria-checked', String(on));
+	};
+	paint();
+	live?.onPaint(paint);
+	return [sw, ssidOf(n), off];
 }
 
 // steeringRow switches each way of steering for a network in its service

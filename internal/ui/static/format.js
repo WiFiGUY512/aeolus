@@ -25,6 +25,7 @@ const SYSTEM = {
 	'management.vlan': 'VLAN', 'management.addressing': 'Addressing', 'management.address': 'Address',
 	'management.gateway': 'Gateway', 'management.dns': 'DNS',
 	'captures': 'Capture failed joins',
+	'mdns': 'mDNS for its hostname',
 	'ble_proxy': 'Bluetooth for Home Assistant',
 	'iot_radio.thread': 'Thread border router', 'iot_radio.thread_rest': 'Thread for a home hub',
 	'iot_radio.zigbee': 'Zigbee coordinator', 'iot_radio.zigbee_tcp': 'Zigbee for a home hub', 'iot_radio.allowed': 'Addresses let in',
@@ -109,7 +110,7 @@ const HINTS = {
 	'notify.webhook': 'A URL the manager POSTs each alert to, as JSON: for a chat or automation system of your own.',
 	'notify.severity': 'Critical sends only alerts where clients are, or will be, without service; warning adds what a person should look at; info sends everything.',
 	'notify.resolved': 'Also send a message when an alert’s cause is gone.',
-	'notify.email': 'Addresses each alert is mailed to, one a line, through the mail server under Mail server. Send a test from Problems, Alerts.',
+	'notify.email': 'Addresses each alert is mailed to, one a line, through the mail server under Mail server. Send test alert, under Health, Alerts, tries it.',
 	'notify.mute': 'Kinds of alert not sent from here, one a line, each by its name as an alert says it under Kind: offline, rogue, clock. They are still listed and kept.',
 	'system.mail.host': 'The site’s own mail server, by name or address: mail depends on nothing beyond the site.',
 	'system.mail.port': '587 unless set; 465 is usual with tls, 25 with none.',
@@ -172,7 +173,9 @@ export function hint(path) {
 // less is generally more". The schema's description, the whole of it, is
 // for the API; a field with no tip shows that.
 const TIPS = {
+	'system.country': 'The country the APs are in. It decides the channels and the power their radios may use, and 6 GHz does not start without it. Changing it restarts the Wi-Fi once.',
 	'system.hostname': 'What DHCP, DNS, LLDP and the AP’s own log call it. Its name in Aeolus is apart: changing one leaves the other.',
+	'system.mdns': 'The AP answers for its hostname under .local, as arista1.local, on the network it is managed on, so you can open it by name without a DNS entry. It does not pass other devices’ names between VLANs. Turn off if something else answers for that name.',
 	'network.*.ssid': 'The name people pick from their device’s list of Wi-Fi networks.',
 	'network.*.security': 'How a device proves it may join. WPA2/WPA3 suits most places: newer devices use WPA3, older ones WPA2. 6 GHz takes WPA3 or OWE only. Enterprise signs each person in with an account of their own, through a RADIUS server.',
 	'network.*.passphrase': 'The password every device types to join. Twelve characters or more is wise. Changed, every device must be given the new one.',

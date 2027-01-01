@@ -59,7 +59,7 @@ function inHand(a, may) {
 	const k = a.acknowledged;
 	// What went wrong, beside the button, which can be tried again (0443).
 	const msg = h('span', { class: 'error' });
-	return h('div', { class: 'sub' }, `In hand: ${k.by}, ${ago(k.at)}`, k.note && `: ${k.note}`,
+	return h('div', { class: 'sub' }, `Acknowledged: ${k.by}, ${ago(k.at)}`, k.note && `: ${k.note}`,
 		may && [' ', h('button', { type: 'button', class: 'button small', title: 'It needs attention again, and is sent like any other', onclick: async (e) => {
 			const trigger = e.currentTarget;
 			trigger.disabled = true;
@@ -71,7 +71,7 @@ function inHand(a, may) {
 				trigger.disabled = false;
 				msg.replaceChildren(` ${err.message}`);
 			}
-		} }, 'Take back'), msg]);
+		} }, 'Unacknowledge'), msg]);
 }
 
 // acknowledge asks, in an alert's own cell, for a note, and says the
@@ -85,7 +85,7 @@ function acknowledge(a, cell) {
 		trigger.disabled = true;
 		try {
 			await post('/v1/alerts/ack', { ap: a.ap, key: a.key, note: note.value.trim() });
-			flash(`${a.name}: in hand. It is no longer counted or sent; its end still is.`);
+			flash(`${a.name}: alert acknowledged. It is no longer counted or sent; its end still is.`);
 			redrawNow();
 		} catch (err) {
 			trigger.disabled = false;
@@ -93,7 +93,7 @@ function acknowledge(a, cell) {
 		}
 	};
 	cell.replaceChildren(h('span', { 'data-editing': true }, note, ' ',
-		h('button', { type: 'button', class: 'button small primary', onclick: go }, 'In hand'), ' ',
+		h('button', { type: 'button', class: 'button small primary', onclick: go }, 'Acknowledge'), ' ',
 		h('button', { type: 'button', class: 'button small', onclick: () => redrawNow() }, 'Cancel'), ' ', msg));
 	note.focus();
 }
@@ -115,7 +115,7 @@ function testSend(id, box) {
 			box.replaceChildren(h('span', { class: 'error' }, err.message));
 		}
 		b.disabled = false;
-	} }, 'Send a test');
+	} }, 'Send test alert');
 }
 
 // alertsTab draws the alerts under id; have, where given, is what the
@@ -130,7 +130,7 @@ export async function alertsTab(ctx, id, have) {
 	const tested = h('span', { class: 'sub' });
 	const summary = h('div', { class: 'alertsum' },
 		['critical', 'warning', 'info'].map((s) => h('span', { class: `chip ${SEVERITY[s][0]}` }, `${c[s] || 0} ${SEVERITY[s][1].toLowerCase()}`)),
-		c.acknowledged > 0 && h('span', { class: 'chip', title: 'Alerts a person has in hand: listed and kept, not counted or sent' }, `${c.acknowledged} in hand`),
+		c.acknowledged > 0 && h('span', { class: 'chip', title: 'Alerts a person has acknowledged: listed and kept, not counted or sent' }, `${c.acknowledged} acknowledged`),
 		c.maintenance > 0 && h('span', { class: 'chip', title: 'Alerts of APs in maintenance, and of what happened while one was: listed and kept, never sent' }, `${c.maintenance} in maintenance`),
 		// A test of where this folder's alerts go, for one who may set that.
 		mayAt('locations', id, 'configure') && h('span', { class: 'controls' }, testSend(id, tested), tested));
@@ -141,9 +141,9 @@ export async function alertsTab(ctx, id, have) {
 				h('tbody', null, list.map((a) => {
 					const may = mayAt('locations', a.ap, 'actions');
 					const act = h('td', { class: 'nowrap' });
-					// One that lasts and no one has in hand can be taken in hand.
+					// One that lasts and no one has acknowledged can be.
 					if (may && !a.acknowledged && !a.maintenance)
-						act.append(h('button', { type: 'button', class: 'button small', title: 'Say you have it in hand: it is no longer counted or sent', onclick: () => acknowledge(a, act) }, 'In hand…'));
+						act.append(h('button', { type: 'button', class: 'button small', title: 'Say you have seen it, with a note if you like: it stays listed, but is no longer counted or sent', onclick: () => acknowledge(a, act) }, 'Acknowledge…'));
 					// A rogue or a suspect can be marked known here, by an entry
 					// of its own on this folder (0417): a test AP, for a while.
 					const bssid = /^(rogue|rogue-wired):([0-9a-f]{2}(:[0-9a-f]{2}){5})$/.exec(a.key || '')?.[2];
@@ -151,7 +151,7 @@ export async function alertsTab(ctx, id, have) {
 						act.append(' ', h('button', { type: 'button', class: 'button small', title: 'Say what it is, and for how long it is known: it then raises no alert', onclick: () => markKnown(ctx, act, id, bssid, /"([^"]*)"/.exec(a.short || '')?.[1] || '') }, 'Mark known…'));
 					return h('tr', { class: a.maintenance || a.acknowledged ? 'maint' : a.severity },
 						h('td', null, a.maintenance ? h('span', { class: 'chip', title: `${SEVERITY[a.severity]?.[1] ?? a.severity}, not sent: ${a.maintenance_ended ? 'it happened while its AP was in maintenance' : 'its AP is in maintenance'}` }, 'Maintenance')
-							: a.acknowledged ? h('span', { class: 'chip', title: `${SEVERITY[a.severity]?.[1] ?? a.severity}, in hand` }, 'In hand') : chip(a.severity)),
+							: a.acknowledged ? h('span', { class: 'chip', title: `${SEVERITY[a.severity]?.[1] ?? a.severity}, acknowledged` }, 'Acknowledged') : chip(a.severity)),
 						h('td', null, link(whereOf(a), a.name)),
 						h('td', null, saidOf(a, journey(a), // Of maintenance that is over (0398), it says what happened in it.
 						a.maintenance && h('div', { class: 'sub' }, a.maintenance_ended ? `It ${a.maintenance}.` : `Its AP is ${a.maintenance}.`),
@@ -184,7 +184,7 @@ function historyPanel(list) {
 				h('tbody', null, list.map((a) => h('tr', { class: a.ended ? null : a.severity },
 					h('td', null, chip(a.severity)),
 					h('td', null, link(whereOf(a), a.name)),
-					h('td', null, saidOf(a), a.acked_by && h('div', { class: 'sub' }, `In hand: ${a.acked_by}${a.acked_at ? `, ${when(a.acked_at)}` : ''}${a.ack_note ? `: ${a.ack_note}` : ''}`)),
+					h('td', null, saidOf(a), a.acked_by && h('div', { class: 'sub' }, `Acknowledged: ${a.acked_by}${a.acked_at ? `, ${when(a.acked_at)}` : ''}${a.ack_note ? `: ${a.ack_note}` : ''}`)),
 					h('td', { class: 'sub', title: ago(a.began) }, when(a.began)),
 					h('td', { class: 'sub' }, a.ended ? lasted(new Date(a.ended) - new Date(a.began)) : `still, ${lasted(Date.now() - new Date(a.began))}`)))))
 			: h('p', { class: 'sub' }, 'No alert lasted in the last 24 hours.'));

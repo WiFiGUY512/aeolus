@@ -37,7 +37,7 @@ The AP runs OpenWrt 24.10 or later, is on the same network as Home Assistant, an
 
 1. In Aeolus, open **New APs**. **Found on your network** lists the OpenWrt APs on Home Assistant's own network; the search takes a few seconds and signs in to nothing.
 2. Click **Adopt** beside the AP. If it has a root password, Aeolus asks for it and does not keep it.
-3. Pick a site, and adopt. The AP installs the Aeolus agent, joins, and takes that site's networks.
+3. Pick a site and, the first time, the country it is in, and adopt. 6 GHz does not start without a country. The AP installs the Aeolus agent, joins, and takes that site's networks.
 
 An AP on another network is not listed by itself: enter its address, or its network, on the same page.
 
@@ -51,7 +51,7 @@ wget -qO- --no-check-certificate https://192.0.2.10:8443/install | sh -s -- -f <
 
 The first download is not checked, because the AP does not know the manager yet. The script it fetches is told the fingerprint, and from then on everything is checked against it. Run it on a network you trust.
 
-The AP installs the Aeolus agent and joins the manager. It waits in **New APs**, and nothing changes on it until you adopt it. Adopt it into a site, and it takes that site's networks.
+The AP installs the Aeolus agent and joins the manager. It waits in **New APs**, and nothing changes on it until you adopt it. Adopt it into a site, and it takes that site's networks. Set the site's country under its **Settings**, **More settings…**, if it has none.
 
 ## Taking Aeolus off an access point
 

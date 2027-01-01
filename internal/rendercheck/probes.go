@@ -261,6 +261,7 @@ func (k *checker) probes(doc map[string]any) {
 	expected["aeolus_power"] = true      // the transmit power held with iw, which k.radioPower judges (0349)
 	expected["aeolus_radios_off"] = true // the radios Aeolus turned off, which k.radiosOff judges (0238)
 	expected["aeolus_journey"] = true    // captures of failed attempts set off, which k.captures judges (0135)
+	expected["aeolus_mdns"] = true       // the AP's own name under .local not answered for, which k.ownName judges (0488)
 	expected["aeolus_path"] = true       // the internet target, which k.internet judges (0142)
 	expected["aeolus_ble"] = true        // the Bluetooth radio lent to Home Assistant, which k.ble judges (0156)
 	expected["aeolus_steer"] = true      // the networks whose clients are steered, which k.steer judges (0138)

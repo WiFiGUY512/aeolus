@@ -1082,6 +1082,101 @@ func TestUplinkChokes(t *testing.T) {
 	}
 }
 
+// A link Aeolus took itself, as it restarted the AP's network at the join
+// and at an apply, is no flap (0487); one lost outside those, or more often
+// in one than a restart loses it, is.
+func TestUplinkOwnRestarts(t *testing.T) {
+	raw, _ := json.Marshal(map[string]any{"radios": []any{}})
+	in := Input{AP: "ap-1", Name: "New AP", Now: now, Poll: time.Minute, Version: 1}
+	in.Latest.Seen = seen(10*time.Second, 1)
+	in.Latest.State = &conditions.State{At: now.Add(-time.Minute), Version: 1, Report: raw}
+	in.Own = OwnRestarts([]time.Time{now.Add(-40 * time.Minute)}, []conditions.Apply{{At: now.Add(-20 * time.Minute), OK: true}})
+	for _, c := range []struct {
+		name string
+		ms   map[int]int64 // changes of link, by minutes ago
+		want int64
+	}{
+		{"the join's and the first apply's", map[int]int64{40: 4, 21: 2}, 0},
+		{"one more, once", map[int]int64{40: 2, 21: 2, 5: 2}, 1},
+		{"a bad cable since", map[int]int64{40: 2, 21: 2, 10: 2, 5: 2}, 2},
+		{"a bad cable all along", map[int]int64{40: 10, 21: 10}, 6},
+		{"just before the join and after the apply", map[int]int64{43: 2, 18: 2}, 2},
+	} {
+		in.Uplink = nil
+		for ago, changes := range c.ms {
+			in.Uplink = append(in.Uplink, conditions.UplinkMinute{AP: "ap-1", At: now.Add(-time.Duration(ago) * time.Minute), Port: "eth0", Up: true, Secs: 60, Changes: changes})
+		}
+		if u := uplinkTrouble(in.Uplink, nil, in.Own, now); u[0].Losses != c.want {
+			t.Errorf("%s: %d losses, want %d", c.name, u[0].Losses, c.want)
+		}
+		if got := len(For(in)) == 1; got != (c.want >= UplinkLossesFewest) {
+			t.Errorf("%s: alerts = %s", c.name, kinds(For(in)))
+		}
+	}
+}
+
+// An AP with radios and no country says so (0487), and of 6 GHz where it
+// has it; one with none, or with a country, does not.
+func TestNoCountry(t *testing.T) {
+	in := Input{AP: "ap-1", Name: "New AP", Now: now, Poll: time.Minute, Version: 1, NoCountry: true}
+	in.Latest.Seen = seen(10*time.Second, 1)
+	said := func(bands ...string) string {
+		radios := []any{}
+		for _, b := range bands {
+			radios = append(radios, map[string]any{"radio": "r" + b, "band": b})
+		}
+		raw, _ := json.Marshal(map[string]any{"radios": radios})
+		in.Latest.State = &conditions.State{At: now.Add(-time.Minute), Version: 1, Report: raw}
+		out := ""
+		for _, a := range For(in) {
+			out += a.Key + ": " + a.Message
+		}
+		return out
+	}
+	if got := said("2g", "5g"); !strings.HasPrefix(got, "no-country: ") || strings.Contains(got, "6 GHz") {
+		t.Errorf("2.4 and 5 GHz: %q", got)
+	}
+	if got := said("5g", "6g"); !strings.Contains(got, "6 GHz may not start") {
+		t.Errorf("with 6 GHz: %q", got)
+	}
+	if got := said(); got != "" {
+		t.Errorf("no radios: %q", got)
+	}
+	in.NoCountry = false
+	if got := said("5g", "6g"); got != "" {
+		t.Errorf("a country set: %q", got)
+	}
+}
+
+// Managed on the one private network an AP has, it is not warned of (0487);
+// on one of several, or with a network Aeolus did not make there too, it is.
+func TestManagedOnTheOneNetwork(t *testing.T) {
+	in := Input{AP: "ap-1", Name: "Home", Now: now, Poll: time.Minute, Version: 1}
+	in.Latest.Seen = seen(10*time.Second, 1)
+	for _, c := range []struct {
+		name  string
+		one   []string
+		vlan  any
+		ssids []any
+		mgmt  bool
+		want  string
+	}{
+		{"one network", []string{"Home"}, 1, []any{"Home"}, true, ""},
+		{"a bridge with no VLANs", []string{"Home"}, nil, []any{"Home"}, true, ""},
+		{"not one private network", nil, 1, []any{"Home"}, true, "warning:shared-with-wifi"},
+		{"another's SSID there", []string{"Home"}, 1, []any{"Home", "OpenWrt"}, true, "warning:shared-with-wifi"},
+		{"another VLAN", []string{"Home"}, 20, []any{"Home"}, true, "warning:shared-with-wifi"},
+		{"not its management", []string{"Home"}, 1, []any{"Home"}, false, "warning:shared-with-wifi"},
+	} {
+		raw, _ := json.Marshal(map[string]any{"on_air": []any{map[string]any{"interface": "lan", "management": c.mgmt, "vlan": c.vlan, "ssids": c.ssids}}})
+		in.OneNetwork, in.OneNetworkVLAN = c.one, 1
+		in.Latest.State = &conditions.State{At: now.Add(-time.Minute), Version: 1, Report: raw}
+		if got := kinds(For(in)); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
 // A silent VLAN names the switch port its uplink is on, as LLDP says
 // (0352): by the port's name, or by its description where the switch names
 // its ports by MAC; and what the switch says the port carries.

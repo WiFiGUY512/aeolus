@@ -68,6 +68,17 @@ func fromReport(in Input, st *conditions.State) []Alert {
 		add(Warning, "radio-short", rd.Band, fmt.Sprintf("%d %s networks off the air", *rd.BSSWant-*rd.BSS, bandName(rd.Band)), fmt.Sprintf("%d of its %d networks on %s are not on the air%s: their clients have no %s service here",
 			*rd.BSSWant-*rd.BSS, *rd.BSSWant, bandName(rd.Band), which, bandName(rd.Band)))
 	}
+	// No country (0487): OpenWrt's own is 00, which hostapd takes for the
+	// world's rules on 2.4 and 5 GHz, and refuses on 6 GHz.
+	if in.NoCountry && len(r.Radios) > 0 {
+		what := "its radios keep to what every country allows, with fewer channels and less power"
+		for _, rd := range r.Radios {
+			if rd.Band == "6g" {
+				what = "6 GHz may not start, and its other radios keep to what every country allows"
+			}
+		}
+		add(Warning, "no-country", "", "no country set", "no country is set for it: unless one was set on the AP itself, "+what+". Set Country in its site's Settings, under More settings")
+	}
 	// A radio with networks on the air that says it sends at no power,
 	// minute after minute (0408): they are there, and reach a fraction of
 	// how far they should. Not one the report says has none on the air now,
@@ -119,7 +130,7 @@ func fromReport(in Input, st *conditions.State) []Alert {
 			add(Warning, "link-slow", p.Name, fmt.Sprintf("%s at %s, not %s", p.Name, linkRate(speed), linkRate(best)), fmt.Sprintf("%s links at %s, though it and the switch both offer %s: a cable, a connector or the switch port holds it back", p.Name, linkRate(speed), linkRate(best)))
 		}
 	}
-	for _, u := range uplinkTrouble(in.Uplink, in.Air, in.Now) {
+	for _, u := range uplinkTrouble(in.Uplink, in.Air, in.Own, in.Now) {
 		if u.Full >= UplinkFullMinutes {
 			way, whose := "into the AP, to its clients", "there the wire, not the Wi-Fi, held its clients back"
 			if u.PeakOut {
@@ -265,7 +276,7 @@ func fromReport(in Input, st *conditions.State) []Alert {
 		if len(m.Procs) == 1 {
 			hold = "holds"
 		}
-		add(Warning, "mixed-libs", m.Lib, "two builds of "+m.Lib, fmt.Sprintf("%s %s two builds of %s at once (%s): a package was installed for another image than the AP's, and what holds both may stop working without a word, as three agents did on 2026-11-05. Put in the AP's own build of it, and start them again",
+		add(Warning, "mixed-libs", m.Lib, "two builds of "+m.Lib, fmt.Sprintf("%s %s two builds of %s at once (%s): a package was installed for another image than the AP's, and what holds both may hang. Remove that package, or put in its build for this image, then restart what holds both",
 			andList(m.Procs), hold, m.Lib, strings.Join(m.Builds, ", ")))
 	}
 	// The firewall that holds the clients of a network that reaches the
@@ -300,6 +311,11 @@ func fromReport(in Input, st *conditions.State) []Alert {
 			where = fmt.Sprintf("on VLAN %d", *a.VLAN)
 		}
 		if a.Management {
+			// One private network for everything, as most homes have: there
+			// is no other VLAN to manage it on (0487).
+			if (a.VLAN == nil || *a.VLAN == in.OneNetworkVLAN) && !slices.ContainsFunc(a.SSIDs, func(s string) bool { return !slices.Contains(in.OneNetwork, s) }) {
+				continue
+			}
 			add(Warning, "shared-with-wifi", a.Interface, "managed on a Wi-Fi network", fmt.Sprintf("managed %s (%s), which %s also on: what the AP itself broadcasts goes out over the air, and their clients can reach its management. Manage it on a VLAN no Wi-Fi network is on",
 				where, a.Interface, ssidsOn(a.SSIDs)))
 			continue

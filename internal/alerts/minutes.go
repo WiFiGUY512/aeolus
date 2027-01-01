@@ -147,7 +147,7 @@ func noPower(ms []conditions.RadioMinute, now time.Time) []noPowerSaid {
 // UplinkRanFull says whether an uplink port ran full for long enough to
 // be said (0351), so that whose traffic it was is worth looking up (0404).
 func UplinkRanFull(ms []conditions.UplinkMinute, now time.Time) bool {
-	for _, u := range uplinkTrouble(ms, nil, now) {
+	for _, u := range uplinkTrouble(ms, nil, nil, now) {
 		if u.Full >= UplinkFullMinutes {
 			return true
 		}
@@ -155,9 +155,48 @@ func UplinkRanFull(ms []conditions.UplinkMinute, now time.Time) bool {
 	return false
 }
 
+// UplinkFlapped says whether an uplink port lost its link often enough to be
+// said (0351), whatever made it, so that when Aeolus restarted the AP's
+// network itself is worth looking up (0487).
+func UplinkFlapped(ms []conditions.UplinkMinute, now time.Time) bool {
+	for _, u := range uplinkTrouble(ms, nil, nil, now) {
+		if u.Losses >= UplinkLossesFewest {
+			return true
+		}
+	}
+	return false
+}
+
+// OwnRestart is a stretch in which Aeolus itself restarted or reloaded an
+// AP's network (0487), which takes its uplink's link away and brings it back.
+type OwnRestart struct{ From, To time.Time }
+
+// OwnRestarts is those of an AP, by when it enrolled and what it said of its
+// applies (0487). The join restarts the network as the agent enrolls. An
+// apply is said once the AP has reached the manager again and its Wi-Fi is
+// back, minutes after its network reloaded at the most.
+func OwnRestarts(enrolled []time.Time, applies []conditions.Apply) []OwnRestart {
+	var out []OwnRestart
+	for _, at := range enrolled {
+		out = append(out, OwnRestart{at.Add(-OwnSlack), at.Add(OwnJoin)})
+	}
+	for _, a := range applies {
+		out = append(out, OwnRestart{a.At.Add(-OwnApply), a.At.Add(OwnSlack)})
+	}
+	return out
+}
+
 // uplinkTrouble is what each uplink port's minutes came to, by port; air,
-// what the AP's Wi-Fi clients moved in those minutes, where it is known.
-func uplinkTrouble(ms []conditions.UplinkMinute, air []AirMinute, now time.Time) []uplinkSaid {
+// what the AP's Wi-Fi clients moved in those minutes, where it is known;
+// own, when Aeolus restarted the AP's network itself: OwnLosses links lost
+// in each such stretch are its doing, and not counted (0487). More than
+// that in one, or any outside them, is.
+func uplinkTrouble(ms []conditions.UplinkMinute, air []AirMinute, own []OwnRestart, now time.Time) []uplinkSaid {
+	type stretch struct {
+		port string
+		i    int
+	}
+	taken := map[stretch]int64{} // changes of link put down to each stretch, by port
 	moved := map[int64]AirMinute{}
 	for _, a := range air {
 		moved[a.At.Unix()] = a
@@ -174,7 +213,20 @@ func uplinkTrouble(ms []conditions.UplinkMinute, air []AirMinute, now time.Time)
 			by[m.Port] = u
 			order = append(order, m.Port)
 		}
-		u.changes += m.Changes
+		changes := m.Changes
+		for i, o := range own {
+			if changes == 0 {
+				break
+			}
+			if !m.At.Before(o.To) || !m.At.Add(time.Minute).After(o.From) {
+				continue
+			}
+			k := stretch{m.Port, i}
+			n := min(changes, 2*OwnLosses-taken[k])
+			taken[k] += n
+			changes -= n
+		}
+		u.changes += changes
 		if m.At.Before(now.Add(-UplinkBusyWindow)) {
 			continue
 		}

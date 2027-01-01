@@ -35,6 +35,30 @@ func (k *checker) captures(system map[string]any) {
 	k.option(where, s, "captures", "0")
 }
 
+// ownName checks whether the AP answers for its hostname under .local
+// (0488): it does unless told not to, so the agent's mdns section is there
+// only where system.mdns is off, and says so.
+func (k *checker) ownName(system map[string]any) {
+	const where = "aeolus.aeolus_mdns"
+	s := k.c.Package("aeolus").Named("aeolus_mdns")
+	if system["mdns"] != false {
+		if s != nil {
+			k.add("%s: mDNS is not set off, but the section is there", where)
+		}
+		return
+	}
+	if s == nil || s.Type != "mdns" {
+		k.add("%s: mDNS is set off, but the section is missing", where)
+		return
+	}
+	for _, o := range s.Names() {
+		if o != "enabled" {
+			k.add("%s: %s is %q, and nothing calls for it", where, o, value(s, o))
+		}
+	}
+	k.option(where, s, "enabled", "0")
+}
+
 // ble checks whether the AP's Bluetooth radio is lent to Home Assistant
 // (0156): the agent's ble section is there, and says it is on, only where
 // system.ble_proxy is on.

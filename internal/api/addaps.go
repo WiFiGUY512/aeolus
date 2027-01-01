@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -371,9 +372,13 @@ func (s *Server) packagesFor(ctx context.Context, ap onboard.AP) string {
 	return packagesNone
 }
 
+// countryPath is the country an AP's radios keep the rules of.
+const countryPath hierarchy.Path = "system.country"
+
 // addLook signs in to an AP and says what it is: POST /v1/add/look
-// {address, host_key, user, password}. {ap, packages, updates, ready, why},
-// updates the release it would be brought to first, by site.
+// {address, host_key, user, password}. {ap, packages, updates, no_country,
+// ready, why}, updates the release it would be brought to first, by site;
+// no_country the sites that have no country, for which one is asked (0487).
 func (s *Server) addLook(w http.ResponseWriter, r *http.Request, c call) error {
 	if err := s.mayAdd(c); err != nil {
 		return err
@@ -405,6 +410,7 @@ func (s *Server) addLook(w http.ResponseWriter, r *http.Request, c call) error {
 	// What it is to run first, by site; where its build has no packages
 	// and nothing takes its place, it cannot be adopted.
 	updates := map[hierarchy.NodeID]string{}
+	noCountry := []hierarchy.NodeID{}
 	if why == "" {
 		var none error
 		t := c.state.Org.Locations
@@ -412,6 +418,9 @@ func (s *Server) addLook(w http.ResponseWriter, r *http.Request, c call) error {
 		for _, n := range append([]hierarchy.NodeID{t.Root()}, t.Descendants(t.Root())...) {
 			if x, _ := t.Node(n); x.Kind == hierarchy.KindAP || t.InIsolated(n) {
 				continue
+			}
+			if _, set := t.Resolve(n, countryPath); !set {
+				noCountry = append(noCountry, n)
 			}
 			switch u, err := s.updateFor(r.Context(), c.state, n, ap, packages); {
 			case err != nil:
@@ -427,13 +436,14 @@ func (s *Server) addLook(w http.ResponseWriter, r *http.Request, c call) error {
 			why = none.Error()
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ap": ap, "packages": packages, "updates": updates, "ready": why == "", "why": why})
+	writeJSON(w, http.StatusOK, map[string]any{"ap": ap, "packages": packages, "updates": updates, "no_country": noCountry, "ready": why == "", "why": why})
 	return nil
 }
 
 // addJoin has an AP join: POST /v1/add/join {address, host_key, user,
-// password, uplink, site, name}, uplink its port's name where it could not
-// tell, name what to call it, where not as its hostname (0476).
+// password, uplink, site, name, country}, uplink its port's name where it
+// could not tell, name what to call it, where not as its hostname (0476),
+// country what to set for the site where it has none (0487).
 // It answers at once; GET /v1/add says how it goes. Once joined, the AP is
 // moved into site, in the name of who asked; with none, it waits in New APs,
 // as any that enrolls does (0033).
@@ -446,6 +456,8 @@ func (s *Server) addJoin(w http.ResponseWriter, r *http.Request, c call) error {
 		Uplink string `json:"uplink"`
 		Site   string `json:"site"`
 		Name   string `json:"name"`
+		// Country is set on the site where it has none (0487).
+		Country string `json:"country"`
 	}
 	if err := readJSON(r, &body); err != nil {
 		return err
@@ -474,6 +486,22 @@ func (s *Server) addJoin(w http.ResponseWriter, r *http.Request, c call) error {
 			return err
 		}
 	}
+	var country json.RawMessage
+	if body.Country != "" {
+		if body.Site == "" {
+			return badRequest("country: it is set for the site an AP is adopted into")
+		}
+		if !may(c, change.Locations, c.state.Org.Locations, hierarchy.NodeID(body.Site), access.Configure) {
+			return &apiError{http.StatusForbidden, "setting that site's country needs the configure right there"}
+		}
+		raw, err := json.Marshal(body.Country)
+		if err != nil {
+			return err
+		}
+		if country, err = s.schema.Prepare(countryPath, raw, s.box); err != nil {
+			return err
+		}
+	}
 	fp := s.fingerprint()
 	if fp == "" || !hostRE.MatchString(r.Host) {
 		return &apiError{http.StatusConflict, "this manager has no certificate, or no address, to give an AP"}
@@ -488,7 +516,7 @@ func (s *Server) addJoin(w http.ResponseWriter, r *http.Request, c call) error {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), addLimit)
 		defer cancel()
-		err := s.addRun(ctx, t, onboard.Manager{URL: url, Fingerprint: fp, Script: script}, body.Uplink, c.actor, hierarchy.NodeID(body.Site), body.Name)
+		err := s.addRun(ctx, t, onboard.Manager{URL: url, Fingerprint: fp, Script: script}, body.Uplink, c.actor, hierarchy.NodeID(body.Site), body.Name, country)
 		s.adds.end(t.Addr, err)
 		slog.Info("adding an AP is over", "address", t.Addr, "err", err)
 	}()
@@ -497,8 +525,9 @@ func (s *Server) addJoin(w http.ResponseWriter, r *http.Request, c call) error {
 }
 
 // addRun brings the AP to the firmware its site names, joins it and adopts it
-// into site, if one is named, as name, if it has one. What the page was told is asked again here.
-func (s *Server) addRun(ctx context.Context, t onboard.Target, m onboard.Manager, uplink string, actor access.AccountID, site hierarchy.NodeID, name string) error {
+// into site, if one is named, as name, if it has one, with country set there
+// if it has none. What the page was told is asked again here.
+func (s *Server) addRun(ctx context.Context, t onboard.Target, m onboard.Manager, uplink string, actor access.AccountID, site hierarchy.NodeID, name string, country json.RawMessage) error {
 	at := t.Addr // what the page knows it by, wherever it comes back
 	ap, err := onboard.Look(ctx, t)
 	if err != nil {
@@ -522,13 +551,14 @@ func (s *Server) addRun(ctx context.Context, t onboard.Target, m onboard.Manager
 	if t.Addr != at {
 		slog.Info("the AP came back at another address", "address", at, "now", t.Addr)
 	}
-	return s.adoptAdded(at, ap.MACs, actor, site, name, log)
+	return s.adoptAdded(at, ap.MACs, actor, site, name, country, log)
 }
 
 // adoptAdded moves the AP that has just joined, known by one of macs, into
 // site in actor's name, and calls it name, if that is not empty; with no
-// site, it stays in New APs.
-func (s *Server) adoptAdded(addr netip.AddrPort, macs []string, actor access.AccountID, site hierarchy.NodeID, name, log string) error {
+// site, it stays in New APs. A country, if given, is set on a site that has
+// none, before the AP goes there: so its first config has it (0487).
+func (s *Server) adoptAdded(addr netip.AddrPort, macs []string, actor access.AccountID, site hierarchy.NodeID, name string, country json.RawMessage, log string) error {
 	state := s.log.Snapshot()
 	for _, mac := range macs {
 		id := knownAs(state, mac)
@@ -543,6 +573,11 @@ func (s *Server) adoptAdded(addr netip.AddrPort, macs []string, actor access.Acc
 			return nil
 		}
 		s.adds.say(addr, "adopting", log)
+		if _, set := state.Org.Locations.Resolve(site, countryPath); !set && len(country) > 0 {
+			if _, err := s.log.Commit(string(actor), "", change.Op{Kind: change.Set, Tree: change.Locations, Node: site, Path: countryPath, Value: country}); err != nil {
+				return fmt.Errorf("it has joined, and waits in New APs: the site's country could not be set: %w", err)
+			}
+		}
 		// The change log judges the move as it does one made on a page:
 		// the person's rights as they are now, and the site as it is.
 		if _, err := s.log.Commit(string(actor), "", change.Op{Kind: change.Move, Tree: change.Locations, Node: id, Parent: site}); err != nil {

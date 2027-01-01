@@ -53,6 +53,7 @@ var Coverage = map[string]string{
 
 	"system.country":                 "",
 	"system.captures":                "",
+	"system.mdns":                    "",
 	"system.ble_proxy":               "",
 	"system.iot_radio.thread":        "",
 	"system.iot_radio.thread_rest":   "",
@@ -540,6 +541,7 @@ func CheckAP(doc map[string]any, c *uci.Config, ap string) []string {
 	k.radioPower(obj(doc, "radio"), radios)
 	k.radiosOff(obj(doc, "radio"), radios)
 	k.captures(obj(doc, "system"))
+	k.ownName(obj(doc, "system"))
 	k.ble(obj(doc, "system"))
 	k.iotRadio(obj(obj(doc, "system"), "iot_radio"))
 	k.internet(obj(doc, "system"))

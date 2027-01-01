@@ -1,0 +1,153 @@
+#!/usr/bin/ucode -S
+// aeolus-mdns: the AP answers for its own name under .local (0488), so that
+// a computer on the network it is managed on reaches it as arista1.local,
+// with no DNS server to ask.
+//
+// It listens on that one network's device, and on no other: not on a
+// client network, nor on a provider's. It says nothing unless asked. What
+// it says is aeolus.mdns's: this hears and sends.
+//
+// It is on unless Aeolus turns it off, and leaves the name to umdns where
+// that answers on the same network.
+
+'use strict';
+
+import * as socket from 'socket';
+import * as uloop from 'uloop';
+import { cursor } from 'uci';
+import { connect } from 'ubus';
+import { openlog, LOG_PID, LOG_DAEMON } from 'log';
+import { log, note, read } from 'aeolus.base';   // what every daemon needs, written once
+import * as mdns from 'aeolus.mdns';
+
+const GROUP = '224.0.0.251', PORT = 5353;
+const LOOK_EVERY = 15;   // seconds between looks at the name, the network and the settings
+const AT_ONCE = 32;      // messages read before anything else has a turn
+
+openlog('aeolus-mdns', LOG_PID, LOG_DAEMON);
+let bus = connect();
+let here = null;         // what is answered now: { key, name, address, bits, sock, handle }
+let told = null;         // what was last logged, so that it is said once
+
+// say logs a thing once, until something else is to be said.
+function say(how, text) {
+	if (text != told)
+		how('%s', text);
+	told = text;
+}
+
+// managed is the interface the AP is managed on, as the agent finds it: the
+// one with the default route, or on an internet gateway (0470), whose
+// default route is a provider's, the one the renderer named.
+function managed(uci) {
+	let inside = uci.get('aeolus', 'aeolus_gateway', 'inside');
+	for (let i in bus.call('network.interface', 'dump')?.interface ?? [])
+		if (inside) {
+			if (i.interface == inside)
+				return i;
+		}
+		else if (!i.ip4table)
+			for (let r in i.route ?? [])
+				if (r.target == '0.0.0.0' && r.mask == 0 && r.table == null)
+					return i;
+	return null;
+}
+
+// umdns_has says whether umdns runs and answers on an interface: on lan,
+// unless its own settings name others.
+function umdns_has(uci, name) {
+	if (!length(bus.list('umdns') ?? []))
+		return false;
+	let on = null;
+	uci.foreach('umdns', 'umdns', s => {
+		on ??= s.network;
+	});
+	return index(type(on) == 'array' ? on : split(on ?? 'lan', ' '), name) >= 0;
+}
+
+// leave stops answering.
+function leave() {
+	here?.handle?.delete();
+	here?.sock?.close();
+	here = null;
+}
+
+// hear answers what has come.
+function hear() {
+	for (let i = 0; here && i < AT_ONCE; i++) {
+		let from = {}, m = here.sock.recv(9000, socket.MSG_DONTWAIT, from);
+		if (m == null)
+			return;
+		if (!mdns.on_link(from.address, here.address, here.bits))
+			continue;
+		let q = mdns.asked(m, here.name, from.port != PORT);
+		if (!q)
+			continue;
+		let to = q.plain || q.direct ? { address: from.address, port: from.port } : { address: GROUP, port: PORT };
+		here.sock.send(mdns.answer(q, here.name, here.address), socket.MSG_DONTWAIT, to);
+	}
+}
+
+// listen takes the port on one device and joins the group there. umdns and
+// others may have the port too: each hears what is sent to the group.
+function listen(want) {
+	let s = socket.create(socket.AF_INET, socket.SOCK_DGRAM | socket.SOCK_CLOEXEC);
+	let net = { multiaddr: GROUP, address: want.address, ifindex: want.index };
+	if (!s || !s.setopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1) ||
+	    !s.setopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, want.device) ||
+	    !s.bind({ address: '0.0.0.0', port: PORT }) ||
+	    !s.setopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, net) ||
+	    !s.setopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, net) ||
+	    !s.setopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 255) || !s.setopt(socket.IPPROTO_IP, socket.IP_TTL, 255) ||
+	    !s.setopt(socket.IPPROTO_IP, socket.IP_MULTICAST_LOOP, false)) {
+		let why = socket.error();
+		s?.close();
+		return say(note, `cannot answer on ${want.device}: ${why}`);
+	}
+	here = { ...want, sock: s };
+	here.handle = uloop.handle(s, hear, uloop.ULOOP_READ);
+	say(log, `answers as ${want.name} on ${want.device}, with ${want.address}`);
+}
+
+// look sees what is to be answered now, and where, and begins anew where
+// that is another: renamed, readdressed, or on a device made again, which
+// has another index and none of what was joined on the last.
+function look() {
+	let uci = cursor();
+	if (uci.get('aeolus', 'aeolus_mdns', 'enabled') == '0') {
+		leave();
+		return say(log, 'turned off');
+	}
+	let i = managed(uci), a = i?.['ipv4-address']?.[0], device = i?.l3_device;
+	let index_of = device ? int(read(`/sys/class/net/${device}/ifindex`) ?? 0) : 0;
+	if (!a || !index_of)
+		return leave();
+	let name = mdns.name_of(read('/proc/sys/kernel/hostname'));
+	if (!name) {
+		leave();
+		return say(log, 'the hostname is none to answer for');
+	}
+	if (umdns_has(uci, i.interface)) {
+		leave();
+		return say(log, `umdns answers on ${i.interface}: the name is left to it`);
+	}
+	let key = join(' ', [name, a.address, a.mask, device, index_of]);
+	if (here?.key == key)
+		return;
+	leave();
+	listen({ key, name, address: a.address, bits: a.mask, device, index: index_of });
+}
+
+let again;
+uloop.init();
+again = uloop.timer(100, () => {
+	try {
+		look();
+	}
+	catch (e) {
+		say(note, `a look failed: ${e}`);
+	}
+	again.set(LOOK_EVERY * 1000);
+});
+uloop.run();
+leave();

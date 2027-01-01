@@ -108,6 +108,8 @@ function moveForm(ctx, tree, node, box, adopt = false) {
 			h('div', null, h('strong', null, `${adopt ? 'Adopt' : 'Move'} ${node.name}: `), from, ' → ', dest.path),
 			adopt && h('div', { class: 'sub' }, !there ? `It takes the settings ${dest.path} has, and its networks.`
 				: `It takes the settings ${dest.path} has, and its networks: ${theirs || 'none yet: it uses no profile and has none of its own'}${nets?.failed?.length ? ' (a profile it uses could not be read just now)' : ''}.`),
+			// Asked of the site, not here: it is every AP's there (0487).
+			adopt && there && !there.fields?.['system.country'] && h('div', { class: 'sub warn' }, `No country is set for ${dest.path}. Set it in that site’s Settings, under More settings: 6 GHz does not start without it.`),
 			adopt && h('div', { class: 'sub' }, 'Its page says when it calls for that config, and when it has applied it.'),
 			!ap && h('div', { class: 'sub' }, `Everything set on ${node.name} and inside it stays. What it inherited from ${from} now comes from ${dest.path}.`),
 			removed.length > 0 && h('div', null, h('strong', null, 'Dropped, as the new place locks them: '), removed.map(label).join(', ')),

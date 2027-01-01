@@ -288,6 +288,8 @@ table.list tr.away td, table.list tr.away td a, table.list tr.away td strong { c
 /* A maker that does not get on with a kind of AP (0193). */
 table.list.adding td.addr, table.list.adding td.act { width: 1%; white-space: nowrap; }
 table.list.adding details { border-top: 0; }
+table.list.adding label { display: inline-block; white-space: nowrap; }
+table.list.adding select { width: auto; max-width: 13em; }
 table.list.adding summary { padding: 4px 0 0; }
 table.list.compat td { padding: 6px 20px; }
 table.list.compat td.num { text-align: right; }
@@ -1345,6 +1347,7 @@ td.suggesttext { white-space: pre-wrap; max-width: 520px; }
 .panel.netcard .chip { max-width: 100%; white-space: normal; height: auto; min-height: 26px; }
 .panel.netcard > h2 { flex-wrap: wrap; align-items: center; gap: 6px 8px; overflow-wrap: anywhere; }
 .panel.netcard > h2 .controls { flex-wrap: wrap; }
+.panel.netcard > h2 .chip[hidden] { display: none; }
 .net-override-count:not([hidden]) {
 	display: inline-flex; align-items: center; gap: 3px; padding: 3px 6px;
 	border: 1px solid transparent; border-radius: 14px; cursor: pointer;

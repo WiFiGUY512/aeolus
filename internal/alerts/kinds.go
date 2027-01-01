@@ -57,6 +57,7 @@ var AlertKinds = []KindInfo{
 
 	{"radio-down", GroupRadio, "a radio has none of its networks on the air"},
 	{"radio-short", GroupRadio, "a radio has some of its networks off the air"},
+	{"no-country", GroupRadio, "no country is set for its radios"},
 	{"radio-no-power", GroupRadio, "a radio serves at no power"},
 	{"wireless-missing", GroupRadio, "netifd lost its wireless object"},
 	{"fw-crash", GroupRadio, "a radio's firmware crashed"},

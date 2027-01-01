@@ -16,7 +16,7 @@ const RANK = [
 	'transport.switching', 'transport.ha', 'transport.failback', 'transport.holddown', 'transport.down_when_lost', 'rate_limit.down_kbps', 'rate_limit.up_kbps', 'rate_limit.total_down_kbps', 'rate_limit.total_up_kbps', 'traffic_class',
 	'hostname', 'channel', 'width', 'dfs', 'power', 'country', 'tz', 'ntp', 'poll', 'syslog', 'speed_server', 'speed_server_remote', 'ssh_keys',
 	'vlan', 'addressing', 'address', 'gateway', 'dns', 'uplink', 'mode', 'untagged', 'tagged', 'bond',
-	'captures', 'ble_proxy',
+	'mdns', 'captures', 'ble_proxy',
 ];
 
 // rank places a field by what follows its panel's own part of the path:

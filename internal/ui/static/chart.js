@@ -110,12 +110,13 @@ const DROPPED = ['select2d', 'lasso2d', 'toggleSpikelines', 'hoverClosestCartesi
 // it is saved as; label says it for a screen reader.
 // onClick is told the points under a click, one a series, where the chart
 // opens something from them (0409); clickable says of the points under the
-// pointer whether a click there would, so the pointer shows it.
-export function chart({ key, span, name, label, height, traces, layout, onClick, clickable }) {
+// pointer whether a click there would, so the pointer shows it. fit is told
+// the box's width before each drawing, and sets what in traces hangs on it.
+export function chart({ key, span, name, label, height, traces, layout, onClick, clickable, fit }) {
 	const box = h('div', { class: 'plot', role: 'img', 'aria-label': label, style: { height: `${height}px` } });
 	const kept = hidden.get(key);
 	for (const t of traces) if (kept?.has(t.name)) t.visible = 'legendonly';
-	boxes.set(box, { key, zoom: `${key}@${span}`, name, height, traces, layout, onClick, clickable, state: 'waiting' });
+	boxes.set(box, { key, zoom: `${key}@${span}`, name, height, traces, layout, onClick, clickable, fit, state: 'waiting' });
 	watcher ??= new ResizeObserver(seen);
 	watcher.observe(box);
 	return box;
@@ -143,7 +144,10 @@ function seen(entries) {
 			if (b.state === 'drawn') window.Plotly.purge(box);
 		} else if (box.clientWidth > 0) {
 			if (b.state === 'waiting') draw(box, b);
-			else if (b.state === 'drawn') window.Plotly.Plots.resize(box);
+			else if (b.state === 'drawn') {
+				b.fit?.(box.clientWidth);
+				window.Plotly.Plots.resize(box).then(() => b.fit && boxes.has(box) && window.Plotly.redraw(box));
+			}
 		}
 	}
 }
@@ -159,6 +163,7 @@ async function draw(box, b) {
 		box.replaceChildren(h('p', { class: 'sub pad' }, `The chart did not load: ${e.message}.`));
 		return;
 	}
+	b.fit?.(box.clientWidth);
 	await P.newPlot(box, b.traces, look(b.layout, b.height), {
 		displaylogo: false, responsive: false, modeBarButtonsToRemove: DROPPED,
 		toImageButtonOptions: { format: 'png', filename: b.name, scale: 2 },

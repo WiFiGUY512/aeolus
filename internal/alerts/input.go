@@ -48,6 +48,12 @@ type Input struct {
 	// client for a test (0121). What it asks a DHCP server is no client's
 	// request, and its test says how it went.
 	Testers func(mac string) bool
+	// NoCountry says that no folder of its sets system.country (0487).
+	NoCountry bool
+	// OneNetwork is the SSIDs of its networks and their VLAN, where they are
+	// all one private network (0487); none where they are not.
+	OneNetwork     []string
+	OneNetworkVLAN int
 	// Again is where it enrolled again from, its token lost, where it waits
 	// for a person to let it back in (0223).
 	Again string
@@ -74,6 +80,9 @@ type Input struct {
 	// UplinkLossWindow (0351), the oldest first; nil where it was not looked
 	// up, or none came.
 	Uplink []conditions.UplinkMinute
+	// Own is when Aeolus restarted its network itself in that time (0487),
+	// looked up only where its uplink lost its link.
+	Own []OwnRestart
 	// Air is what its Wi-Fi clients were sent and sent, all its radios
 	// together, a minute at a time over the last UplinkBusyWindow (0404):
 	// worked out only where its uplink ran full, to say whose traffic that
@@ -642,6 +651,18 @@ const (
 	UplinkErrorsFewest = 10
 	UplinkLossesFewest = 2
 	UplinkLossWindow   = time.Hour
+)
+
+// Aeolus's own restarts of an AP's network (0487): OwnLosses links lost are
+// put down to each, from OwnSlack before the AP enrolled to OwnJoin after,
+// and from OwnApply before it said how an apply went to OwnSlack after. An
+// apply waits up to 90 seconds for the manager and 150 for the Wi-Fi before
+// it says so. OwnSlack is for a clock that is not the manager's.
+const (
+	OwnLosses = 2
+	OwnJoin   = time.Minute
+	OwnApply  = 5 * time.Minute
+	OwnSlack  = time.Minute
 )
 
 // StateEvery is how often an AP reports its state (0040); a report older

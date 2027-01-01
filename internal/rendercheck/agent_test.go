@@ -764,6 +764,13 @@ func TestAgentJourney(t *testing.T) {
 	agentPrints(t, "journey", "a client coming online is recorded")
 }
 
+// TestAgentMDNS runs the agent's test of answering for its own name under
+// .local (0488): the name a hostname makes, who is answered, what a message
+// asks and each answer, byte for byte; mdns.out is what it must print.
+func TestAgentMDNS(t *testing.T) {
+	agentPrints(t, "mdns", "the AP answers for its name")
+}
+
 // TestAgentCapture runs the agent's test of the captures it keeps of
 // attempts that fail (0135, 0146): what is read of hostapd's rings, the
 // frames made of it, a ring of frames, and the file Wireshark opens;

@@ -335,10 +335,9 @@ func (s *Server) alertsOf(state *change.State, id hierarchy.NodeID, now time.Tim
 		return nil, err
 	}
 	poll := time.Minute
-	if sys, _ := res.Doc["system"].(map[string]any); sys != nil {
-		if p, ok := sys["poll"].(float64); ok && p > 0 {
-			poll = time.Duration(p) * time.Second
-		}
+	sys, _ := res.Doc["system"].(map[string]any)
+	if p, ok := sys["poll"].(float64); ok && p > 0 {
+		poll = time.Duration(p) * time.Second
 	}
 	// The agent bundle it should run, as the fleet view has it (0079).
 	wants := ""
@@ -354,6 +353,8 @@ func (s *Server) alertsOf(state *change.State, id hierarchy.NodeID, now time.Tim
 		DHCPServers: dhcpServers(state, id), Again: againFrom(state, id), Reports: s.reports.of(id, now), Firmware: w.firmware[id], Shared: w.shared[id],
 		Testers: func(mac string) bool { _, is := w.testers[mac]; return is },
 	}
+	in.NoCountry = sys["country"] == nil
+	in.OneNetwork, in.OneNetworkVLAN = compose.OneNetwork(compose.Live(res.Doc, now))
 	for _, c := range compose.Connections(res.Doc) {
 		if in.Connections == nil {
 			in.Connections = map[string]string{}
@@ -388,6 +389,10 @@ func (s *Server) alertsOf(state *change.State, id hierarchy.NodeID, now time.Tim
 		slog.Warn("alerts: uplink minutes not looked up", "ap", id, "err", err)
 	} else {
 		in.Uplink = u
+		// Its link lost: not where Aeolus took it (0487).
+		if alerts.UplinkFlapped(u, now) {
+			in.Own = s.ownRestarts(id, now)
+		}
 		// Whose traffic it was where it ran full (0404): what its Wi-Fi
 		// clients moved in those minutes, worked out only then.
 		if rerr == nil && alerts.UplinkRanFull(u, now) {
@@ -405,6 +410,31 @@ func (s *Server) alertsOf(state *change.State, id hierarchy.NodeID, now time.Tim
 	}
 	return as, nil
 }
+
+// ownRestarts is when Aeolus restarted an AP's network itself over the time
+// its uplink's losses are counted (0487): as it enrolled, and at its applies.
+func (s *Server) ownRestarts(id hierarchy.NodeID, now time.Time) []alerts.OwnRestart {
+	since := now.Add(-alerts.UplinkLossWindow - alerts.OwnJoin)
+	var enrolled []time.Time
+	list, err := s.log.OfKind(change.Enroll)
+	if err != nil {
+		slog.Warn("alerts: when the AP enrolled not looked up", "ap", id, "err", err)
+	}
+	for _, e := range list {
+		if e.Op.Node == id && e.At.After(since) {
+			enrolled = append(enrolled, e.At)
+		}
+	}
+	applies, err := s.conds.AppliesSince(id, since, ownAppliesMost)
+	if err != nil {
+		slog.Warn("alerts: applies not looked up", "ap", id, "err", err)
+	}
+	return alerts.OwnRestarts(enrolled, applies)
+}
+
+// ownAppliesMost is how many of an AP's applies of the last hour are looked
+// at for its own restarts (0487).
+const ownAppliesMost = 100
 
 // airOf is what an AP's Wi-Fi clients were sent and sent, all its radios
 // together, a minute at a time (0404), of its radios' minutes: the oldest

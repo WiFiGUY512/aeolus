@@ -77,7 +77,7 @@ Each network of yours can be on a VLAN of its own. If you want that, the switch 
 
 ## 5. Join each AP
 
-**From the manager:** open **New APs**. The manager looks by itself on its own networks and on those its APs are on, and lists them under **Found on your network**. Click **Adopt…** beside one, name it if you like (its hostname stays as it is), pick its site, and click **Adopt**. (Sites are made in step 6; an AP adopted into your Org can be moved into one later.) Where the site names a firmware release, or the AP's own build has no packages, it is updated first, and restarts once; the page says so before you click. It asks for a user and password only where the AP has a password set; a new OpenWrt has none. An AP on any other network, as the first one may be, is looked for by its address, or by the whole network, as `192.168.5.0/24`, there too.
+**From the manager:** open **New APs**. The manager looks by itself on its own networks and on those its APs are on, and lists them under **Found on your network**. Click **Adopt…** beside one, name it if you like (its hostname stays as it is), pick its site and, the first time, the country it is in, and click **Adopt**. The country is set for the whole site: it decides the channels and power the radios may use, and 6 GHz does not start without it. (Sites are made in step 6; an AP adopted into your Org can be moved into one later.) Where the site names a firmware release, or the AP's own build has no packages, it is updated first, and restarts once; the page says so before you click. It asks for a user and password only where the AP has a password set; a new OpenWrt has none. An AP on any other network, as the first one may be, is looked for by its address, or by the whole network, as `192.168.5.0/24`, there too.
 
 <a id="aeolus-find"></a>**An AP the manager cannot find: `aeolus-find` (optional).** With this package on, an AP announces itself to the manager and is listed under New APs, whatever network it is on. It is not needed on the manager's network or a subnet you can scan.
 
@@ -123,6 +123,7 @@ Then adopt each AP that waits in New APs into that site. One you adopted from **
 1. Open **New APs**. Its list, "Waiting to be adopted", has each AP that joined.
 2. Open an AP, and click **Adopt into a site…**.
 3. Choose your site, then **Review** and **Apply**.
+4. The first time, set the site's country: **Settings → More settings… → Country**. The APs warn while there is none.
 
 An adopted AP takes its settings from its site. It installs the packages Aeolus needs through the manager, which fetches each from OpenWrt once and keeps it, and restarts its Wi-Fi once.
 
@@ -134,7 +135,7 @@ Open **Sites → House → Networks → Add a network**. This creates a network 
 - **Security:** **WPA2**, or **WPA2/WPA3** where your devices are new enough.
 - **Passphrase:** 8 to 63 characters.
 - **Bands:** leave them as they are. 6 GHz carries WPA3 alone, so a WPA2 network stays off it by itself.
-- **Traffic:** **Primary type** **VLAN**. For **Primary VLAN**, use **1** for your main network as it comes untagged to the AP; else the VLAN your switch carries the network on.
+- **Traffic:** **Primary type** **VLAN**. For **Primary VLAN**, use **1** for your main network as it comes untagged to the AP; else the VLAN your switch carries the network on. Give a guest network a VLAN of its own: the APs are managed on your main one, and warn where guests share it.
 
 Choose **Review**. Check which APs the change reaches. If the scope and network settings are correct, choose **Apply** and keep the change number.
 

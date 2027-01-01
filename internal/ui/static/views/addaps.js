@@ -10,12 +10,15 @@
 // by its field and nowhere else.
 
 import { h, link } from '../dom.js';
-import { get, post } from '../api.js';
+import { get, post, schema } from '../api.js';
 import { mayAt } from '../rights.js';
 import { redrawNow } from '../refresh.js';
 import { sitesToAdoptInto } from './move.js';
+import { describe, input } from './edit.js';
+import { tip } from '../format.js';
 
 const EVERY = 2000; // ms between looks at the joins under way
+const COUNTRY = 'system.country';
 const STALE = 20000; // ms after which the page, opened or redrawn, searches again
 
 let panel = null; // the panel, once made: {el, open}
@@ -31,7 +34,7 @@ export function addAPs(ctx) {
 
 // make builds the panel and what it does.
 function make() {
-	const rows = new Map(); // each AP, by address: {found, look, error, ask, busy, add, site, port, user, password}
+	const rows = new Map(); // each AP, by address: {found, look, error, ask, busy, add, site, country, port, user, password}
 	let sites = [];
 	let ctx = null;
 	let searching = false;
@@ -131,6 +134,8 @@ function make() {
 		draw();
 		try {
 			row.look = await post('/v1/add/look', login(row));
+			// Asked for where the site has none (0487).
+			row.country ||= row.look.no_country?.length ? input(COUNTRY, describe(await schema(), COUNTRY)) : null;
 			row.ask = false;
 		} catch (e) {
 			row.look = null;
@@ -147,13 +152,24 @@ function make() {
 		if (row.ask) row.password.focus();
 	};
 
+	// countryOf is the field for the country of the site picked, where that
+	// site has none (0487).
+	const countryOf = (row) => row.look?.no_country?.includes(row.site?.value) && row.country;
+
 	// adopt has an AP join, and the manager put it in the site picked.
 	const adopt = async (row) => {
+		const country = countryOf(row) ? row.country.read() : '';
+		if (country === undefined) {
+			row.error = 'Pick the country the site is in.';
+			draw();
+			row.country.el.focus();
+			return;
+		}
 		row.busy = true;
 		row.error = '';
 		draw();
 		try {
-			await post('/v1/add/join', { ...login(row), uplink: row.port?.value || '', site: row.site?.value || '', name: row.name?.value.trim() || '' });
+			await post('/v1/add/join', { ...login(row), uplink: row.port?.value || '', site: row.site?.value || '', name: row.name?.value.trim() || '', country });
 			row.add = { state: 'running', step: 'signing in', log: '', ports: [] };
 			follow();
 		} catch (e) {
@@ -195,6 +211,7 @@ function make() {
 			row.name ||= h('input', { type: 'text', maxlength: 64, placeholder: 'optional', 'aria-label': 'Name' });
 			row.site ||= h('select', { 'aria-label': 'Site', onchange: draw }, sites.map((s) => h('option', { value: s.id }, s.path)));
 			return [[it, h('label', { title: 'What Aeolus calls this AP. Its hostname does not change. Empty: its hostname.' }, 'Name ', row.name), ' ', h('label', null, 'Site ', row.site),
+				countryOf(row) && [' ', h('label', { title: tip(COUNTRY) }, 'Country ', row.country.el)],
 				packages === 'unknown' && h('div', { class: 'sub' }, 'Package feed for this build could not be checked.'),
 				row.look.updates[row.site.value] && h('div', { class: 'sub' }, `Firmware is updated to ${row.look.updates[row.site.value]} first (one restart).`),
 				ap.no_password && h('div', { class: 'sub' }, 'No root password set.'), bad],
