@@ -164,7 +164,7 @@ It checks a first start, signing in, the address APs are given, a clean stop, a 
 
 ## Moving back to an older release
 
-A release that does not change what the manager keeps can be replaced by the one before it, on the same volume. One that does cannot: the older manager does not read what the newer one wrote. The manager makes a backup of itself a day, in `backups/` on the volume. Make one more just before replacing the image (the Org's **Settings**, or `POST /v1/backups`), and to go back, stop the container, put that backup back with the older image, and start it:
+A release that does not change what the manager keeps can be replaced by the one before it, on the same volume. One that does cannot: the older manager does not read what the newer one wrote. The manager makes a backup of itself a day, in `backups/` on the volume. Make one more just before replacing the image, with the records (**Admin**, **This manager**, **With the records…**, or `POST /v1/backups` with `{"records": true}`), and to go back, stop the container, put that backup back with the older image, and start it:
 
 ```sh
 docker stop aeolus
@@ -173,6 +173,8 @@ docker run --rm -v aeolus:/var/lib/aeolus aeolus:<older tag> \
 ```
 
 Changes made after the backup are lost. The backup holds the secret key and the certificate, so the APs still know the manager, and none is joined again.
+
+A backup leaves out the records unless asked for with them: what the manager recorded of the APs and clients, in `conditions.db`. v0.458.0 and older, put back from one of those, do not start on the records a newer release left ("conditions schema version … is newer than this manager"). Move `conditions.db`, `conditions.db-wal` and `conditions.db-shm` out of `/var/lib/aeolus` with the manager stopped, and start it: the records begin again. Later releases set them aside themselves.
 
 ## Commands with the manager stopped
 

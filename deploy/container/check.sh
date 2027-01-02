@@ -256,6 +256,18 @@ same "the backup on a new volume"
 
 # 10. The next image on the first volume, and back.
 if [ -n "$next" ]; then
+	# One with the records, as the guide says to make before a move: one
+	# without leaves the next release's in place, which a release before
+	# v0.459.0 does not start on.
+	# It is made after the answer, so it is waited for.
+	as -X POST -H 'Content-Type: application/json' --data '{"records":true}' "$url/v1/backups" >/dev/null || die "a backup with the records was refused"
+	before='' _n=0
+	while [ -z "$before" ] && [ "$_n" -lt 60 ]; do
+		sleep 1
+		_n=$((_n + 1))
+		before=$(as "$url/v1/backups" | jq -r 'if .making then empty else [.backups[] | select(.records)][0].name // empty end')
+	done
+	[ -n "$before" ] || die "no backup with the records was made"
 	stop "a stop"
 	$rt rm "$name" >/dev/null
 	start "$next" "$vol" -e "AEOLUS_ADVERTISE=127.0.0.1:$port"
@@ -275,7 +287,7 @@ if [ -n "$next" ]; then
 		$rt logs --tail 5 "$name" 2>&1 | sed 's/^/    /'
 		$rt rm -f "$name" >/dev/null
 		# shellcheck disable=SC2046
-		$rt run --rm $(plat) -v "$vol:/var/lib/aeolus" "$image" aeolus restore -from "/var/lib/aeolus/backups/$backup" -force >"$work/restore.out" 2>&1 ||
+		$rt run --rm $(plat) -v "$vol:/var/lib/aeolus" "$image" aeolus restore -from "/var/lib/aeolus/backups/$before" -force >"$work/restore.out" 2>&1 ||
 			die "back on $version the backup was not put back: $(cat "$work/restore.out")"
 		start "$image" "$vol" -e "AEOLUS_ADVERTISE=127.0.0.1:$port"
 		up 60 || die "back on $version, with its backup put back, it did not come up"

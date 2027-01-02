@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"github.com/WiFiGUY512/aeolus/internal/backup"
 	"github.com/WiFiGUY512/aeolus/internal/change"
 	"github.com/WiFiGUY512/aeolus/internal/changelog"
+	"github.com/WiFiGUY512/aeolus/internal/conditions"
 	"github.com/WiFiGUY512/aeolus/internal/managercert"
 )
 
@@ -104,6 +106,47 @@ func TestRestore(t *testing.T) {
 	again, err := changelog.Open(fresh.db, changelog.Options{})
 	must(t, err)
 	again.Close()
+}
+
+// Going back to an older release with a backup that holds no records
+// (0374): records a newer release left, which this one would not start on,
+// are set aside, and those it can read stay.
+func TestRestoreSetsNewerRecordsAside(t *testing.T) {
+	old := newPaths(t)
+	runInitOK(t, old)
+	from := backupOf(t, old, "", "v0.1.0")
+	conds := filepath.Join(filepath.Dir(old.db), "conditions.db")
+	s, err := conditions.Open(conds, nil)
+	must(t, err)
+	must(t, s.Close())
+
+	var out, errOut bytes.Buffer
+	must(t, run(restoreArgs(old, from, "-force"), &out, &errOut))
+	if _, err := os.Stat(conds); err != nil {
+		t.Fatalf("records this release can read were not left: %v", err)
+	}
+
+	db, err := sql.Open("sqlite3", "file:"+filepath.ToSlash(conds))
+	must(t, err)
+	_, err = db.Exec(`PRAGMA user_version = 9999`)
+	must(t, err)
+	must(t, db.Close())
+	if err := run(restoreArgs(old, from), &out, &errOut); err == nil {
+		t.Error("newer records were set aside unasked")
+	}
+	out.Reset()
+	must(t, run(restoreArgs(old, from, "-force"), &out, &errOut))
+	if _, err := os.Stat(conds + beforeRestore); err != nil {
+		t.Errorf("the newer records are not kept beside: %v", err)
+	}
+	if !strings.Contains(out.String(), "it is set aside, and that begins again") {
+		t.Errorf("it said:\n%s", out.String())
+	}
+	s, err = conditions.Open(conds, nil)
+	if err != nil {
+		t.Fatalf("this release does not start on what is there: %v", err)
+	}
+	must(t, s.Close())
 }
 
 // A sealed backup takes its passphrase, and one a newer release made is

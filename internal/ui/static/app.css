@@ -1347,7 +1347,9 @@ td.suggesttext { white-space: pre-wrap; max-width: 520px; }
 .panel.netcard .chip { max-width: 100%; white-space: normal; height: auto; min-height: 26px; }
 .panel.netcard > h2 { flex-wrap: wrap; align-items: center; gap: 6px 8px; overflow-wrap: anywhere; }
 .panel.netcard > h2 .controls { flex-wrap: wrap; }
-.panel.netcard > h2 .chip[hidden] { display: none; }
+/* A network's switch, with On or Off under it. */
+.airswitch { display: inline-flex; flex-direction: column; align-items: center; gap: 2px; flex: none; }
+.airsays { color: var(--muted); font-size: 11px; line-height: 1; font-weight: 600; letter-spacing: 0; text-transform: none; }
 .net-override-count:not([hidden]) {
 	display: inline-flex; align-items: center; gap: 3px; padding: 3px 6px;
 	border: 1px solid transparent; border-radius: 14px; cursor: pointer;

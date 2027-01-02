@@ -817,11 +817,11 @@ function switches(ctx, n, save) {
 
 // airSwitch turns a network on or off where its card is, a site, an AP or a
 // profile (0489), a draft of the page's save: live, where it may be changed.
-// Where it may not, it says what is in force. It is drawn with the SSID, and
-// off said after it. A test network has none: it is
-// on only while someone switches it on (0179).
+// Where it may not, it says what is in force. It is drawn before the SSID,
+// with On or Off under it. A test network has none: it is on only while
+// someone switches it on (0179).
 function airSwitch(ctx, n, live) {
-	const off = h('span', { class: 'chip idle' }, 'off');
+	const says = h('span', { class: 'airsays', 'aria-hidden': 'true' });
 	const locked = whence(ctx, n, n.fields.enabled)?.textContent;
 	const sw = n.fields.test?.value !== true && h('button', {
 		type: 'button', class: 'switch', role: 'switch', 'aria-label': `Broadcast ${ssidOf(n)}`,
@@ -830,14 +830,15 @@ function airSwitch(ctx, n, live) {
 	});
 	const paint = () => {
 		const on = live ? live.air() : n.fields.enabled?.value !== false;
-		off.hidden = on;
 		if (!sw) return;
+		says.textContent = on ? 'On' : 'Off';
 		sw.classList.toggle('on', on);
 		sw.setAttribute('aria-checked', String(on));
 	};
 	paint();
 	live?.onPaint(paint);
-	return [sw, ssidOf(n), off];
+	return [sw && h('span', { class: 'airswitch' }, sw, says), ssidOf(n),
+		!sw && n.fields.enabled?.value === false && h('span', { class: 'chip idle' }, 'off')];
 }
 
 // steeringRow switches each way of steering for a network in its service

@@ -14,6 +14,7 @@ import (
 
 	"github.com/WiFiGUY512/aeolus/internal/backup"
 	"github.com/WiFiGUY512/aeolus/internal/changelog"
+	"github.com/WiFiGUY512/aeolus/internal/conditions"
 	"github.com/WiFiGUY512/aeolus/internal/managercert"
 )
 
@@ -148,10 +149,31 @@ func runRestore(args []string, stdout, stderr io.Writer) error {
 		return fmt.Errorf("a manager's files are here already (%s): -force puts the backup in their place and keeps them beside, their names ending %s",
 			strings.Join(there, ", "), beforeRestore)
 	}
+	// Records a newer release left, which this backup holds none to replace,
+	// are set aside too: left here, this release would not start on them.
+	aside := make([]string, 0, len(m.Files)+1)
+	holds := false
+	for _, e := range m.Files {
+		aside = append(aside, e.Name)
+		holds = holds || e.Name == "conditions.db"
+	}
+	tooNew := false
+	if !holds {
+		if tooNew, err = conditions.TooNew(*condsPath); err != nil {
+			return fmt.Errorf("the records here: %w", err)
+		}
+		if tooNew && !*force {
+			return fmt.Errorf("a newer release left the records here (%s), and this one cannot read them: -force keeps them beside, their names ending %s, and begins them again",
+				*condsPath, beforeRestore)
+		}
+		if tooNew {
+			aside = append(aside, "conditions.db")
+		}
+	}
 	// What is there is kept beside, a database with its write-ahead log.
 	// One left in place would be read into the database put back.
-	for _, e := range m.Files {
-		p, ok := places[e.Name]
+	for _, name := range aside {
+		p, ok := places[name]
 		if !ok {
 			continue
 		}
@@ -159,7 +181,7 @@ func runRestore(args []string, stdout, stderr io.Writer) error {
 			if _, err := os.Lstat(p + tail); err != nil {
 				continue
 			}
-			if tail != "" && !strings.HasSuffix(e.Name, ".db") {
+			if tail != "" && !strings.HasSuffix(name, ".db") {
 				continue
 			}
 			if err := os.Rename(p+tail, p+beforeRestore+tail); err != nil {
@@ -185,7 +207,10 @@ func runRestore(args []string, stdout, stderr io.Writer) error {
 			return fmt.Errorf("the change log put back: %w", err)
 		}
 	}
-	if len(there) > 0 {
+	if tooNew {
+		fmt.Fprintln(stdout, "a newer release left what was recorded of the APs and clients, and this one cannot read it: it is set aside, and that begins again")
+	}
+	if len(there) > 0 || tooNew {
 		fmt.Fprintf(stdout, "what was here is kept beside, as *%s\n", beforeRestore)
 	}
 	fmt.Fprintln(stdout, "start the manager: the APs know it by the certificate put back, at the name or address they have for it")
