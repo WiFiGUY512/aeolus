@@ -1,0 +1,233 @@
+#!/usr/bin/env ucode
+// The AP's LEDs (0491). The agent runs it, and a person may:
+//
+//	aeolus-leds apply        off, where aeolus.aeolus_leds says so, or as
+//	                         OpenWrt has them
+//	aeolus-leds identify [s] flash them all together for s seconds (3600),
+//	                         to find the AP; then as before
+//	aeolus-leds stop         end that now
+//	aeolus-leds restore      back to OpenWrt's own, whatever is set
+//	aeolus-leds list         each LED, and what it does
+//
+// It changes the kernel's LEDs and nothing in /etc/config/system, so they
+// are OpenWrt's own again at every boot, until the agent starts: the ones
+// that say the AP boots, is being flashed or is in failsafe are never
+// touched. What each did before is kept in /var/run, and put back.
+
+'use strict';
+
+import * as fs from 'fs';
+import { cursor } from 'uci';
+import { openlog, LOG_PID, LOG_DAEMON } from 'log';
+import { log, note, store, now } from 'aeolus.base';
+import { MODES, OFF, lamp, lit, does, late } from 'aeolus.leds';
+
+const ROOT = getenv('AEOLUS_LEDS_ROOT') ?? '';   // a test's own tree
+const SYS = ROOT + '/sys/class/leds/';
+const NET = ROOT + '/sys/class/net/';
+const KEPT = ROOT + '/var/run/aeolus-leds.json';
+const ID_END = ROOT + '/var/run/aeolus-leds.id';
+const LOCK = ROOT + '/var/run/aeolus-leds.lock';
+const LED_INIT = ROOT + '/etc/init.d/led';
+const LONGEST = 86400;
+// On and off for this long each, in ms: two flashes a second are plain to
+// see across a room, and under the three a second that may bring on a fit.
+const FLASH = 250;
+const TOOL = '/usr/sbin/aeolus-leds';
+
+openlog('aeolus-leds', LOG_PID, LOG_DAEMON);
+
+function text(path) {
+	return trim(fs.readfile(path) ?? '');
+}
+
+// look is what an LED does now.
+function look(name) {
+	let d = SYS + name + '/';
+	let it = { trigger: match(text(d + 'trigger'), /\[([^\]]*)\]/)?.[1] ?? 'none', brightness: int(text(d + 'brightness') || '0'), max: int(text(d + 'max_brightness') || '1') };
+	if (it.trigger == 'netdev') {
+		it.dev = text(d + 'device_name');
+		it.modes = filter(MODES, (m) => text(d + m) == '1');
+	}
+	return it;
+}
+
+function names() {
+	return sort(filter(fs.lsdir(SYS) ?? [], lamp));
+}
+
+// up is whether each radio is on, by phy: it is while any interface of its
+// is up, as the kernel has it.
+function up() {
+	let out = {};
+	for (let i in fs.lsdir(NET) ?? []) {
+		let phy = text(NET + i + '/phy80211/name');
+		if (phy && int(text(NET + i + '/flags') || '0', 0) & 1)
+			out[phy] = true;
+	}
+	return out;
+}
+
+// set has an LED do what it is to, and says whether it does.
+function set(name, to, on) {
+	let d = SYS + name + '/';
+	let put = (file, v) => fs.writefile(d + file, v + '\n') != null;
+	// An LED a switch chip drives keeps the modes it had: it is let go of
+	// first, and each mode is cleared before any is set, as the kernel
+	// takes no link_* while link is set.
+	if (!put('trigger', 'none'))
+		return false;
+	if (to.trigger == 'none')
+		return put('brightness', to.brightness > 0 ? to.brightness : 0);
+	if (!put('trigger', to.trigger))
+		return false;
+	if (to.trigger == 'netdev' && to.dev) {
+		put('device_name', to.dev);
+		for (let m in MODES)
+			if (fs.access(d + m))
+				put(m, 0);
+		for (let m in to.modes ?? [])
+			put(m, 1);
+	}
+	// Any brightness but 0 leaves the trigger in place.
+	if (lit(to, on))
+		put('brightness', text(d + 'max_brightness') || 1);
+	return true;
+}
+
+function kept() {
+	try {
+		return json(fs.readfile(KEPT) ?? 'null');
+	} catch (e) {
+		return null;
+	}
+}
+
+// keep has what each LED does now kept, where nothing is: what it is put
+// back to.
+function keep() {
+	let k = kept();
+	if (k)
+		return k;
+	k = {};
+	for (let n in names())
+		k[n] = look(n);
+	store(KEPT, sprintf('%.J\n', k));
+	return k;
+}
+
+// until is when the blinking ends, in the seconds of the steady clock, or 0.
+function until() {
+	return +(text(ID_END) || '0');
+}
+
+// apply turns every LED off, or has each do what OpenWrt had it do. afresh
+// has each do that first, as after the flashing, which took what belongs to
+// a trigger that is not kept here, a USB port's among it.
+function apply(off, afresh) {
+	let k = kept();
+	if (!off && !k)
+		return true;
+	k = k ?? keep();
+	let on = up();
+	if (afresh || !off) {
+		for (let n in names())
+			if (k[n] && !does(look(n), k[n], on))
+				set(n, k[n], on);
+		if (fs.access(LED_INIT, 'x'))
+			system(LED_INIT + ' restart >/dev/null 2>&1');
+	}
+	if (!off) {
+		fs.unlink(KEPT);
+		return true;
+	}
+	let changed = false, bad = [];
+	for (let n in names()) {
+		let now = look(n);
+		if (k[n] == null || late(now, k[n])) {
+			k[n] = now;
+			changed = true;
+		}
+		if (!does(now, OFF, on) && !set(n, OFF, on))
+			push(bad, n);
+	}
+	if (changed)
+		store(KEPT, sprintf('%.J\n', k));
+	if (length(bad))
+		note('cannot turn off %s', join(', ', bad));
+	return !length(bad);
+}
+
+// With the lock, one of these runs at a time.
+let lock = fs.open(LOCK, 'w');
+function locked(f) {
+	lock?.lock('x');
+	let r = f();
+	lock?.lock('u');
+	return r;
+}
+
+function config() {
+	let c = ROOT ? cursor(ROOT + '/etc/config') : cursor();
+	return c.get('aeolus', 'aeolus_leds', 'off') == '1';
+}
+
+function finish() {
+	fs.unlink(ID_END);
+	return apply(config(), true);
+}
+
+function identify(s) {
+	let end = sprintf('%.3f', now() + s);
+	let n = locked(() => {
+		keep();
+		store(ID_END, end + '\n');
+		// Giving an LED its trigger takes a while, and the kernel turns
+		// each round from what it is at that moment. So each is first
+		// held lit, with no time off, and its time off is set last, for
+		// all at once: then they flash together.
+		let all = [];
+		for (let name in names()) {
+			let d = SYS + name + '/';
+			set(name, { trigger: 'none', brightness: look(name).max });
+			if (fs.writefile(d + 'trigger', 'timer\n') == null || look(name).trigger != 'timer')
+				continue;
+			fs.writefile(d + 'delay_on', FLASH + '\n');
+			fs.writefile(d + 'delay_off', '0\n');
+			push(all, d);
+		}
+		for (let d in all)
+			fs.writefile(d + 'delay_off', FLASH + '\n');
+		return length(all);
+	});
+	log('flashing %d LEDs for %d s', n, s);
+	// What ends it is a sleep and an apply, not this program kept running:
+	// where that is stopped too, as by the agent's restart, the agent's
+	// next apply ends it. Asked again meanwhile, it has a later end, and
+	// the first's apply leaves it alone.
+	system(`setsid sh -c 'sleep ${s + 1}; exec ${TOOL} apply' </dev/null >/dev/null 2>&1 &`);
+}
+
+switch (ARGV[0]) {
+case 'apply':
+	// Left alone while they blink, and ended here once that is over.
+	exit(locked(() => !until() ? apply(config(), false) : now() < until() ? true : finish()) ? 0 : 1);
+case 'identify':
+	identify(min(max(int(ARGV[1] ?? '3600') || 3600, 5), LONGEST));
+	break;
+case 'stop':
+	exit(locked(() => until() ? finish() : true) ? 0 : 1);
+case 'restore':
+	locked(() => {
+		fs.unlink(ID_END);
+		return apply(false, true);
+	});
+	break;
+case 'list':
+	for (let n in names())
+		print(sprintf('%s %.J\n', n, look(n)));
+	break;
+default:
+	warn('usage: aeolus-leds apply | identify [seconds] | stop | restore | list\n');
+	exit(2);
+}

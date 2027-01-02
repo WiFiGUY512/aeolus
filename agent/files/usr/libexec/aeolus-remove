@@ -413,6 +413,8 @@ USAGE
 	# settings from before. And a run of aeolus-packages outside its
 	# service, by its lock's pid, where that is still such a run.
 	[ -x "$R/etc/init.d/aeolus" ] && "$R/etc/init.d/aeolus" stop >/dev/null 2>&1
+	# The LEDs, back to what OpenWrt has them do (0491).
+	[ -x "$R/usr/sbin/aeolus-leds" ] && "$R/usr/sbin/aeolus-leds" restore >/dev/null 2>&1
 	for l in "$R/var/run/aeolus-packages.boot" "$R/var/run/aeolus-packages.lock"; do
 		pid=$(cat "$l/pid" 2>/dev/null) || continue
 		case $pid in '' | *[!0-9]*) continue ;; esac

@@ -805,6 +805,17 @@ function hold_radios(applied) {
 		system(`setsid ${POWER_TOOL}${applied ? ' -a' : ''} </dev/null >/dev/null 2>&1 &`);
 }
 
+const LEDS_TOOL = '/usr/sbin/aeolus-leds';
+
+// light has the AP's LEDs off where the config says so (0491), and back
+// where it no longer does: at the agent's start, after
+// a config is applied, and again with each state report, as OpenWrt's own
+// led service, restarted by anything else, sets them its way.
+function light() {
+	if (fs.access(LEDS_TOOL) && (cursor().get('aeolus', 'aeolus_leds') || fs.access('/var/run/aeolus-leds.json')))
+		system(`setsid ${LEDS_TOOL} apply </dev/null >/dev/null 2>&1 &`);
+}
+
 // macs are the MAC addresses of the AP's network interfaces, each once:
 // none all zero, none a group's, and none of an interface aeolus-journey
 // made for its captures.
@@ -4124,25 +4135,21 @@ function packages(now) {
 // The actions a person may ask of the AP, once each (0104). Each returns
 // { ok, result }, said back to the manager before it takes effect where it
 // would cut the AP off.
-const LOCATE = '/tmp/aeolus-locate.sh';
 
-// locate blinks every LED the AP has for a minute, so a person can find it,
-// then puts each back as it was and has OpenWrt set its own LEDs again, in
-// the background.
-function locate() {
-	let leds = fs.lsdir('/sys/class/leds') ?? [];
-	if (!length(leds))
+// locate flashes every LED the AP has, for AP ID lighting (0491): for as
+// many minutes as were asked, an hour unless said, so that someone has the
+// time to come and find it. aeolus-leds does it, in the background, and has
+// each do what it did before once it is over. locate_stop ends that now.
+function locate(a) {
+	let n = length(filter(fs.lsdir('/sys/class/leds') ?? [], (l) => substr(l, -2) != '::')), m = int(a.params?.minutes ?? 60) || 60;
+	if (!n)
 		return { ok: false, result: 'this AP has no LEDs Linux can drive' };
-	fs.writefile(LOCATE,
-		'cd /sys/class/leds || exit 0\n' +
-		'for l in *; do printf "%s %s %s\\n" "$l" "$(sed -n "s/.*\\[\\(.*\\)\\].*/\\1/p" "$l/trigger")" "$(cat "$l/brightness")"; done > /tmp/aeolus-leds\n' +
-		'for l in *; do echo timer > "$l/trigger"; echo 150 > "$l/delay_on"; echo 150 > "$l/delay_off"; done 2>/dev/null\n' +
-		'sleep 60\n' +
-		'while read l t b; do echo "$t" > "$l/trigger"; [ "$t" = none ] && echo "$b" > "$l/brightness"; done < /tmp/aeolus-leds 2>/dev/null\n' +
-		'[ -x /etc/init.d/led ] && /etc/init.d/led restart >/dev/null 2>&1\n' +
-		'rm -f /tmp/aeolus-leds ' + LOCATE + '\n');
-	system('setsid sh ' + LOCATE + ' </dev/null >/dev/null 2>&1 &');
-	return { ok: true, result: sprintf('blinking its %d LEDs for 60 s', length(leds)) };
+	system(`setsid ${LEDS_TOOL} identify ${m * 60} </dev/null >/dev/null 2>&1 &`);
+	return { ok: true, result: sprintf('flashing its %d LEDs for %d:%02d', n, m / 60, m % 60) };
+}
+
+function locate_stop() {
+	return system([LEDS_TOOL, 'stop'], 60000) == 0 ? { ok: true, result: 'its LEDs are as before' } : { ok: false, result: 'could not put every LED back: see its log' };
 }
 
 // restart_wifi restarts the Wi-Fi, as OpenWrt's wifi does: every client
@@ -4654,7 +4661,7 @@ function do_actions(token) {
 		return false;
 	}
 	let report = false;
-	let kinds = { locate: locate, 'restart-wifi': restart_wifi, reboot: reboot_ap, 'best-connection': best_connection, disconnect: disconnect, 'client-test': client_test, 'remove-network': remove_network, 'import-network': tell_network, capture: capture_start, firmware: firmware_start };
+	let kinds = { locate: locate, 'locate-stop': locate_stop, 'restart-wifi': restart_wifi, reboot: reboot_ap, 'best-connection': best_connection, disconnect: disconnect, 'client-test': client_test, 'remove-network': remove_network, 'import-network': tell_network, capture: capture_start, firmware: firmware_start };
 	for (let a in r.json?.actions ?? []) {
 		let out = kinds[a.kind] ? kinds[a.kind](a) : { ok: false, result: 'this agent cannot ' + a.kind };
 		log('action %s%s: %s', a.kind, a.target ? ' ' + a.target : '', out.result);
@@ -4696,6 +4703,7 @@ function main() {
 	traffic_state();
 	portal_state();
 	hold_radios();
+	light();
 	let next_packages = null;   // once the manager answers a poll (0276)
 	let running = running_version();
 	// An update on trial (0079): this agent is the new one, until it
@@ -4771,6 +4779,7 @@ function main() {
 				if (now != running) {
 					running = now;
 					last_state = 0;
+					light();
 				}
 			}
 			else if (state == 'held') {
@@ -4862,6 +4871,7 @@ function main() {
 			report_state(running, token);
 			last_state = time();
 			hold_radios();
+			light();
 		}
 		if (assigned) {
 			let waiting = captures_waiting();

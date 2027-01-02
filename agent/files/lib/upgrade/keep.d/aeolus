@@ -22,6 +22,7 @@
 /usr/sbin/aeolus-unstick
 /usr/sbin/aeolus-mdns
 /usr/sbin/aeolus-radar
+/usr/sbin/aeolus-leds
 /usr/sbin/aeolus-clienttest
 /usr/sbin/aeolus-capture
 /usr/sbin/aeolus-setup

@@ -56,6 +56,7 @@ var Coverage = map[string]string{
 	"system.mdns":                    "",
 	"system.radar_survey":            "",
 	"system.ble_proxy":               "",
+	"system.leds":                    "",
 	"system.iot_radio.thread":        "",
 	"system.iot_radio.thread_rest":   "",
 	"system.iot_radio.zigbee":        "",
@@ -545,6 +546,7 @@ func CheckAP(doc map[string]any, c *uci.Config, ap string) []string {
 	k.ownName(obj(doc, "system"))
 	k.radarSurvey(obj(doc, "system"))
 	k.ble(obj(doc, "system"))
+	k.leds(obj(doc, "system"))
 	k.iotRadio(obj(obj(doc, "system"), "iot_radio"))
 	k.internet(obj(doc, "system"))
 	sort.Strings(k.problems)

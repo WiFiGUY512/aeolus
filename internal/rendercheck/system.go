@@ -83,6 +83,26 @@ func (k *checker) radarSurvey(system map[string]any) {
 	k.option(where, s, "enabled", "1")
 }
 
+// leds checks that the LEDs are off, the agent's leds section saying so,
+// only where system.leds is false (0491).
+func (k *checker) leds(system map[string]any) {
+	const where = "aeolus.aeolus_leds"
+	s := k.c.Package("aeolus").Named("aeolus_leds")
+	if system["leds"] != false {
+		if s != nil {
+			k.add("%s: nothing turns the LEDs off, but the section is there", where)
+		}
+		return
+	}
+	if s == nil || s.Type != "leds" {
+		k.add("%s: the LEDs are to be off, but the section is missing", where)
+		return
+	}
+	if !s.Flag("off") {
+		k.add("%s: off is not set", where)
+	}
+}
+
 // ble checks whether the AP's Bluetooth radio is lent to Home Assistant
 // (0156): the agent's ble section is there, and says it is on, only where
 // system.ble_proxy is on.

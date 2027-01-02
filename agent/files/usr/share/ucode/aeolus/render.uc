@@ -2591,6 +2591,17 @@ function ble(a, intent, keep) {
 	keep['aeolus_ble'] = true;
 }
 
+// leds has every LED off where the config says so (0491): aeolus-leds does
+// it. Without the section they are OpenWrt's own.
+function leds(a, intent, keep) {
+	if (intent.system?.leds !== false) {
+		delete a.aeolus_leds;
+		return;
+	}
+	put(a, 'aeolus_leds', 'leds', { off: '1' });
+	keep['aeolus_leds'] = true;
+}
+
 // radar_survey has aeolus-radar listen for radar on the DFS channels the AP
 // is not using (0490), where the config says to. It is idle without its
 // section, and on an AP with no scan radio it says so.
@@ -3453,6 +3464,7 @@ function render(intent, current, facts) {
 	own_name(cfg.aeolus, intent, keep);
 	ble(cfg.aeolus, intent, keep);
 	radar_survey(cfg.aeolus, intent, keep);
+	leds(cfg.aeolus, intent, keep);
 	way_out(cfg.aeolus, intent, keep);
 	steer(cfg.aeolus, intent, keep);
 	for (let k in keys(cfg.aeolus))

@@ -1,4 +1,4 @@
-// An AP's actions (0104): Locate, Restart Wi-Fi and Reboot, asked of it
+// An AP's actions (0104): AP ID lighting (0491), Restart Wi-Fi and Reboot, asked of it
 // once each, which it takes up on its next poll, within about a minute; and
 // what came of the latest ones, a client's Reconnect among them (0107).
 
@@ -8,7 +8,8 @@ import { ago, releaseName } from '../format.js';
 import { flash } from '../refresh.js';
 
 const KINDS = [
-	['locate', 'Locate', 'Blink every LED on it for a minute, to find it.', null],
+	['locate', 'AP ID lighting', 'Flash every LED on it, to find it on site', null],
+	['locate-stop', 'AP ID lighting off', 'Its LEDs go back to what they did', null],
 	['restart-wifi', 'Restart Wi-Fi', 'Restart its Wi-Fi: every client on it drops, and joins again in a few seconds.', 'Its clients drop for a few seconds.'],
 	['reboot', 'Reboot', 'Reboot it: it is off the air, and its wired clients cut off, for about two minutes.', 'It is off the air for about two minutes.'],
 ];
@@ -35,6 +36,50 @@ function askIn(box, id, name, kind, label, warn) {
 			h('button', { type: 'button', class: 'button', onclick: () => box.replaceChildren() }, 'Cancel'))));
 }
 
+// hmm says minutes as hours and minutes, as 1:30.
+const hmm = (m) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
+
+// identifyIn asks in box how long the AP id, called name, is to flash its
+// LEDs (0491): hours and minutes, as someone may be hours away from it. It
+// says until when it does already, as far as the AP's actions tell.
+async function identifyIn(box, id, name) {
+	const label = 'AP ID lighting';
+	const url = `/v1/aps/${encodeURIComponent(id)}/actions`;
+	const pick = (title, list, at) => h('select', { 'aria-label': title, title }, list.map((n) => h('option', { value: n, selected: n === at }, String(n).padStart(2, '0'))));
+	const hours = pick('Hours', [...Array(25).keys()], 1);
+	const minutes = pick('Minutes', [...Array(12).keys()].map((i) => i * 5), 0);
+	const ask = async (e, body, said) => {
+		e.currentTarget.disabled = true;
+		try {
+			await post(url, body);
+			box.replaceChildren();
+			flash(`${label} ${said}: asked of ${name}.`);
+		} catch (err) {
+			box.replaceChildren(h('div', { class: 'error' }, err.message));
+		}
+	};
+	const on = h('button', { type: 'button', class: 'button primary', onclick: (e) => ask(e, { kind: 'locate', minutes: length() }, `on for ${hmm(length())}`) }, 'Turn on');
+	const length = () => Number(hours.value) * 60 + Number(minutes.value);
+	// A day at most, and not for no time at all.
+	const check = () => { on.disabled = length() < 5 || length() > 1440; };
+	hours.addEventListener('change', check);
+	minutes.addEventListener('change', check);
+	const until = h('div', { class: 'sub' });
+	box.replaceChildren(h('div', { class: 'preview', 'data-editing': true },
+		h('div', null, h('strong', null, `${label}: ${name}`)),
+		h('div', { class: 'sub' }, 'Flashes every LED on the AP, also where its LEDs are off. Ends by itself, or when the AP restarts.'),
+		until,
+		h('div', { class: 'actions' }, h('span', { class: 'sub' }, 'Time, hh:mm'), hours, ':', minutes),
+		h('div', { class: 'actions' }, on,
+			h('button', { type: 'button', class: 'button', onclick: (e) => ask(e, { kind: 'locate-stop' }, 'off') }, 'Turn off'),
+			h('button', { type: 'button', class: 'button', onclick: () => box.replaceChildren() }, 'Cancel'))));
+	try {
+		const last = ((await get(url)).actions || []).find((a) => a.kind.startsWith('locate') && a.state !== 'failed' && a.state !== 'expired');
+		const end = last?.kind === 'locate' && new Date(last.at).getTime() + (last.params?.minutes ?? 0) * 60000;
+		if (end > Date.now()) until.textContent = `On until ${new Date(end).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}, set by ${last.actor}.`;
+	} catch { /* asked all the same */ }
+}
+
 // rebootButton asks an AP to reboot from its page's heading, beside Rename
 // and Move, on every tab (Griff, 2026-10-15: "need an AP reboot button
 // here"): asked first, as from its Actions.
@@ -51,14 +96,14 @@ export function terminalButton(id, name, cls = 'rename head') {
 		onclick: () => window.open(url, `aeolus-terminal-${id}`, 'width=920,height=580') }, 'Terminal ↗');
 }
 
-// actionButtons are Locate and Restart Wi-Fi, for the AP's heading beside
+// actionButtons are AP ID lighting and Restart Wi-Fi, for the AP's heading beside
 // Reboot… (0284): one that costs its clients something is asked first.
 export function actionButtons(id, name, box, cls = 'rename head') {
-	return KINDS.filter(([k]) => k !== 'reboot').map(([kind, label, title, warn]) => h('button', {
+	return KINDS.filter(([k]) => k !== 'reboot' && k !== 'locate-stop').map(([kind, label, title, warn]) => h('button', {
 		type: 'button', class: `button small ${cls}`, title,
-		onclick: () => (warn ? askIn(box, id, name, kind, label, warn) : post(`/v1/aps/${encodeURIComponent(id)}/actions`, { kind })
+		onclick: () => (kind === 'locate' ? identifyIn(box, id, name) : warn ? askIn(box, id, name, kind, label, warn) : post(`/v1/aps/${encodeURIComponent(id)}/actions`, { kind })
 			.then(() => flash(`${label}: asked of ${name}; it acts on its next poll.`)).catch((err) => box.replaceChildren(h('div', { class: 'error' }, err.message)))),
-	}, warn ? `${label}…` : label));
+	}, warn || kind === 'locate' ? `${label}…` : label));
 }
 
 // actionsPanel is what came of the latest actions asked of the AP, its
@@ -84,6 +129,7 @@ export async function actionsPanel(id) {
 						// A flash with an image the manager keeps (0361).
 						: a.kind === 'firmware' ? `Flash ${releaseName(a.params?.release || '')}`
 						: a.kind === 'best-connection' ? 'Go back to its first internet connection'
+						: a.kind === 'locate' && a.params?.minutes ? `AP ID lighting, ${hmm(a.params.minutes)}`
 						: KINDS.find(([k]) => k === a.kind)?.[1] ?? a.kind),
 				h('td', { class: 'sub' }, `${ago(a.at)} · ${a.actor}`),
 				h('td', null, h('span', { class: `chip ${STATE[a.state]?.[0] ?? ''}` }, STATE[a.state]?.[1] ?? a.state),

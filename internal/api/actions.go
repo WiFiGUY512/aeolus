@@ -21,7 +21,15 @@ const ActionsHeader = "Aeolus-Actions"
 
 // actionKinds are what a person may ask an AP to do once (0104), and
 // whether each is of a client, by MAC, its target (0107).
-var actionKinds = map[string]bool{"locate": false, "best-connection": false, "restart-wifi": false, "reboot": false, "disconnect": true, "client-test": false, "remove-network": false, "import-network": false}
+var actionKinds = map[string]bool{"locate": false, "locate-stop": false, "best-connection": false, "restart-wifi": false, "reboot": false, "disconnect": true, "client-test": false, "remove-network": false, "import-network": false}
+
+// identifyAsk is how long an AP is asked to flash its LEDs, to be found
+// (0491): an hour unless said, and a day at most.
+type identifyAsk struct {
+	Minutes int `json:"minutes"`
+}
+
+const identifyMost = 24 * 60
 
 // removeNetworkAsk is what an AP is asked to take out of its config (0137):
 // one of its own Wi-Fi networks, not Aeolus's, by its SSID and its
@@ -78,6 +86,7 @@ func actionRight(kind string) access.Right {
 
 // addAction asks an AP to do something once (0104): POST /v1/aps/{ap}/actions
 // {kind, target?}, target being the client's MAC for disconnect (0107). A
+// locate says how long its LEDs flash, in minutes (0491). A
 // client-test (0121) says what to test instead: {kind, network, on?,
 // band?, remote?}, one of the AP's networks, the AP whose networks to join,
 // a band, and, false, that the speed to the remote server is not measured
@@ -100,6 +109,7 @@ func (s *Server) addAction(w http.ResponseWriter, r *http.Request, c call) error
 		On      string `json:"on"`
 		Band    string `json:"band"`
 		Remote  *bool  `json:"remote"`
+		Minutes *int   `json:"minutes"` // of a locate (0491)
 		// Of a remove-network and an import-network (0137).
 		SSID     string   `json:"ssid"`
 		Sections []string `json:"sections"`
@@ -115,7 +125,7 @@ func (s *Server) addAction(w http.ResponseWriter, r *http.Request, c call) error
 	}
 	ofClient, ok := actionKinds[body.Kind]
 	if !ok {
-		return badRequest("an action is locate, best-connection, restart-wifi, reboot, disconnect, client-test, remove-network or import-network")
+		return badRequest("an action is locate, locate-stop, best-connection, restart-wifi, reboot, disconnect, client-test, remove-network or import-network")
 	}
 	if x := actionRight(body.Kind); !may(c, change.Locations, t, id, x) {
 		return &apiError{http.StatusForbidden, "asking an AP for a " + body.Kind + " needs the " + string(x) + " right on it (0177)"}
@@ -135,6 +145,21 @@ func (s *Server) addAction(w http.ResponseWriter, r *http.Request, c call) error
 		}
 	} else if body.Kind != "import-network" && (body.Network != "" || body.On != "" || body.Band != "" || body.Remote != nil) {
 		return badRequest("on, band and remote are a client-test's; network a client-test's or an import-network's")
+	}
+	if body.Kind == "locate" {
+		ask := identifyAsk{Minutes: 60}
+		if body.Minutes != nil {
+			ask.Minutes = *body.Minutes
+		}
+		if ask.Minutes < 1 || ask.Minutes > identifyMost {
+			return badRequest("minutes: how long its LEDs flash, 1 to %d", identifyMost)
+		}
+		var err error
+		if params, err = json.Marshal(ask); err != nil {
+			return err
+		}
+	} else if body.Minutes != nil {
+		return badRequest("minutes is a locate's")
 	}
 	// The sections of an AP's own network, by which one asking for it is
 	// told from another (0137).

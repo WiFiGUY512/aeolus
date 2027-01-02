@@ -778,6 +778,12 @@ func TestAgentRadar(t *testing.T) {
 	agentPrints(t, "radar", "radar is listened for")
 }
 
+// TestAgentLEDs runs the agent's test of its LEDs (0491): which are lamps,
+// and whether one does what it is to; leds.out is what it must print.
+func TestAgentLEDs(t *testing.T) {
+	agentPrints(t, "leds", "what the LEDs do")
+}
+
 // TestAgentCapture runs the agent's test of the captures it keeps of
 // attempts that fail (0135, 0146): what is read of hostapd's rings, the
 // frames made of it, a ring of frames, and the file Wireshark opens;
